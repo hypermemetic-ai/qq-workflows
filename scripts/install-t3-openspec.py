@@ -5,7 +5,8 @@ T3's Claude instance keeps the user's normal Claude login and configuration.
 The installer adds a private profile directory whose `.claude/skills` holds
 links to the unchanged OpenSpec core skills plus the adapter, and whose linked
 instructions are appended to T3's system prompt through launch arguments. The
-Codex provider is disabled and no longer receives installer-owned settings.
+Codex provider stays enabled or disabled as found; only the settings the retired
+Codex profile installer owned are removed from it.
 T3 removes a thread's worktree once its pull request is merged.
 
 Source checkouts, Claude homes and project repositories are never written. Run
@@ -135,7 +136,10 @@ def launch_args(existing, owned):
 
 
 def retire_codex(settings, legacy_home):
-    """Disable Codex and remove only the settings the Codex profile installer owned."""
+    """Remove only the settings the Codex profile installer owned.
+
+    Whether Codex is enabled is left alone: it serves the plan translator.
+    """
     def drop_owned(config):
         if legacy_home is not None and config.get("homePath") == str(legacy_home):
             for key in LEGACY_CODEX_KEYS:
@@ -148,7 +152,10 @@ def retire_codex(settings, legacy_home):
             del providers["codex"]
         if not providers:
             del settings["providers"]
-    instance = object_field(object_field(settings, "providerInstances"), "codex")
+    instances = settings.get("providerInstances")
+    instance = instances.get("codex") if isinstance(instances, dict) else None
+    if not isinstance(instance, dict):
+        return
     config = instance.get("config")
     if isinstance(config, dict):
         drop_owned(config)
@@ -156,8 +163,6 @@ def retire_codex(settings, legacy_home):
             del instance["config"]
     if instance.get("displayName") == DISPLAY_NAME:
         del instance["displayName"]
-    # An unconfigured default instance is enabled, so Codex stays disabled explicitly.
-    instance.update(driver="codex", enabled=False)
 
 
 def install(args):

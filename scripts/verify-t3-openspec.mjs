@@ -38,7 +38,6 @@ function readSettings() {
   const instances = settings.providerInstances ?? {};
   const claude = instances[INSTANCE];
   if (claude?.driver !== INSTANCE || claude.enabled === false) throw new Error('T3 has no enabled Claude instance');
-  if (instances.codex?.enabled !== false) throw new Error('T3 Codex provider is not disabled');
   for (const [key, model] of [['defaultModelSelection', MODEL], ['textGenerationModelSelection', TEXT_GENERATION_MODEL]]) {
     const selection = settings[key];
     if (selection?.instanceId !== INSTANCE || selection.model !== model) {
@@ -100,7 +99,7 @@ function initialize(binary, workspace, profile, instructions) {
 
 try {
   const { binary, profile, instructions } = readSettings();
-  console.log(`Verified T3 settings: ${MODEL} for threads, ${TEXT_GENERATION_MODEL} for text generation; compaction at ${AUTO_COMPACT_WINDOW} tokens; Codex disabled.`);
+  console.log(`Verified T3 settings: ${MODEL} for threads, ${TEXT_GENERATION_MODEL} for text generation; compaction at ${AUTO_COMPACT_WINDOW} tokens.`);
   for (const workspace of workspaces) {
     const response = await initialize(binary, workspace, profile, instructions);
     // Account details include personal identifiers. Report only the plan type.
