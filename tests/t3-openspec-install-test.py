@@ -89,7 +89,7 @@ class InstallerTests(unittest.TestCase):
                                             "enabled": True, "config": dict(owned)}}})
         return codex
 
-    def test_fresh_install_configures_opus_profile_and_disables_codex(self):
+    def test_fresh_install_configures_opus_profile_and_adds_no_codex_instance(self):
         home_before = self.snapshot(self.home)
         checkout_before = self.snapshot(self.checkout)
         code, output, error = self.invoke()
@@ -119,7 +119,7 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(claude["config"], {"binaryPath": str(self.binary), "autoCompactWindow": "300000",
                                             "launchArgs": self.owned_args()})
         self.assertNotIn("homePath", claude["config"])
-        self.assertEqual(settings["providerInstances"]["codex"], {"driver": "codex", "enabled": False})
+        self.assertNotIn("codex", settings["providerInstances"])
         self.assertNotIn("providers", settings)
         self.assertEqual(settings["storageCleanup"], {"worktreeOnMerge": True})
 
@@ -133,18 +133,27 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(self.invoke()[0], 0)
         after = self.settings()
         self.assertEqual(after["providerInstances"]["codex"],
-                         {"driver": "codex", "enabled": False, "config": {"launchArgs": "--keep-me"}})
+                         {"driver": "codex", "enabled": True, "config": {"launchArgs": "--keep-me"}})
         self.assertEqual(after["providers"], {"codex": {"env": {"KEEP": "yes"}}})
         self.assertEqual(after["providerInstances"]["claudeAgent"]["displayName"], "OpenSpec Architect")
-        # Old Codex conversations stay on disk; only T3's use of them ends.
+        # Old Codex conversations stay on disk.
         self.assertEqual(self.snapshot(codex), legacy_before)
+
+    def test_codex_stays_enabled_or_disabled_as_found(self):
+        for enabled in (True, False):
+            with self.subTest(enabled=enabled):
+                codex = {"driver": "codex", "displayName": "Codex (Pro)", "enabled": enabled,
+                         "config": {"binaryPath": "/opt/bin/codex"}}
+                self.write_settings({"providerInstances": {"codex": dict(codex, config=dict(codex["config"]))}})
+                self.assertEqual(self.invoke()[0], 0)
+                self.assertEqual(self.settings()["providerInstances"]["codex"], codex)
 
     def test_migration_drops_empty_legacy_codex_settings(self):
         self.install_legacy_codex()
         self.assertEqual(self.invoke()[0], 0)
         after = self.settings()
         self.assertNotIn("providers", after)
-        self.assertEqual(after["providerInstances"]["codex"], {"driver": "codex", "enabled": False})
+        self.assertEqual(after["providerInstances"]["codex"], {"driver": "codex", "enabled": True})
 
     def test_preserves_unrelated_settings_and_codex_configuration_outside_the_legacy_home(self):
         existing = {"theme": "dark", "projects": [{"path": "/keep/project"}],
@@ -158,8 +167,7 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(after["theme"], "dark")
         self.assertEqual(after["providers"], existing["providers"])
         self.assertEqual(after["providerInstances"]["other"], existing["providerInstances"]["other"])
-        self.assertEqual(after["providerInstances"]["codex"],
-                         {"driver": "codex", "enabled": False, "config": {"homePath": "/user/codex"}})
+        self.assertEqual(after["providerInstances"]["codex"], existing["providerInstances"]["codex"])
         manifests = list((self.t3 / "backups").glob("*/manifest.json"))
         self.assertEqual(len(manifests), 1)
         mapping = json.loads(manifests[0].read_text())

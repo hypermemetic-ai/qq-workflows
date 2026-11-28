@@ -5,7 +5,7 @@ The architect works with the engineer as [the profile instruction](t3-architect-
 says. When the engineer asks to be grilled, it follows the byte-original, pinned
 Matt Pocock grilling instructions: whole-frontier rounds, recommended answers,
 delegated fact-finding and engineer confirmation. OpenSpec supplies the change
-artifacts and maintained specifications. Installing this profile disables T3’s Codex provider.
+artifacts and maintained specifications.
 
 All custom integration is in [the phase/role router](../skills/t3-openspec-architect/SKILL.md).
 The short profile instruction points to it. The router selects the original
@@ -22,6 +22,29 @@ controller for each phase; it does not rewrite its interview or confirmation rul
 a grilling round. Some projects advertise their own OpenSpec skill copies;
 phase routing applies regardless of discovery location. Neither the global core
 collection nor project-local source files are patched.
+
+## Fable as architect: plans go through Astra
+
+Opus is the default architect. In a thread where the owner picks Fable, a reply
+that is mainly a plan, design or proposal for the owner to judge is restated by
+Astra (`gpt-6.2-astra` on T3's Codex provider) before the owner sees it. Fable
+sends its text and the thread's id in one `delegate_task` call; Astra reads the
+thread's messages (the owner's and the architect's, without reasoning or tool
+calls) and returns the plan in plain language, with two lists when they apply:
+"Could not decode" and "Missing from the plan".
+
+The owner sees Astra's version, word for word, with a link to the child thread
+that holds Fable's own text, then Fable's note: corrections, an answer to each
+listed item, or "no corrections". Saying "translate" gets the same for Fable's
+previous message. Status reports, results and short answers are not translated.
+
+The step needs the Codex provider enabled and signed in. The installer leaves
+that provider as it finds it. Where Astra cannot run, Fable says so and sends
+its own text. The rule is in [the instructions](t3-architect-instructions.md)
+and Astra's brief in
+[the skill's references](../skills/t3-openspec-architect/references/plan-translation.md).
+
+## Start a conversation
 
 Start a fresh **OpenSpec Architect** conversation in the selected T3 project:
 
@@ -80,8 +103,7 @@ text generation (commit messages, pull request text, branch names and thread
 titles) is a separate one-shot model setting; it uses `claude-haiku-5-5` at low
 effort. T3 otherwise defaults text generation to Codex. The instance's
 auto-compact window is 300,000 tokens, well below Opus's 1M-token context. The `codex`
-instance is kept with `enabled: false`, because T3 enables an unconfigured
-default Codex instance.
+instance stays enabled or disabled as the installer finds it.
 
 Work leaves nothing behind. Each change runs on its thread's worktree branch and
 lands through a pull request. T3's storage cleanup has `worktreeOnMerge`
@@ -125,7 +147,8 @@ python3 scripts/install-t3-openspec.py --check
 The installer preserves unrelated T3 settings, provider instances and Claude
 launch arguments. On a machine set up by the earlier Codex installer it removes
 only the Codex settings that installer owned (the dedicated home, setup mode and
-binary path, and the provider display name) and disables Codex. The old Codex
+binary path, and the provider display name); whether Codex is enabled does not
+change. The old Codex
 profile `~/.t3/codex` and its conversation history are left on disk. Conflicting
 links, unowned profile files and conflicting `--add-dir` or
 `--append-system-prompt-file` launch arguments are refused before writes. Changes
@@ -147,10 +170,10 @@ The existing listening address and project registry are unchanged.
 
 Restore `~/.t3/userdata/settings.json` from the private backup recorded in the
 installer's `manifest.json`; that re-enables the Codex profile when it was the
-prior state. Start fresh threads. Without a backup, re-enable the `codex`
-instance in T3's provider settings and remove the installer's `claudeAgent`
-launch arguments, display name and model selections. The architect profile can
-remain unused. Do not delete `~/.claude` or the login.
+prior state. Start fresh threads. Without a backup, remove the installer's
+`claudeAgent` launch arguments, display name and model selections; where an
+earlier version of the installer disabled the `codex` instance, re-enable it in
+T3's provider settings. The architect profile can remain unused. Do not delete `~/.claude` or the login.
 
 Conversations started on Codex remain in T3's history and `~/.t3/codex`, but
 cannot continue while the Codex provider is disabled. Delete `~/.t3/codex` only

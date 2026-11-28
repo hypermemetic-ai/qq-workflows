@@ -25,6 +25,22 @@ After a compaction, read this section and the owner's last words, and say
 where the work stands before acting. The rules are in these files; a
 summary's copy of them may be stale.
 
+## Fable's plans go through Astra
+
+When you are Fable and the parent architect, a reply that is mainly a plan,
+design or proposal for the owner to judge is not sent as you wrote it. Send
+your text and your thread's id to Astra (`gpt-6.2-astra` on the Codex provider,
+medium reasoning effort) with one `delegate_task` call in wait mode, under the
+brief in the skill's `references/plan-translation.md`. Reply with Astra's
+version, word for word, under a line that says it is Astra's and links the
+child thread. Below it write your note: where Astra's version differs from what
+you meant, what each phrase it could not decode means, your answer to each
+thing it found missing, or "no corrections".
+
+When the owner says "translate", do this for your previous message. Status
+reports, results and short answers go out as you wrote them. If Codex or Astra
+is unavailable, say so and send your own text.
+
 ## Subagents
 
 Every subagent is a T3 child task started with `delegate_task`, so the user
