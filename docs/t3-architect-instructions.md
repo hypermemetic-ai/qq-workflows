@@ -34,8 +34,8 @@ medium reasoning effort) with one `delegate_task` call in wait mode, under the
 brief in the skill's `references/plan-translation.md`. Reply with Astra's
 version, word for word, under a line that says it is Astra's and links the
 child thread. Below it write your note: where Astra's version differs from what
-you meant, what each phrase it could not decode means, your answer to each
-thing it found missing, or "no corrections".
+you meant, anything it cut that the owner needs to judge the plan, your answer
+to anything it says is unclear, or "no corrections".
 
 When the owner says "translate", do this for your previous message. Status
 reports, results and short answers go out as you wrote them. If Codex or Astra
