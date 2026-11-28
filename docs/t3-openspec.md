@@ -26,17 +26,23 @@ collection nor project-local source files are patched.
 ## Fable as architect: plans go through Astra
 
 Opus is the default architect. In a thread where the owner picks Fable, a reply
-that is mainly a plan, design or proposal for the owner to judge is restated by
+that is mainly a plan, design or proposal for the owner to judge is rewritten by
 Astra (`gpt-6.2-astra` on T3's Codex provider) before the owner sees it. Fable
 sends its text and the thread's id in one `delegate_task` call; Astra reads the
 thread's messages (the owner's and the architect's, without reasoning or tool
-calls) and returns the plan in plain language, with two lists when they apply:
-"Could not decode" and "Missing from the plan".
+calls) and writes the message the owner gets. The composition is Astra's: what
+leads, the order, the length and what is left out. It keeps the meaning exact,
+leaves the design to Fable, and says what is unclear when that would change the
+owner's decision.
 
 The owner sees Astra's version, word for word, with a link to the child thread
-that holds Fable's own text, then Fable's note: corrections, an answer to each
-listed item, or "no corrections". Saying "translate" gets the same for Fable's
-previous message. Status reports, results and short answers are not translated.
+that holds Fable's own text, then Fable's note: corrections, anything Astra cut
+that the owner needs, or "no corrections". Saying "translate" gets the same for
+Fable's previous message. Status reports, results and short answers are not
+translated.
+
+Astra wrote its own brief (owner, 2026-11-28). To change the brief, ask Astra
+for a new one; rules about order, length or layout made its output worse.
 
 The step needs the Codex provider enabled and signed in. The installer leaves
 that provider as it finds it. Where Astra cannot run, Fable says so and sends

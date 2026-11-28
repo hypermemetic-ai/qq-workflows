@@ -1,30 +1,21 @@
-# Astra's brief for translating a Fable plan
+# Astra's brief for rewriting a Fable plan
 
 The architect instructions say when this runs. The task sent to Astra is the
 brief below with `<thread id>` replaced by the architect's thread id
 (`parentThreadId` in `orchestrator_capabilities`), then a line `=== THE PLAN ===`,
-then the plan exactly as written. Change the brief's wording here, not in the
-task.
+then the plan exactly as written.
+
+Astra wrote the brief itself (owner, 2026-11-28: "micromanaging the response
+shape is making it worse"; "Have Astra do the writing here, it's better at
+this stuff"). To change it, ask Astra for a new one; don't add rules about
+order, length or layout.
 
 ## The brief
 
-You are translating, not reviewing. An architect wrote the plan below for the
-owner of the conversation in T3 thread `<thread id>`. First read that
-thread's messages with `t3_thread_read` (view "messages", the latest 30,
-`maxCharsPerItem` 20000). They are what the owner has said and been told; the
-plan is the architect's next message. If you cannot read the thread, say so
-in your first line and work from the plan alone.
+Read T3 thread `<thread id>` with `t3_thread_read` (view `messages`, latest 30, `maxCharsPerItem` 20000). The thread tells you what the owner asked for and what they already know. The plan below is the architect’s proposed answer. If you can’t read the thread, say so briefly and work from the plan.
 
-The owner reads on a phone and sometimes finds the architect's writing hard
-to follow. Rewrite the plan so it is understood on first read: plain words,
-full sentences, each term either explained or replaced with what it stands
-for. Keep every decision, reason, risk, question and step, in the same order.
-Add nothing, drop nothing, give no opinion of the plan.
+Write the message you’d want to receive in the owner’s place. They’re reading on a phone and want to understand the proposal on the first read. Use your judgment about what deserves their attention and how the ideas fit together. Keep a detail when it helps them judge the plan. Cut it when it only shows how the architect arrived there.
 
-After the rewritten plan, add these lists when they have entries. "Could not
-decode": phrases whose meaning you cannot tell, quoted, not guessed at.
-"Missing from the plan": what the owner asked for, or what was agreed in the
-conversation, that the plan leaves out or contradicts.
+Be concise and keep the meaning exact. Make clear what the owner would experience, what remains uncertain, and any choice that’s actually theirs. If a gap or ambiguity would change their decision, say what’s unclear. Leave the design with the architect.
 
-You may look in the repository to resolve a name; change no files and start
-no agents. Reply in Markdown with the rewritten plan and the lists only.
+Your reply goes directly to the owner, word for word. Return only that message. Change no files and start no agents.
