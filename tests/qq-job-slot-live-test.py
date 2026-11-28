@@ -77,6 +77,14 @@ class LiveSlotRoutingTest(unittest.TestCase):
         path = self.slot_dir / "log"
         return path.read_text().splitlines() if path.exists() else []
 
+    def job_lines(self):
+        # slot's log since 2026-11-26 also holds a marker line, "HH:MM:SS nested outer=ID", for each
+        # call of slot from inside a slot job (its overflow rule reads them). Count jobs, not lines.
+        return [line for line in self.log() if " waited=" in line]
+
+    def nested_marks(self):
+        return [line for line in self.log() if " nested outer=" in line]
+
     def wait_for(self, path, limit=20):
         deadline = time.monotonic() + limit
         while not path.exists():
@@ -199,7 +207,8 @@ class LiveSlotRoutingTest(unittest.TestCase):
         cgroup, memory_max, slot_mem = out.split()
         self.assertIn("/app-slot.slice/slot-slot1-", cgroup)
         self.assertEqual((memory_max, slot_mem), (str(9 << 30), "9G"))
-        self.assertEqual(len(self.log()), 1)
+        self.assertEqual(len(self.job_lines()), 1)
+        self.assertEqual(len(self.nested_marks()), 1)
         row = next((self.directory / "state/jobs").glob("*.json"))
         self.assertTrue(json.loads(row.read_text())["nested_in_slot"])
 
@@ -249,7 +258,8 @@ class LiveSlotRoutingTest(unittest.TestCase):
         cgroup, memory = out.split()
         self.assertIn("/app-slot.slice/slot-slot1-", cgroup)
         self.assertEqual(memory, "9G")
-        self.assertEqual(len(self.log()), 1)
+        self.assertEqual(len(self.job_lines()), 1)
+        self.assertEqual(len(self.nested_marks()), 1)
 
     def test_no_user_scope_refuses_and_never_runs_the_job(self):
         ran = self.directory / "ran"
