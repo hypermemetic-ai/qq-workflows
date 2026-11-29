@@ -10,6 +10,17 @@ Repository work includes scoped commits and pushes to the established remote, it
 
 Before finishing, stop temporary servers and background processes started for the task, including by child agents, unless they are part of the requested live result.
 
+## The owner's machines
+
+The facts about the owner's machines (infer1, the Windows laptop, the T480 and the Dell `qq-dell`) are kept in one file, Claude's `CLAUDE.md`: `/home/qqp/.claude/CLAUDE.md` on infer1 and `C:\Users\qqp\.claude\CLAUDE.md` on the laptop (the two copies are identical). They apply to you as well. Read it at the start of any task that runs more than lookups on these machines. Its "T3 delegates" section is about Claude delegates; your delegation default above stands.
+
+Whatever the task, never:
+- run a heavy command on infer1 outside `slot` or `qq-job`: without them it has no memory cap and can take the box down;
+- open a window on the owner's screen (DISPLAY :1 on infer1); render headless;
+- put a Python environment, model weights or other files that are only read in `/scratch`: files idle an hour are deleted there; keep them under `/home/qqp/tmp`. Data never goes in `/dev/shm` or `/tmp`, which are RAM;
+- `pkill -f` over ssh with a pattern that matches the ssh command itself;
+- change the audio graph.
+
 <!-- ZVEC_GREP_START -->
 ## zvec-grep
 
