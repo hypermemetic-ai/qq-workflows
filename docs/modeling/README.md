@@ -8,6 +8,7 @@ Start with the whole character. Open the owner's chosen reference, the last vers
 | --- | --- |
 | Reproduce a likeness, get eyes and lips to sit naturally, or diagnose flat skin | [Face, camera and materials](face.md) |
 | Revise a haircut, body proportion, sleeve, fold or belt while keeping nearby work | [Groom, body and clothing](form.md) |
+| Run the purchased FaceBuilder, Hair Tool or Garment Tool in Blender | [Commands, editable examples and checks](blender-tools.md) |
 | Decide what to show, record a rejection or turn repeated work into a tool | [Review, memory and automation](review.md) |
 
 ## How a revision moves
