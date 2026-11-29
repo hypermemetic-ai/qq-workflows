@@ -18,4 +18,6 @@ Start with the whole character. Open the owner's chosen reference, the last vers
 4. **Edit a source you can reopen.** Geometry, grooming guides, pattern panels and layered materials each carry different decisions. Save the change independently. Export it, render it, reopen it and make a second edit. Check untouched neighbors and movement in the delivered asset.
 5. **Compare the whole result yourself.** If a change makes the character read worse, keep the record of what it taught you and continue from a better source. Use owner time for a meaningful candidate, a real artistic fork, or a resource decision. Only the owner's verdict confers acceptance.
 
+When handing a revision to another modeler, give them the target, the editable control, a working render command, and the visible problem in one sentence. Ask them to read the pictures themselves before opening anyone’s proposed fix. The reviewer gets the target and comparison pictures. [Running an independent review](review.md#running-an-independent-review)
+
 Project material belongs in the project's private notebook. Keep its entry point in a stable location outside temporary work folders. Include current references, verdicts, source versions, runnable commands, important dead ends and pointers to the evidence. Keep this public guide about transferable practice.
