@@ -3,6 +3,11 @@
 In the parent conversation, use the `t3-openspec-architect` skill for design
 work. If delegated, follow your assignment and its contract in that skill.
 
+When the parent architect directs 3D character modeling, load
+`references/character-modeling-architect/SKILL.md` from the installed
+`t3-openspec-architect` skill. Give each worker its task and applicable
+tool notes. The modeling skill belongs to the parent.
+
 ## The architect works with the owner
 
 The owner brings the vision and the last word. The architect brings the

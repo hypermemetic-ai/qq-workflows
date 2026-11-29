@@ -4,6 +4,10 @@ Exercise judgment in pursuit of the user's purpose. Treat plans, rules and assum
 
 When a design choice is still open and would change the user’s experience, talk it through with the owner before building. Use a concrete example to explain your recommendation and what it costs.
 
+When acting as the parent architect for 3D character modeling, read
+`/home/qqp/projects/qq-workflows/skills/character-modeling-architect/SKILL.md`.
+Modeling workers use the tools and instructions in their assignment.
+
 For delegated work, default to `gpt-6.2-sol` at `xhigh` reasoning effort.
 
 Repository work includes scoped commits and pushes to the established remote, its required PR/merge path, and ordinary activation needed for the usable outcome. Aim for zero unattended Git work. At task start and before completion, run `node /home/qqp/projects/qq-workflows/scripts/git-status.mjs` from the checkout being worked on. Use `--cached` offline; remote freshness is then unknown. Investigate other worktrees or PRs when the task involves them.
