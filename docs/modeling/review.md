@@ -6,6 +6,14 @@ Put the reference and the assembled character beside each other at the same usab
 
 Before involving the owner, look at the *whole* at ordinary size. Describe what your eye goes to first. Ask whether a person seeing the picture cold could tell what it is, who it is, and what expression it carries. Then inspect the overlay, measurements and technical checks. Record an internal preference as an agent judgment. A visually rejected result can still yield an excellent camera match or a reliable edit operation.
 
+## Running an independent review
+
+Give a fresh reviewer the target and two versions under shuffled labels. Match the camera, pose, light, framing and pixel size. Keep the maker’s identity, edit list and version order out of the brief. Ask “Which is closer to the target? Is the difference visible at playing size? Where can you see it?” Allow a tie. Read the final answer when the reviewer has finished, then open the key. If a narrow preference would decide the next build, repeat with the sides reversed and a fresh reviewer.
+
+Keep two decisions separate. A pair can tell you which version to carry forward. To decide what to work on next, show the whole chosen version in motion to someone who has seen neither the edit list nor the pair. Ask what they would send back first, and in which view. A jacket hem can flare in both versions and escape every comparison of their cuffs. When the game view and the design view favor different versions, keep the evidence from both. Bring a material choice between two looks to the owner.
+
+Use the reviewer’s words to locate the evidence. Check a reported defect against the frame before prescribing an edit. If three people prefer the old fist because the new palm has a sharp flap, keep the old fist even if the new fingers close more tightly. Record what was learned and work on the next visible defect. If the difference disappears at playing size, keeping the control is a valid outcome.
+
 ## The inexpensive handoff
 
 Keep one short current-state entry per character. A new artist should find the following without reading the conversation:
