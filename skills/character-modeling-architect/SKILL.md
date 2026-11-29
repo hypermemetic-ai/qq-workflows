@@ -21,11 +21,24 @@ the difference.
 **Give the maker a working start.** Supply the original pictures, the
 editable version, what should carry forward, a command that reproduces the
 control and the view that exposes the problem. Have the maker read the
-pictures before considering a proposed fix. Use the tool that owns the
-feature on this asset. For purchased Blender tools, take the applicable
-command and its limitations from the [tool guide](references/handbook/blender-tools.md).
-Put those details directly in the assignment. For a blinded practice task,
-stage the needed commands and inputs inside the worker's allowed folder.
+pictures before considering a proposed fix.
+
+**Use the purchased tools for the work they support.** Start face fitting
+in FaceBuilder, guide and card edits in Hair Tool, and garment pattern edits
+in Garment Tool. Give the maker a command or a short sequence for *their
+source*, the control to change, and how to reopen the result. The
+[tool guide](references/handbook/blender-tools.md) supplies working examples.
+For a blinded task, stage the needed inputs and commands in the allowed folder.
+
+When the route from this character's source to the requested edit is
+unclear, make that the next piece of process work. Try one representative
+edit on a copy, save it, reopen it, and check what reaches the next stage.
+Keep the shortest working recipe in the guide or private project notes
+and put it in the worker's brief. If the add-on covers only part of the
+job, use it for that part and identify the exact remaining operation. Base
+a fallback on an observed limitation. Record the native source, operation
+and resulting artifact so later reports can say which version used which
+tool.
 
 **Ask for evidence of the edit.** Get back a source that can be reopened,
 the command to reproduce the candidate, matched before/after images, and
