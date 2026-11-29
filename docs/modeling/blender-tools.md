@@ -54,6 +54,20 @@ compatibility patch and sewing check in `~/tmp/studies/ju-woman/garment-tool-241
 "$tools_dir/run" garment "$trial_dir/sleeve-next" --from "$trial_dir/sleeve/jacket.blend" --width-factor 1.05
 ```
 
+**An existing jacket supplied as a mesh.** On infer1 the 3SEN suit has a
+flat layout recovered from the purchased mesh. The private recipe below
+takes its body panel into Garment Tool, including the two interior outlines.
+It reopens the saved pattern, changes the width near the hem, regenerates the
+cloth mesh, and checks its area against the cutting lines. The second call
+is a trial edit on the donor pattern. To carry a cut onto the current fitted
+suit, check the correspondence, weights and moving result as a separate step.
+
+```bash
+panel_tool="$HOME/.local/share/3sen-assets/modeling-knowledge/process/garment-body-panel/run"
+"$panel_tool" "$trial_dir/panel"
+"$panel_tool" "$trial_dir/hem" --from "$trial_dir/panel/panel.blend" --hem-width-factor .98
+```
+
 For another asset or operation, inspect the corresponding `face.py`,
 `hair.py` or `garment.py` beside the launcher. Those scripts show how to
 reach the native add-on controls and which checks applied to the example.
