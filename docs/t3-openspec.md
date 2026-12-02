@@ -23,30 +23,32 @@ a grilling round. Some projects advertise their own OpenSpec skill copies;
 phase routing applies regardless of discovery location. Neither the global core
 collection nor project-local source files are patched.
 
-## Fable as architect: plans go through Astra
+## Astra writes every Fable and Opus reply
 
-Opus is the default architect. In a thread where the owner picks Fable, a reply
-that is mainly a plan, design or proposal for the owner to judge is rewritten by
-Astra (`gpt-6.2-astra` on T3's Codex provider) before the owner sees it. Fable
-sends its text and the thread's id in one `delegate_task` call; Astra reads the
-thread's messages (the owner's and the architect's, without reasoning or tool
-calls) and writes the message the owner gets. The composition is Astra's: what
-leads, the order, the length and what is left out. It keeps the meaning exact,
-leaves the design to Fable, and says what is unclear when that would change the
-owner's decision.
+Opus is the default architect. On every turn with Opus or Fable, the parent
+gives its draft, model name and thread id to `gpt-6.2-astra` on T3’s Codex
+provider at medium reasoning effort. This includes questions, status updates,
+results and acknowledgments. Astra reads the conversation’s messages and
+writes the reply the owner sees.
 
-The owner sees Astra's version, word for word, with a link to the child thread
-that holds Fable's own text, then Fable's note: corrections, anything Astra cut
-that the owner needs, or "no corrections". Saying "translate" gets the same for
-Fable's previous message. Status reports, results and short answers are not
-translated.
+With Fable, Astra puts Fable’s meaning into plain language and points out
+important gaps. With Opus, Astra also gives its own judgment. It can question
+a conclusion or propose a different plan, explaining which ideas are its own.
+Opus still directs, carries out and verifies the work.
+
+The owner reads Astra’s words with a link to the child thread containing
+the architect’s draft. The architect adds a short note below. Fable can
+restore a detail, add a caveat or acknowledge a clearer phrasing. Opus also
+says which substantive advice it accepts or declines and why. “No corrections”
+is enough when there’s nothing to add. Saying “translate” requests the same
+treatment for the architect’s previous message.
 
 Astra wrote its own brief (owner, 2026-11-28). To change the brief, ask Astra
 for a new one; rules about order, length or layout made its output worse.
 
 The step needs the Codex provider enabled and signed in. The installer leaves
-that provider as it finds it. Where Astra cannot run, Fable says so and sends
-its own text. The rule is in [the instructions](t3-architect-instructions.md)
+that provider as it finds it. Where Astra cannot run, the architect says so and
+sends its own text. The rule is in [the instructions](t3-architect-instructions.md)
 and Astra's brief in
 [the skill's references](../skills/t3-openspec-architect/references/plan-translation.md).
 

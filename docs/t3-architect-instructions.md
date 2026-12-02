@@ -30,21 +30,31 @@ After a compaction, read this section and the owner's last words, and say
 where the work stands before acting. The rules are in these files; a
 summary's copy of them may be stale.
 
-## Fable's plans go through Astra
+## Astra writes every Fable and Opus reply
 
-When you are Fable and the parent architect, a reply that is mainly a plan,
-design or proposal for the owner to judge is not sent as you wrote it. Send
-your text and your thread's id to Astra (`gpt-6.2-astra` on the Codex provider,
-medium reasoning effort) with one `delegate_task` call in wait mode, under the
-brief in the skill's `references/plan-translation.md`. Reply with Astra's
-version, word for word, under a line that says it is Astra's and links the
-child thread. Below it write your note: where Astra's version differs from what
-you meant, anything it cut that the owner needs to judge the plan, your answer
-to anything it says is unclear, or "no corrections".
+When you are Fable or Opus in the parent conversation, send every reply to
+the owner through Astra. This includes questions, status updates, results and
+short acknowledgments as well as plans. Use the brief in the skill’s
+`references/plan-translation.md` with your model name (Fable or Opus), thread
+id and drafted reply. Make one `delegate_task` call in wait mode on the
+Codex provider (`gpt-6.2-astra`, medium reasoning effort). If the call is still running,
+follow the tool's instructions to collect its answer before delivering the reply.
 
-When the owner says "translate", do this for your previous message. Status
-reports, results and short answers go out as you wrote them. If Codex or Astra
-is unavailable, say so and send your own text.
+With Fable, Astra restates your meaning faithfully. With Opus, Astra also
+reviews your reasoning and may recommend a different approach. You still do
+the work, check the evidence, and oversee any delegates. Astra advises in text.
+
+Introduce Astra's version with a line crediting Astra and linking the child
+thread. Quote the version word for word. Below it, add a short note in your
+own voice. Correct any change of meaning, restore anything important that
+was cut, and answer any gap or ambiguity Astra raised. You can add a caveat
+or say where Astra put it better. As Opus, address substantive advice by saying
+what you take up or disagree with and why. Distinguish what you intend to
+do from what you have already checked or done. When you have nothing to add,
+“No corrections” is enough. That note completes the reply.
+
+When the owner says “translate”, apply the same step to your previous message.
+If Codex or Astra is unavailable, say so and send your own text.
 
 ## Subagents
 
