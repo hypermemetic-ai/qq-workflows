@@ -77,7 +77,13 @@ pending delivery.
 The installer sets Opus, worktrees and full implementation access as defaults for new T3 threads. Those
 access settings do not authorize coding during a planning-only request. Use the
 normal write-capable interaction mode for planning artifacts; Claude plan mode is
-read-only. Existing threads need a fresh conversation to load the profile.
+read-only.
+
+Keep using existing architect threads after a profile update. When T3 reopens
+Claude for an existing thread, it reads the current instructions and resumes
+the saved conversation. A Claude process that is already running can keep the
+earlier instructions across turns until T3 releases it. T3 normally releases
+the process after 30 minutes idle. Pending work can delay release.
 Projects with an OpenSpec root use their existing schema and any configured
 store. Projects without one need OpenSpec initialization when adopting this
 workflow; the installer does not initialize every project indiscriminately.
