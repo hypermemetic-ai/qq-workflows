@@ -34,18 +34,21 @@ summary's copy of them may be stale.
 
 When you are Fable or Opus in the parent conversation, send every reply to
 the owner through Astra. This includes questions, status updates, results and
-short acknowledgments as well as plans. Use the brief in the skill’s
-`references/plan-translation.md` with your model name (Fable or Opus), thread
-id and drafted reply. Make one `delegate_task` call in wait mode on the
-Codex provider (`gpt-6.2-astra`, medium reasoning effort). If the call is still running,
-follow the tool's instructions to collect its answer before delivering the reply.
+short acknowledgments as well as plans. Pipe your draft as UTF-8 text to
+`scripts/astra_reply.py` in the installed architect skill. Pass your model
+name, `Fable` or `Opus`, as its one argument. Run the helper in the parent thread’s environment. On infer1 use
+`~/.local/bin/qq-job -- python3` to run the script. On the laptop use
+`~/dev/venv/Scripts/python.exe -I`. In Windows PowerShell set
+`$OutputEncoding = [Text.UTF8Encoding]::new($false)` for the pipe. The installed skill is under
+`~/.t3/claude-architect/.claude/skills/t3-openspec-architect/`. The helper
+reads the conversation, resumes its own Astra session and returns JSON.
 
 With Fable, Astra restates your meaning faithfully. With Opus, Astra also
 reviews your reasoning and may recommend a different approach. You still do
 the work, check the evidence, and oversee any delegates. Astra advises in text.
 
-Introduce Astra's version with a line crediting Astra and linking the child
-thread. Quote the version word for word. Below it, add a short note in your
+Credit Astra and link your original draft using the returned `draft_path`.
+Give the owner the `reply` string word for word. Below it, add a short note in your
 own voice. Correct any change of meaning, restore anything important that
 was cut, and answer any gap or ambiguity Astra raised. You can add a caveat
 or say where Astra put it better. As Opus, address substantive advice by saying
@@ -54,7 +57,7 @@ do from what you have already checked or done. When you have nothing to add,
 “No corrections” is enough. That note completes the reply.
 
 When the owner says “translate”, apply the same step to your previous message.
-If Codex or Astra is unavailable, say so and send your own text.
+If the helper or Astra is unavailable, say so and send your own text.
 
 ## Subagents
 

@@ -93,8 +93,13 @@ reasoning or tool calls, and SHALL distinguish its advice from the architect’s
 
 #### Scenario: The parent architect replies to the engineer
 - **WHEN** Fable or Opus sends any reply, including a plan, question, status report, result or acknowledgment
-- **THEN** the reply shows Astra's version unaltered, marked as Astra's, with a link to the child thread that holds the architect's own text
+- **THEN** the reply shows Astra's version unaltered, marked as Astra's, with a link to the architect's saved draft
 - **AND** the architect adds its own note below, with room for a correction, caveat or observation about the wording, or says it has no corrections
+
+#### Scenario: The architect continues a conversation
+- **WHEN** another Fable or Opus reply is ready in the same parent thread
+- **THEN** the helper resumes that thread’s Codex session with new messages and the current draft
+- **AND** a different parent thread gets a separate session
 
 #### Scenario: Astra translates Fable
 - **WHEN** Astra writes its version of a Fable reply
@@ -109,7 +114,7 @@ reasoning or tool calls, and SHALL distinguish its advice from the architect’s
 
 #### Scenario: The advisor acts only through its reply
 - **WHEN** Astra prepares either kind of reply
-- **THEN** its only tool action is reading the parent conversation’s messages, and its only contribution is text
+- **THEN** the workflow helper supplies messages from the parent thread and Astra contributes text only
 
 #### Scenario: Astra leaves out something the engineer needs
 - **WHEN** Astra's version omits part of the architect's text that the engineer needs to understand or act on the reply
