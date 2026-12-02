@@ -25,19 +25,22 @@ collection nor project-local source files are patched.
 
 ## Astra writes every Fable and Opus reply
 
-Opus is the default architect. On every turn with Opus or Fable, the parent
-gives its draft, model name and thread id to `gpt-6.2-astra` on T3’s Codex
-provider at medium reasoning effort. This includes questions, status updates,
-results and acknowledgments. Astra reads the conversation’s messages and
-writes the reply the owner sees.
+Opus is the default architect. On every turn with Opus or Fable, including
+questions and short acknowledgments, the parent pipes its draft to the skill’s
+[reply helper](../skills/t3-openspec-architect/scripts/astra_reply.py).
+The helper runs the configured Codex executable with `gpt-6.2-astra` at medium
+reasoning effort. Each parent conversation gets its own saved Codex session.
+The first reply gets the latest 30 conversation messages. Later replies append
+new messages and the draft, including the architect’s last closing note.
+Codex resumes the session across process restarts. A gap in the saved history
+starts a fresh session with recent context.
 
 With Fable, Astra puts Fable’s meaning into plain language and points out
 important gaps. With Opus, Astra also gives its own judgment. It can question
 a conclusion or propose a different plan, explaining which ideas are its own.
 Opus still directs, carries out and verifies the work.
 
-The owner reads Astra’s words with a link to the child thread containing
-the architect’s draft. The architect adds a short note below. Fable can
+The owner reads Astra’s words with a link to the architect’s saved draft. The architect adds a short note below. Fable can
 restore a detail, add a caveat or acknowledge a clearer phrasing. Opus also
 says which substantive advice it accepts or declines and why. “No corrections”
 is enough when there’s nothing to add. Saying “translate” requests the same
@@ -50,7 +53,7 @@ The step needs the Codex provider enabled and signed in. The installer leaves
 that provider as it finds it. Where Astra cannot run, the architect says so and
 sends its own text. The rule is in [the instructions](t3-architect-instructions.md)
 and Astra's brief in
-[the skill's references](../skills/t3-openspec-architect/references/plan-translation.md).
+[the skill's references](../skills/t3-openspec-architect/references/astra-reply.md).
 
 ## Start a conversation
 
