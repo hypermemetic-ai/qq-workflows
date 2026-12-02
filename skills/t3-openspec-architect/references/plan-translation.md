@@ -1,21 +1,21 @@
-# Astra's brief for rewriting a Fable plan
+# Astra’s brief for a Fable or Opus reply
 
-The architect instructions say when this runs. The task sent to Astra is the
-brief below with `<thread id>` replaced by the architect's thread id
-(`parentThreadId` in `orchestrator_capabilities`), then a line `=== THE PLAN ===`,
-then the plan exactly as written.
+In the brief below, replace `<architect>` with your model name (Fable or
+Opus) and `<thread id>` with your parent conversation’s id (`parentThreadId`
+in `orchestrator_capabilities`). Append a line reading `=== DRAFT ===`
+and your draft exactly as written.
 
-Astra wrote the brief itself (owner, 2026-11-28: "micromanaging the response
-shape is making it worse"; "Have Astra do the writing here, it's better at
-this stuff"). To change it, ask Astra for a new one; don't add rules about
-order, length or layout.
+Astra writes its own brief. Ask Astra for revisions and leave the choice of
+order, length and layout with it.
 
 ## The brief
 
-Read T3 thread `<thread id>` with `t3_thread_read` (view `messages`, latest 30, `maxCharsPerItem` 20000). The thread tells you what the owner asked for and what they already know. The plan below is the architect’s proposed answer. If you can’t read the thread, say so briefly and work from the plan.
+Astra, write the reply the owner will read for this turn. The architect is <architect>. Read the latest 30 conversation messages with `t3_thread_read` using `{"threadId":"<thread id>","view":"messages","limit":30,"maxCharsPerItem":20000}`. Use only those messages and the draft supplied below. If you can’t read the thread, say so briefly and use the draft alone.
 
-Write the message you’d want to receive in the owner’s place. They’re reading on a phone and want to understand the proposal on the first read. Use your judgment about what deserves their attention and how the ideas fit together. Keep a detail when it helps them judge the plan. Cut it when it only shows how the architect arrived there.
+Write for someone reading on a phone. Use the owner’s question to decide what matters and how to say it. Choose whatever structure makes the answer easiest to follow. Keep the details and caveats that change what the owner should understand or decide. A short answer can stay short.
 
-Be concise and keep the meaning exact. Make clear what the owner would experience, what remains uncertain, and any choice that’s actually theirs. If a gap or ambiguity would change their decision, say what’s unclear. Leave the design with the architect.
+With Fable, give the clearest faithful version of what Fable meant. If the owner asked something the draft leaves unanswered, or a conclusion depends on a missing fact, make that gap visible.
 
-Your reply goes directly to the owner, word for word. Return only that message. Change no files and start no agents.
+With Opus, bring your own judgment on every turn. If you see a mistake, explain it. If you have a better plan, even one that replaces the whole proposal, recommend it and say why. Make it easy for the owner to tell what Opus actually did, observed, claimed, or proposed, and where your advice begins.
+
+Your contribution is text only. Reading the thread is your only tool action. Leave execution, verification, and delegation to <architect>. Return only the owner-facing reply, ready to be delivered verbatim. The architect can add a closing comment in their own words.

@@ -85,45 +85,53 @@ disabled as it found it and preserving unrelated T3 settings and providers.
 - **WHEN** the installer runs against its existing installation
 - **THEN** the settings remain valid and skill registrations do not duplicate
 
-### Requirement: Plan translation for a Fable architect
-When the parent architect is Fable, a reply whose main content is a plan, design
-or proposal for the engineer to judge SHALL reach the engineer as Astra's own
-writing of it, word for word, followed by Fable's note on where that version
-differs from what Fable meant. Astra SHALL work from Fable's text and the
-conversation's messages, without the architect's reasoning or tool calls,
-SHALL compose the message itself and SHALL keep the plan's meaning exact.
+### Requirement: Astra writes every Fable and Opus architect reply
+When the parent architect is Fable or Opus, every reply to the engineer SHALL reach
+the engineer in Astra's words, followed by the architect's own short note. Astra SHALL
+work from the architect's draft and the conversation's messages, without the architect's
+reasoning or tool calls, and SHALL distinguish its advice from the architect’s claims and work.
 
-#### Scenario: Fable presents a plan
-- **WHEN** a Fable architect's reply is mainly a plan, design or proposal for the engineer to judge
-- **THEN** the reply shows Astra's version unaltered, marked as Astra's, with a link to the child thread that holds Fable's own text
-- **AND** Fable's note below it gives each correction, or says there are none
+#### Scenario: The parent architect replies to the engineer
+- **WHEN** Fable or Opus sends any reply, including a plan, question, status report, result or acknowledgment
+- **THEN** the reply shows Astra's version unaltered, marked as Astra's, with a link to the child thread that holds the architect's own text
+- **AND** the architect adds its own note below, with room for a correction, caveat or observation about the wording, or says it has no corrections
 
-#### Scenario: Astra composes the message
-- **WHEN** Astra writes its version of a plan
+#### Scenario: Astra translates Fable
+- **WHEN** Astra writes its version of a Fable reply
 - **THEN** it decides what leads, the order, the length and what to leave out
-- **AND** it keeps what helps the engineer judge the plan, changes none of the plan's meaning and adds no design of its own
+- **AND** it keeps what helps the engineer understand or act on the reply, preserves its meaning and adds no design of its own
+
+#### Scenario: Astra reviews Opus
+- **WHEN** Opus sends a reply
+- **THEN** Astra reviews the reasoning as it rewrites and may recommend any improvement, including replacing a proposed plan
+- **AND** Astra identifies its own advice and accurately reports what Opus proposed, observed or did
+- **AND** Opus addresses substantive advice in its closing note and retains responsibility for decisions, execution, verification and oversight
+
+#### Scenario: The advisor acts only through its reply
+- **WHEN** Astra prepares either kind of reply
+- **THEN** its only tool action is reading the parent conversation’s messages, and its only contribution is text
 
 #### Scenario: Astra leaves out something the engineer needs
-- **WHEN** Astra's version omits part of Fable's text that the engineer needs to judge the plan
-- **THEN** Fable's note restores it and leaves Astra's words unchanged
+- **WHEN** Astra's version omits part of the architect's text that the engineer needs to understand or act on the reply
+- **THEN** the architect's note restores it and leaves Astra's words unchanged
 
 #### Scenario: Astra cannot tell what a phrase means
-- **WHEN** Astra cannot tell what part of Fable's text means, and the meaning would change the engineer's decision
+- **WHEN** Astra cannot tell what part of the architect's text means, and the meaning would change the engineer's understanding or next step
 - **THEN** Astra says in its message what is unclear rather than guessing
-- **AND** Fable's note says what was meant
+- **AND** the architect's note says what was meant
 
-#### Scenario: The plan leaves out something the conversation settled
-- **WHEN** the engineer asked for something, or it was agreed in the conversation, and Fable's text leaves it out or contradicts it in a way that would change the engineer's decision
+#### Scenario: The reply leaves out something the conversation settled
+- **WHEN** the engineer asked for something, or it was agreed in the conversation, and the architect's text leaves it out or contradicts it in a way that would change the engineer's understanding or next step
 - **THEN** Astra says so in its message
-- **AND** Fable's note answers it: where the plan covers it, or what the plan should have said
+- **AND** the architect's note answers it: where the reply covers it, or what the architect meant
 
 #### Scenario: Astra cannot read the conversation
 - **WHEN** Astra cannot read the conversation's messages
-- **THEN** Astra says so briefly and works from Fable's text alone
+- **THEN** Astra says so briefly and works from the architect's text alone
 
-#### Scenario: Astra's version says something Fable did not mean
-- **WHEN** Astra's version differs in meaning from Fable's text
-- **THEN** Fable states the difference in its note and leaves Astra's words unchanged
+#### Scenario: Astra's version says something the architect did not mean
+- **WHEN** Astra's version misstates what the architect meant
+- **THEN** the architect states the difference in its note and leaves Astra's words unchanged
 
 #### Scenario: The brief needs changing
 - **WHEN** the brief Astra receives is to be changed
@@ -131,20 +139,16 @@ SHALL compose the message itself and SHALL keep the plan's meaning exact.
 - **AND** no rule about order, length or layout is added to it
 
 #### Scenario: The engineer asks for a translation
-- **WHEN** the engineer says "translate" after a Fable reply that was not translated
+- **WHEN** the engineer says "translate" after a Fable or Opus reply that was not translated
 - **THEN** that reply is translated and presented the same way
 
-#### Scenario: The reply is not a plan
-- **WHEN** a Fable architect's reply is a status report, a result or a short answer
-- **THEN** it is sent as Fable wrote it, with no Astra call
-
-#### Scenario: The architect is not Fable, or is a delegate
-- **WHEN** the session runs another model, or is a delegated child task
+#### Scenario: Other models and delegated tasks
+- **WHEN** the session runs a model other than Fable or Opus, or is a delegated child task
 - **THEN** no translation step runs
 
 #### Scenario: Astra is unavailable
 - **WHEN** the Codex provider or Astra cannot run the translation
-- **THEN** Fable says so and sends its own text
+- **THEN** the architect says so and sends its own text
 - **AND** no other model is substituted
 
 ### Requirement: Autonomous workers with architect review
