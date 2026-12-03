@@ -48,11 +48,11 @@ Record each returned result by task ID **and** its result transfer or child run 
 
 Check `get_goal` and reuse a matching unfinished goal. An ordinary question needs none. A substantive segment has one immutable uncapped objective with constraints, other owed work and its endpoints. End on a verified result presented, a genuinely required owner question posted after independent work, registered child-only waits after consuming returns and finishing ready work, or explicit owner stop/replacement. At handoff record each dependency, returned wake instruction and next action. The overall request stays open through managed waits. Reread the ledger on wake or compaction. Resolve incompatible priority with the owner. Preserve checkout, evidence and unmet criteria on pause or limit. Mark blocked only after three consecutive goal turns at the same genuine impasse.
 
-**Proposed owner-file text for both machines**
+**Wait and stall rule in `PLANNER.md`**
 
 > For a goal-carrying Astra seat, a timestamp over 30 minutes stale calls for diagnosis. Check the goal and its actual job handle or registered T3 wake. Preserve healthy work and waits. Poll a specific unmanaged job's live handle and log while keeping its turn open. For managed T3 children follow the returned wake instruction, consume available results, finish independent work and end the segment when only registered waits remain. After a confirmed stall, preserve branch, head, edits and next action, reconcile pending results and use the supported cancellation or resumption path once.
 
-The owner edits `~/.claude/CLAUDE.md` or approves the exact text. Keep it outside installer ownership.
+This rule lives in the planner profile, not in Claude's `CLAUDE.md`. Codex's global `docs/codex-global-AGENTS.md` gains one line: a T3 planner seat follows its profile's delegation and wait rules, which take precedence over the file's general delegate default.
 
 ## Writer continuity and cost
 
