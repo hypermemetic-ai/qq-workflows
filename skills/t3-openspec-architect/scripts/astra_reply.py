@@ -22,6 +22,11 @@ def codex_command(t3_home):
     instance = settings["providerInstances"]["codex"]
     if instance.get("enabled") is False:
         raise ValueError("The Codex provider is disabled")
+    # Sign in as the account T3 runs this provider on: an account-specific home
+    # keeps its own auth.json and links the rest to the shared Codex home.
+    account_home = (instance["config"].get("shadowHomePath") or "").strip()
+    if account_home:
+        os.environ["CODEX_HOME"] = str(Path(account_home).expanduser())
     binary = instance["config"].get("binaryPath") or shutil.which("codex")
     if not binary:
         raise ValueError("Codex executable not found")
