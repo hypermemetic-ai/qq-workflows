@@ -13,6 +13,8 @@ import io
 import json
 import os
 from pathlib import Path
+import shlex
+import shutil
 import signal
 import stat
 import subprocess
@@ -25,6 +27,129 @@ SPEC = importlib.util.spec_from_file_location("qq_job", Path(__file__).resolve()
 JOB = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(JOB)
 UNIT = "qq-job-" + "1" * 32 + ".scope"
+
+
+class InstallerTest(unittest.TestCase):
+    begin = b"<!-- QQ_JOB_RESOURCE_START -->"
+    end = b"<!-- QQ_JOB_RESOURCE_END -->"
+    original_block = begin + b"\nprevious guidance\n" + end
+    prefix = b"private \xff notes\r\n\r\n"
+    suffix = b"  \r\nprivate notes with no final newline"
+
+    @classmethod
+    def setUpClass(cls):
+        temporary = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(temporary.cleanup)
+        root = Path(temporary.name)
+        cls.source = root / "checkout"
+        cls.source.mkdir()
+        repo = Path(__file__).resolve().parents[1]
+        spec = importlib.util.spec_from_file_location("installer", repo / "scripts/install-qq-job.py")
+        installer = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(installer)
+        for name in ("scripts/install-qq-job.py", *installer.FILES):
+            target = cls.source / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(repo / name, target)
+        cls.bin = root / "bin"
+        cls.bin.mkdir()
+        systemctl = cls.bin / "systemctl"
+        systemctl.write_text('#!/bin/sh\nif [ "$2" = restart ] && [ "$FAIL_RESTART" = 1 ]; then exit 1; fi\n')
+        systemctl.chmod(0o700)
+        for command in (["init", "-q"], ["add", "."],
+                        ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                         "commit", "-qm", "fixture"]):
+            subprocess.run(["git", *command], cwd=cls.source, check=True,
+                           env={"HOME": str(root), "PATH": os.defpath, "GIT_CONFIG_NOSYSTEM": "1"})
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.home = self.root / "fixture home"
+        self.agreements = self.home / ".codex/AGENTS.md"
+        self.agreements.parent.mkdir(parents=True)
+        template = (self.source / "config/qq-job/agent-guidance.txt").read_bytes()
+        launcher = os.fsencode(shlex.quote(str(self.home / ".local/bin/qq-job")))
+        self.rendered = template.replace(b"{{QQ_JOB}}", launcher).rstrip(b"\n")
+
+    def install(self, *, fail_restart=False):
+        env = {"HOME": str(self.home), "PATH": str(self.bin) + os.pathsep + os.defpath,
+               "FAIL_RESTART": "1" if fail_restart else "0"}
+        return subprocess.run([sys.executable, "-I", self.source / "scripts/install-qq-job.py"],
+                              cwd=self.source, env=env, capture_output=True, text=True, timeout=15)
+
+    def private_target(self):
+        target = self.root / "private/instructions"
+        target.parent.mkdir()
+        self.agreements.symlink_to(os.path.relpath(target, self.agreements.parent))
+        return target
+
+    def test_updates_private_target_atomically_through_symlink(self):
+        target = self.private_target()
+        original_link = self.agreements.readlink()
+        original = self.prefix + self.original_block + self.suffix
+        target.write_bytes(original)
+        target.chmod(0o640)
+        previous = self.root / "previous"
+        previous.hardlink_to(target)
+        result = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(self.agreements.readlink(), original_link)
+        self.assertEqual(target.read_bytes(), self.prefix + self.rendered + self.suffix)
+        self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o640)
+        self.assertEqual(previous.read_bytes(), original)
+
+    def test_regular_file_and_unchanged_reinstall(self):
+        self.agreements.write_bytes(self.original_block)
+        result = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.agreements.is_symlink())
+        self.assertEqual(self.agreements.read_bytes(), self.rendered)
+        before = self.agreements.stat()
+        result = self.install()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        after = self.agreements.stat()
+        self.assertEqual((before.st_ino, before.st_mtime_ns), (after.st_ino, after.st_mtime_ns))
+
+    def test_refuses_bad_markers_before_writing(self):
+        target = self.private_target()
+        for block in (b"", self.begin, self.end, self.begin + self.original_block,
+                      self.original_block + self.end, self.end + self.begin):
+            with self.subTest(block=block):
+                original = self.prefix + block + self.suffix
+                target.write_bytes(original)
+                before = target.stat()
+                result = self.install()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("marker", result.stderr)
+                self.assertEqual(list(self.home.iterdir()), [self.agreements.parent])
+                self.assertTrue(self.agreements.is_symlink())
+                self.assertEqual(self.agreements.read_bytes(), original)
+                self.assertEqual(target.stat().st_ino, before.st_ino)
+                self.assertEqual(target.stat().st_mtime_ns, before.st_mtime_ns)
+
+    def test_refuses_dangling_link(self):
+        target = self.private_target()
+        result = self.install()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("regular file", result.stderr)
+        self.assertTrue(self.agreements.is_symlink())
+        self.assertFalse(target.exists())
+        self.assertEqual(list(self.home.iterdir()), [self.agreements.parent])
+
+    def test_activation_failure_restores_private_target(self):
+        target = self.private_target()
+        original_link = self.agreements.readlink()
+        original = self.prefix + self.original_block + self.suffix
+        target.write_bytes(original)
+        target.chmod(0o640)
+        result = self.install(fail_restart=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("restart", result.stderr)
+        self.assertEqual(self.agreements.readlink(), original_link)
+        self.assertEqual(target.read_bytes(), original)
+        self.assertEqual(stat.S_IMODE(target.stat().st_mode), 0o640)
 
 
 class JobTest(unittest.TestCase):

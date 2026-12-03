@@ -117,11 +117,13 @@ the two user units. It activates the job slice and guard without restarting
 Paseo, the terminal app server, or existing agents. `--no-activate` installs the
 reviewed files without starting units.
 
-On qq-box, global `~/.codex/AGENTS.md` links to this repository's
-`docs/codex-global-AGENTS.md`. Install from the checkout that owns that link.
-The installer verifies its committed guidance and preserves the link and tracked
-file; it does not rewrite repository files during deployment. Other instruction
-symlinks require their owning setup to be reviewed first.
+The owner keeps the global agent instructions in a private file outside this
+repository. The installer follows `~/.codex/AGENTS.md` to that file and updates
+only the block between `<!-- QQ_JOB_RESOURCE_START -->` and
+`<!-- QQ_JOB_RESOURCE_END -->`. Both markers must already appear exactly once,
+in that order. If the guidance changes, the installer replaces the target
+atomically and preserves its permissions and any symlink. If the block already
+matches the template, the installer leaves the file untouched.
 
 After activation, include `qq-job-pressure-guard.service` in the existing host
 collector's `important_user_units` list and restart only `qq-host-health.service`
