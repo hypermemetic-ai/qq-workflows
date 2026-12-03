@@ -132,9 +132,9 @@ and branch once that delegate's commits are integrated or rejected.
 Implementation delegates use `delegate_task` with `isolation: "worktree"`, which
 starts each delegate's checkout from the parent's current local commit and runs
 project setup; uncommitted edits are not copied. The architect commits what a
-task builds on, names that commit as the task's base, and reviews the
-delegate's diff from it. A delegate whose worktree does not start at the named
-base resets to it before working.
+task builds on and names that commit as its base.
+
+Before its first edit, a newly dispatched delegate must verify that its worktree is clean and HEAD equals the named base commit. If either check fails, the delegate stops and reports the branch, HEAD and working changes. The architect preserves that state and corrects the checkout or redispatches from the named base. On an authorized successor assignment, the delegate verifies the preserved worktree, branch, HEAD and working changes against the handback and original base before continuing. The architect reviews the entire diff from that original base. Never reset a delegate’s checkout to resolve a mismatch.
 
 ## Install and verify
 

@@ -42,8 +42,8 @@ workflows.
 - **Research:** investigate the assigned question without changing project
   files; return evidence with source locations and what remains uncertain.
 - **Implementation:** receive task IDs, base commit, artifact context,
-  file ownership and acceptance criteria. First confirm the worktree's HEAD
-  is the base commit. Edit, test, fix and commit within the assignment;
+  file ownership and acceptance criteria.
+  Edit, test, fix and commit within the assignment;
   return commits, checks and unresolved issues for review. The parent owns
   task progress, spec updates, sync, archive and delivery.
 
@@ -54,3 +54,5 @@ builds on first and name that commit as its base. Review each delegate's
 changes as the diff from its base; overlapping work runs, and is integrated,
 one at a time. After integrating or rejecting a delegate's work, remove its
 worktree and branch; before delivery, `git worktree list` shows no leftovers.
+
+Before its first edit, a newly dispatched delegate must verify that its worktree is clean and HEAD equals the named base commit. If either check fails, the delegate stops and reports the branch, HEAD and working changes. The architect preserves that state and corrects the checkout or redispatches from the named base. On an authorized successor assignment, the delegate verifies the preserved worktree, branch, HEAD and working changes against the handback and original base before continuing. The architect reviews the entire diff from that original base. Never reset a delegate’s checkout to resolve a mismatch.
