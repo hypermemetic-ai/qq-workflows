@@ -22,4 +22,4 @@ The owner often accepts one result while asking for another pass on something el
 
 Install the same gate on infer1’s `codex` and `codexComp`, and the laptop’s existing `codex`. Record account transitions when they occur. The usage thread, desktop Codex, native or cross-host delegation, new accounts and changes to account-selection policy are outside adoption. The existing Claude workflow and stock OpenSpec skills continue to operate.
 
-This change captures the plan. Applying it requires a fresh request. Planner rules live in the planner profile and Codex's global AGENTS file; Claude's `CLAUDE.md` is not edited.
+This change captures the plan. Applying it requires a fresh request. Planner rules live in the planner profile; the owner's global instruction files are outside this change.

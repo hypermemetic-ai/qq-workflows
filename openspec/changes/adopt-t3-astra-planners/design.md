@@ -52,7 +52,7 @@ Check `get_goal` and reuse a matching unfinished goal. An ordinary question need
 
 > For a goal-carrying Astra seat, a timestamp over 30 minutes stale calls for diagnosis. Check the goal and its actual job handle or registered T3 wake. Preserve healthy work and waits. Poll a specific unmanaged job's live handle and log while keeping its turn open. For managed T3 children follow the returned wake instruction, consume available results, finish independent work and end the segment when only registered waits remain. After a confirmed stall, preserve branch, head, edits and next action, reconcile pending results and use the supported cancellation or resumption path once.
 
-This rule lives in the planner profile, not in Claude's `CLAUDE.md`. Codex's global `docs/codex-global-AGENTS.md` gains one line: a T3 planner seat follows its profile's delegation and wait rules, which take precedence over the file's general delegate default.
+This rule lives in the planner profile. `PLANNER.md` states that a planner seat follows its profile's delegation and wait rules over the global AGENTS file's general delegate default. The global file itself is the owner's private machine file and is outside this change.
 
 ## Writer continuity and cost
 
