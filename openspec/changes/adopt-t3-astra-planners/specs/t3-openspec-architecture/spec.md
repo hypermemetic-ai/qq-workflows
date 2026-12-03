@@ -211,7 +211,7 @@ The planner SHALL present every new research, implementation or preview brief an
 #### Scenario: Approved brief is dispatched
 - **WHEN** the owner agrees to the displayed brief and any required apply handoff
 - **THEN** the planner dispatches only visible same-host T3 children, never native Codex subagents or linked delegates, and includes the approved brief and installed worker-contract path and revision
-- **AND** research uses Sol high and returns source evidence
+- **AND** research also runs on Astra high and returns source evidence
 - **AND** implementation and preview use Astra high and an explicit one-goal, 3,000,000-token runaway backstop
 - **AND** a limited worker reports verified progress, unmet criteria and preserved checkout without claiming the unfinished endpoint
 
