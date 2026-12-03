@@ -40,7 +40,7 @@ disabled as it found it and preserving unrelated T3 settings and providers.
 
 #### Scenario: The router would retire a shared app-server
 - **WHEN** infer1 prepares to release training
-- **THEN** the deployed router permits retirement only on a verified drain, preserving live background work and deferring on uncertainty
+- **THEN** the deployed router permits retirement only on a verified drain, preserving live background work and deferring on uncertainty, a failed background-work check or an expired pin
 - **AND** the drain remains valid through retirement even if another turn requests the process
 
 ### Requirement: Astra writes every Fable and Opus architect reply
@@ -247,7 +247,7 @@ Every owner-facing planner reply SHALL be written by a separate resumed text-onl
 
 #### Scenario: The writer resumes on the same account with cacheable context
 - **WHEN** consecutive warm replies share a measured stable prefix
-- **THEN** cached input covers its cacheable prefix and uncached input is compared to a comparable cold seed
+- **THEN** cached input shows measured reuse and uncached input is lower than a comparable cold seed, with exact prefix coverage recorded as a diagnostic
 - **AND** repeated full-prefix charges fail the check and require investigation and a passing retest before promotion
 
 #### Scenario: The writer context is incomplete or interrupted
@@ -262,6 +262,7 @@ The migration operator SHALL transfer training first, Infra second and the remai
 #### Scenario: Training goes live for the owner-facing check
 - **WHEN** the infer1 prerequisites pass and the incumbent has drained training and reconciled outstanding state
 - **THEN** the operator sets training to live and the normal planner presents a result, takes the owner's critique and carries it forward without a recap or repeat approval
+- **AND** a receipt or artifact shows the planner acted on the critique
 - **AND** success releases training independently, while failure restores unmigrated state and incumbent ownership with intervening work preserved
 
 #### Scenario: A result crosses a handover checkpoint
