@@ -302,7 +302,7 @@ def plan_defaults(settings, old, new, activate):
                 entry.pop("defaultModelSelection")
             if record["entryAbsent"] and not entry:
                 overrides.pop(pid)
-        if old["overridesAbsent"] and not overrides:
+        if previous and old["overridesAbsent"] and not overrides:
             settings.pop("projectSettingsOverrides", None)
         return
     for pid in previous:
@@ -378,6 +378,8 @@ def validate_manifest(record, env):
     require(record.get("owner") == "t3-astra" and record.get("version") == 1
             and record.get("environmentId") == env, "foreign or invalid install manifest")
     require(re.fullmatch(r"[0-9a-f]{40,64}", record["revision"]), "invalid source revision")
+    for name in record["createdDirectories"]:
+        require(not Path(name).is_absolute() and ".." not in Path(name).parts, "invalid profile directory record")
     for name, sha in record["files"].items():
         require(not Path(name).is_absolute() and ".." not in Path(name).parts
                 and re.fullmatch(r"[0-9a-f]{64}", sha), "invalid profile file record")
@@ -479,8 +481,8 @@ def deploy_files(private, old, new):
             finally:
                 tmp.unlink(missing_ok=True)
     if old:
-        directories = {parent for name in old["files"] for parent in (private / "profile" / name).parents
-                       if parent.is_relative_to(private / "profile")}
+        retired = set(old["createdDirectories"]) - set((new or {}).get("createdDirectories", ()))
+        directories = [profile_path(private / "profile", name) for name in retired]
         for path in sorted(directories, key=lambda p: len(p.parts), reverse=True):
             if path.is_dir() and not any(path.iterdir()):
                 path.rmdir()
@@ -611,13 +613,18 @@ def install(args, home, private):
                 check_scope(data, newly_released)
         else:
             boundary = check_scope(data, scope)
+        parents = {p.as_posix() for name in files for p in Path(name).parents}
+        already_owned = set(old["createdDirectories"]) if old else set()
+        created = sorted(p for p in parents if p in already_owned or not (private / "profile" / p).exists())
         new = {"owner": "t3-astra", "version": 1, "revision": revision,
                "files": {name: digest(value) for name, value in files.items()}, "executables": executables,
+               "createdDirectories": created,
                "instances": ["codex"] if os.name == "nt" else ["codex", "codexComp"],
                "environmentId": env, "scope": scope, "boundary": boundary,
                "projects": copy.deepcopy(old["projects"]) if old else {}, "launch": {},
                "instancesAbsent": old["instancesAbsent"] if old else "providerInstances" not in before,
-               "overridesAbsent": old["overridesAbsent"] if old else "projectSettingsOverrides" not in before}
+               "overridesAbsent": (old["overridesAbsent"] if old and old["projects"] else
+                                   bool(args.activate) and "projectSettingsOverrides" not in before)}
         if args.activate:
             require(old and old["revision"] == revision and old["files"] == new["files"],
                     "stage this profile revision before activating a project")

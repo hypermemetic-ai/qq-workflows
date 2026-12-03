@@ -262,6 +262,21 @@ class InstallTest(unittest.TestCase):
         self.invoke(code=2)
         self.assertFalse((self.private / "profile/role.py").exists())
 
+    def test_rollback_keeps_preexisting_empty_directories_and_settings_containers(self):
+        del self.initial["projectSettingsOverrides"]
+        write(self.settings, self.initial)
+        existing = self.private / "profile/other"
+        existing.mkdir(parents=True)
+        self.invoke()
+        # The operator previously had no override map and added one after staging.
+        settings = read(self.settings)
+        settings["projectSettingsOverrides"] = {}
+        write(self.settings, settings)
+        self.invoke("--activate", WF, *self.loaded())
+        self.invoke("--rollback")
+        self.assertEqual(list(existing.iterdir()), [])
+        self.assertEqual(read(self.settings), {**self.initial, "projectSettingsOverrides": {}})
+
     def test_unconfigured_builtin_and_later_profile_conflicts(self):
         del self.initial["providerInstances"]["codex"]
         write(self.settings, self.initial)
