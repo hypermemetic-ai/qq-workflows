@@ -8,7 +8,7 @@ Shared working methods and the tools that support them.
 | Direct a 3D character modeling round as the parent architect | [Character modeling architect skill](skills/character-modeling-architect/SKILL.md) |
 | Build or review a character, garment or material | [Character modeling](docs/modeling/README.md) |
 | Work with the Claude OpenSpec Architect profile in T3 | [Profile and setup](docs/t3-openspec.md) |
-| Find the shared working agreements for Codex | [Codex working agreements](docs/codex-global-AGENTS.md) |
+| Find the global agent instructions | `~/.codex/AGENTS.md` points to the owner's private file, kept outside this repository |
 | Check a checkout's branch, upstream and pending changes | [Git status helper](scripts/git-status.mjs) — run it with Node from the checkout you want to inspect |
 | Run a resource-intensive job | [Job limits and placement](docs/agent-resource-protection.md) |
 | Operate a workstation service | [Host monitoring](monitoring/README.md) · [Storage tiers](storage/README.md) · [Scheduled search indexing](docs/zg-index-scheduler.md) |

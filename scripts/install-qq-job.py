@@ -6,7 +6,9 @@ import json
 import os
 from pathlib import Path
 import shlex
+import stat
 import subprocess
+import tempfile
 
 
 FILES = {
@@ -17,7 +19,6 @@ FILES = {
     'config/qq-job/policy.example.json': 'policy.example.json',
     'config/qq-job/pressure-guard.example.json': 'pressure-guard.example.json',
     'config/qq-job/agent-guidance.txt': 'agent-guidance.txt',
-    'docs/codex-global-AGENTS.md': 'codex-global-AGENTS.md',
 }
 
 
@@ -27,13 +28,16 @@ def run(*arguments, cwd=None):
 
 
 def atomic_write(path, data, mode=0o600):
-    temporary = path.with_name(path.name + '.install-new')
-    with temporary.open('wb') as handle:
-        os.chmod(temporary, mode)
-        handle.write(data)
-        handle.flush()
-        os.fsync(handle.fileno())
-    temporary.replace(path)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as handle:
+        temporary = Path(handle.name)
+        try:
+            handle.write(data)
+            handle.flush()
+            os.fchmod(handle.fileno(), mode)
+            os.fsync(handle.fileno())
+            temporary.replace(path)
+        finally:
+            temporary.unlink(missing_ok=True)
     directory_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
     try:
         os.fsync(directory_fd)
@@ -54,16 +58,14 @@ def replace_link(path, target):
 
 
 def agreement_text(original, guidance):
-    begin, end = '<!-- QQ_JOB_RESOURCE_START -->', '<!-- QQ_JOB_RESOURCE_END -->'
-    if begin in original or end in original:
-        if original.count(begin) != 1 or original.count(end) != 1:
-            raise SystemExit('Unexpected resource-guidance markers; review AGENTS.md manually')
-        start = original.index(begin)
-        finish = original.index(end) + len(end)
-        if finish <= start:
-            raise SystemExit('Invalid resource-guidance marker order')
-        return original[:start] + guidance.rstrip() + original[finish:]
-    return original.rstrip() + '\n\n' + guidance
+    begin, end = b'<!-- QQ_JOB_RESOURCE_START -->', b'<!-- QQ_JOB_RESOURCE_END -->'
+    if original.count(begin) != 1 or original.count(end) != 1:
+        raise SystemExit('Unexpected resource-guidance markers; review AGENTS.md manually')
+    start = original.index(begin)
+    finish = original.index(end)
+    if finish < start:
+        raise SystemExit('Invalid resource-guidance marker order')
+    return original[:start] + guidance.rstrip(b'\r\n') + original[finish + len(end):]
 
 
 def unit_state(action, name):
@@ -137,17 +139,15 @@ def main():
             previous_units[name] = (actual, target.stat().st_mode & 0o777)
         else:
             previous_units[name] = None
-    agreements = home / '.codex/AGENTS.md'
-    managed_agreements = agreements.is_symlink()
-    if managed_agreements and agreements.resolve(strict=True) != source / 'docs/codex-global-AGENTS.md':
-        raise SystemExit('Global AGENTS.md points outside this checkout; install from its owning checkout')
-    previous_agreements = (agreements.read_bytes(), agreements.stat().st_mode & 0o777) if agreements.exists() else None
-    original = previous_agreements[0].decode() if previous_agreements else ''
-    guidance = content['config/qq-job/agent-guidance.txt'].decode().replace(
-        '{{QQ_JOB}}', shlex.quote(str(launcher)))
+    agreements_path = home / '.codex/AGENTS.md'
+    if not agreements_path.is_file():
+        raise SystemExit('Global AGENTS.md must resolve to an existing regular file')
+    agreements = agreements_path.resolve(strict=True)
+    original = agreements.read_bytes()
+    agreement_mode = stat.S_IMODE(agreements.stat().st_mode)
+    guidance = content['config/qq-job/agent-guidance.txt'].replace(
+        b'{{QQ_JOB}}', os.fsencode(shlex.quote(str(launcher))))
     updated = agreement_text(original, guidance)
-    if managed_agreements and updated != original:
-        raise SystemExit('Commit the rendered resource guidance in docs/codex-global-AGENTS.md before installation')
     guard_enabled = unit_state('is-enabled', 'qq-job-pressure-guard.service') == 'enabled'
     guard_active = unit_state('is-active', 'qq-job-pressure-guard.service') == 'active'
 
@@ -172,14 +172,17 @@ def main():
         if not target.exists():
             atomic_write(target, (release / example).read_bytes())
         target.chmod(0o600)
+    guidance_write_started = False
     try:
         for name in ['qqjobs.slice', 'qq-job-pressure-guard.service']:
             atomic_write(units / name, (release / name).read_bytes(), 0o644)
 
         # Preserve the operator's other agreements, replacing only this owned block.
-        agreements.parent.mkdir(parents=True, exist_ok=True)
-        if not managed_agreements:
-            atomic_write(agreements, updated.encode())
+        if updated != original:
+            if agreements_path.resolve(strict=True) != agreements or agreements.read_bytes() != original:
+                raise OSError('Global AGENTS.md changed during installation')
+            guidance_write_started = True
+            atomic_write(agreements, updated, agreement_mode)
         replace_link(current, release)
         replace_link(launcher, expected_link)
         run('systemctl', '--user', 'daemon-reload')
@@ -198,8 +201,8 @@ def main():
             launcher.unlink(missing_ok=True)
         for name, previous in previous_units.items():
             restore_file(units / name, previous)
-        if not managed_agreements:
-            restore_file(agreements, previous_agreements)
+        if guidance_write_started and agreements.read_bytes() == updated:
+            atomic_write(agreements, original, agreement_mode)
         subprocess.run(['systemctl', '--user', 'disable', 'qq-job-pressure-guard.service'],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30)
         run('systemctl', '--user', 'daemon-reload')
