@@ -10,7 +10,7 @@ disabled as it found it and preserving unrelated T3 settings and providers.
 #### Scenario: Installation activates the dedicated profile
 - **WHEN** the installer completes successfully
 - **THEN** T3's Claude provider discovers the adapter and all six core skills
-- **AND** new threads inheriting the environment default select Claude Opus and T3's text generation selects Claude Haiku
+- **AND** outside projects that set a planner default, new threads inheriting the environment default select Claude Opus and T3's text generation selects Claude Haiku
 - **AND** the Claude home and unrelated T3 providers remain unchanged
 
 #### Scenario: The Codex profile is retired
@@ -30,13 +30,18 @@ disabled as it found it and preserving unrelated T3 settings and providers.
 #### Scenario: A project adopts the Astra planner on either host
 - **WHEN** the planner profile is installed for the in-scope projects
 - **THEN** new threads there default to `gpt-6.2-astra` with high reasoning effort
-- **AND** both the routed `codex` and explicitly selected `codexComp` instances receive the same owned launch instruction
+- **AND** the same owned launch instruction is applied to infer1’s `codex` and `codexComp` and the Windows laptop’s existing `codex`
 - **AND** Claude sessions, unrelated settings, credentials and native desktop Codex retain their own configuration
 
 #### Scenario: An account switch overlaps installation or rollback
 - **WHEN** adoption writes settings on a host running codex-route
 - **THEN** the write takes the router's exclusive lock before reading and merging, and rollback removes or restores only the owned revisions
-- **AND** after normal shared-server release, a resumed T3 turn exhibits the gate and the same warm writer across each direction of the switch
+- **AND** natural account transitions are checked when observed for gate and warm writer continuity on resume, and a failure reopens the affected task without making an unobserved switch a promotion prerequisite
+
+#### Scenario: The router would retire a shared app-server
+- **WHEN** infer1 prepares to release training
+- **THEN** the deployed router permits retirement only on a verified drain, preserving live background work and deferring on uncertainty
+- **AND** the drain remains valid through retirement even if another turn requests the process
 
 ### Requirement: Astra writes every Fable and Opus architect reply
 When the parent architect is Fable or Opus, every reply to the engineer SHALL reach
@@ -155,7 +160,7 @@ commits SHALL be integrated sequentially.
 ## ADDED Requirements
 
 ### Requirement: Default planner role in primary T3 conversations
-A primary top-level T3 conversation actually running Astra on either configured Codex instance SHALL use the planner by default on both hosts. Eligibility SHALL be resolved once per conversation and again after planner compaction, with verified environment, thread, native role, model, lineage and migration boundary.
+A primary T3 conversation in a configured environment/project ID for 3SEN, Infra or workflows selecting `gpt-6.2-astra` on an installed `codex` or `codexComp` instance SHALL use the planner by default, subject to the usage exclusion, lineage, migration boundary and handover fence. Eligibility SHALL use T3's thread selection at first turn and be resolved again after compaction, model/instance change, provider reopen or handover.
 
 #### Scenario: Ordinary first message in a new thread
 - **WHEN** the owner starts an eligible post-cutover thread and asks an ordinary first question
@@ -168,9 +173,14 @@ A primary top-level T3 conversation actually running Astra on either configured 
 - **AND** a rehearsal allows reconstruction without operational dispatch or project edits
 
 #### Scenario: Excluded or unverified identity
-- **WHEN** the session is the excluded usage ID, a fork, a local or linked delegate, a native child, outside T3, on a different model or instance, or its eligible role cannot be verified
+- **WHEN** the session is the excluded usage ID, a fork, a local or linked delegate, outside T3 or the configured projects, on a different selected model or instance, or its eligible role cannot be verified
 - **THEN** it uses its ordinary role or assigned child contract without planner goals or a planner writer
 - **AND** the usage thread requires no OpenSpec semantics
+
+#### Scenario: The owner changes reasoning effort or model
+- **WHEN** an eligible owner thread selects lower effort on Astra
+- **THEN** its planner retains that effort
+- **AND** switching away from and back to the eligible model or instance re-evaluates the role before the next reply
 
 ### Requirement: Planner segments and outstanding outcomes
 The planner SHALL use OpenSpec as the plan of record, keep one uncapped Codex goal per substantive segment and retain one durable row per independently reviewable outcome. Only the responsible parent SHALL update decisions and dispositions.
@@ -191,26 +201,31 @@ The planner SHALL use OpenSpec as the plan of record, keep one uncapped Codex go
 - **AND** it reports a limit or genuine blocked state with evidence, unmet criteria and recoverable state
 
 ### Requirement: Owner approval and recoverable commissioning
-The planner SHALL present every new research, implementation or preview brief and obtain owner-originated agreement bound to its exact displayed version before dispatch. The stock proposal handoff SHALL require a fresh apply request. The planner SHALL preserve authority for in-scope repairs and steers.
+The planner SHALL present every new research, implementation or preview brief and obtain agreement in ordinary owner chat bound to its exact displayed version before dispatch. The stock proposal handoff SHALL require a fresh apply request. The planner SHALL preserve authority for in-scope repairs and steers.
 
-#### Scenario: Approval arrives through different routes
-- **WHEN** the same “yes” arrives as an owner chat message, a structured response, or agent correspondence
-- **THEN** only verified owner origin tied to the displayed version grants authority
-- **AND** an MCP answer projected as a server-created user message, a forwarded message, or an answer of unknown provenance cannot grant authority on those fields alone
-- **AND** the planner asks in ordinary chat when provenance is unresolved and requests agreement again only for a new piece or changed authority
+#### Scenario: Only ordinary owner chat approves the displayed version
+- **WHEN** the planner seeks agreement on a new brief
+- **THEN** it asks only in ordinary chat and binds the owner's chat response to that displayed version
+- **AND** the same answer from an agent or via MCP grants no authority, including a pending-question answer projected as a user message
 
 #### Scenario: Approved brief is dispatched
 - **WHEN** the owner agrees to the displayed brief and any required apply handoff
-- **THEN** the planner dispatches a visible T3 child with that brief, target host's installed worker-contract path and revision
+- **THEN** the planner dispatches only visible same-host T3 children, never native Codex subagents or linked delegates, and includes the approved brief and installed worker-contract path and revision
 - **AND** research uses Sol high and returns source evidence
 - **AND** implementation and preview use Astra high and an explicit one-goal, 3,000,000-token runaway backstop
 - **AND** a limited worker reports verified progress, unmet criteria and preserved checkout without claiming the unfinished endpoint
 
-#### Scenario: A dispatch reply is lost or a new parent takes over
+#### Scenario: A local dispatch reply is lost
 - **WHEN** T3 may have accepted a dispatch but the parent has no response
 - **THEN** the previously persisted brief version, approval, payload, caller identity and stable clientRequestId identify the dispatch intent
-- **AND** the original caller retries only with the same ID and payload, and a successor reconciles T3's receipt and task before sending anything for that intent
-- **AND** the resulting worker and disposition occur once, including after a duplicated wake
+- **AND** the original caller retries with the same ID and payload and reconciles T3's receipt and task before handover
+- **AND** one worker is commissioned and an unresolved send keeps the incumbent responsible
+
+#### Scenario: A restart separates a verdict from its next action
+- **WHEN** the parent records a returned result
+- **THEN** it stores the verdict and pending action atomically, retaining the result's transfer or run ID alongside the task ID
+- **AND** after restart it reconciles the pending action and marks it done only against its own receipt
+- **AND** a duplicate return causes no duplicate action and a newer terminal result for the same task receives its own disposition
 
 #### Scenario: A worker returns a preview or decision report
 - **WHEN** the assigned preview or decision endpoint passes
@@ -230,6 +245,11 @@ Every owner-facing planner reply SHALL be written by a separate resumed text-onl
 - **THEN** the verified writer UUID resumes with new exchanges, changed records and the draft with its pending question, scoped approval and relevant revision
 - **AND** verified cursor and result state advance together, and the writer uses the selected instance's explicitly resolved CODEX_HOME
 
+#### Scenario: The writer resumes on the same account with cacheable context
+- **WHEN** consecutive warm replies share a measured stable prefix
+- **THEN** cached input covers its cacheable prefix and uncached input is compared to a comparable cold seed
+- **AND** repeated full-prefix charges fail the check and require investigation and a passing retest before promotion
+
 #### Scenario: The writer context is incomplete or interrupted
 - **WHEN** history is unavailable, a draft is retried, a saved anchor diverges or an append is uncertain
 - **THEN** the workflow identifies missing context, preserves a verified cursor, reuses a known identical result or performs one bounded reseed for uncertain session state as applicable
@@ -239,14 +259,18 @@ Every owner-facing planner reply SHALL be written by a separate resumed text-onl
 ### Requirement: Single-owner handover on both hosts
 The migration operator SHALL transfer training first, Infra second and the remaining six 3SEN conversations individually, preserving owner context, authority and one accountable receiver for each result without asking the owner to paste a handoff.
 
-#### Scenario: Training takes the direct route
-- **WHEN** the incumbent and operator establish a safe boundary for training
-- **THEN** the successor presents a result, takes the owner's critique and carries it forward without asking for a recap or repeat approval
-- **AND** that single continuity check permits direct promotion to live
+#### Scenario: Training goes live for the owner-facing check
+- **WHEN** the infer1 prerequisites pass and the incumbent has drained training and reconciled outstanding state
+- **THEN** the operator sets training to live and the normal planner presents a result, takes the owner's critique and carries it forward without a recap or repeat approval
+- **AND** success releases training independently, while failure restores unmigrated state and incumbent ownership with intervening work preserved
 
-#### Scenario: A result intervenes during rehearsal or rollback
-- **WHEN** transferring Infra or any remaining long-running thread
-- **THEN** the operator rehearses one intervening result and a rollback, reconciles arrivals against the checkpoint, and verifies one disposition under whichever parent takes over
-- **AND** same-ID cutover requires drained children and reconciled queues, requests, goal and wakes
-- **AND** when draining is impractical the incumbent remains receiver and forwards identified results until acknowledged by the successor
-- **AND** restoring ownership and prior settings preserves intervening messages, approvals, open work, receipts and the existing checkout
+#### Scenario: A result crosses a handover checkpoint
+- **WHEN** the operator rehearses one disposable handoff and then Infra’s distinct host/provider transfer before releasing Infra
+- **THEN** each rehearsal includes an intervening result and a rollback proving one disposition and recoverable pending action under the responsible parent
+- **AND** all sends are reconciled before transfer and same-ID cutover requires drained children and reconciled queues, requests, goal and wakes
+- **AND** a cross-linked successor is fenced before its first turn while the incumbent receives and forwards crossing results until acknowledged
+
+#### Scenario: Another 3SEN thread is ready
+- **WHEN** Infra is released and the next of the remaining six threads is drained
+- **THEN** the operator reconstructs its open work, reconciles receipts and verifies the same live owner-facing check as training before moving on
+- **AND** rollback rehearsal is repeated only for a different handover mechanism
