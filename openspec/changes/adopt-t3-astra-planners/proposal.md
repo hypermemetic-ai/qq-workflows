@@ -10,7 +10,7 @@ The owner often accepts one result while asking for another pass on something el
 - OpenSpec holds the agreed plan. The planner runs one uncapped goal per substantive segment and keeps track of outstanding outcomes. Ask where things stand to get one short list.
 - The owner agrees to each new brief in ordinary chat. Each planner commissions visible T3 workers on its own host. Sol high handles research. Astra high handles implementation and previews with an explicit 3,000,000-token goal as a runaway backstop.
 - A separate Astra-medium writer composes every owner-facing reply from the planner’s draft and the conversation. It resumes with new material. The planner adds its own note below.
-- Training goes live first, after infer1’s router can safely retire a drained app-server. The planner shows a result, takes the owner’s critique and acts on it. Infra follows after Windows verification and a rollback rehearsal. Then migrate logic, visuals, models, interface, netcode and sound, taking the next drained thread each time. The owner pastes nothing.
+- New workflows threads on infer1 go live first, after infer1’s router can safely retire a drained app-server. The first one the owner uses is the live check: the planner shows a result, takes the owner’s critique and acts on it. Infra follows after Windows verification and a rollback rehearsal. Then migrate logic, visuals, models, interface, netcode, sound and training, taking the next drained thread each time; training waits until the owner returns to it. The owner pastes nothing.
 
 ## Capabilities
 

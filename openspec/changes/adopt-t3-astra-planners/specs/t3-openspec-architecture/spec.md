@@ -39,7 +39,7 @@ disabled as it found it and preserving unrelated T3 settings and providers.
 - **AND** natural account transitions are checked when observed for gate and warm writer continuity on resume, and a failure reopens the affected task without making an unobserved switch a promotion prerequisite
 
 #### Scenario: The router would retire a shared app-server
-- **WHEN** infer1 prepares to release training
+- **WHEN** infer1 prepares to release its first planner
 - **THEN** the deployed router permits retirement only on a verified drain, preserving live background work and deferring on uncertainty, a failed background-work check or an expired pin
 - **AND** the drain remains valid through retirement even if another turn requests the process
 
@@ -257,13 +257,13 @@ Every owner-facing planner reply SHALL be written by a separate resumed text-onl
 - **AND** an unavailable writer retains a retryable draft and surfaces the availability failure
 
 ### Requirement: Single-owner handover on both hosts
-The migration operator SHALL transfer training first, Infra second and the remaining six 3SEN conversations individually, preserving owner context, authority and one accountable receiver for each result without asking the owner to paste a handoff.
+The planner SHALL go live first for new workflows threads on infer1, then the migration operator SHALL transfer Infra and the remaining seven 3SEN conversations individually, training when the owner returns to it, preserving owner context, authority and one accountable receiver for each result without asking the owner to paste a handoff.
 
-#### Scenario: Training goes live for the owner-facing check
-- **WHEN** the infer1 prerequisites pass and the incumbent has drained training and reconciled outstanding state
-- **THEN** the operator sets training to live and the normal planner presents a result, takes the owner's critique and carries it forward without a recap or repeat approval
+#### Scenario: The first new thread is the owner-facing check
+- **WHEN** the infer1 prerequisites pass and the owner uses a new workflows thread
+- **THEN** the normal planner presents a result, takes the owner's critique and carries it forward without a recap or repeat approval
 - **AND** a receipt or artifact shows the planner acted on the critique
-- **AND** success releases training independently, while failure restores unmigrated state and incumbent ownership with intervening work preserved
+- **AND** success releases new in-scope threads on infer1, while failure removes the defaults and gate and the thread finishes as an ordinary conversation
 
 #### Scenario: A result crosses a handover checkpoint
 - **WHEN** the operator rehearses one disposable handoff and then Infra’s distinct host/provider transfer before releasing Infra
@@ -273,5 +273,5 @@ The migration operator SHALL transfer training first, Infra second and the remai
 
 #### Scenario: Another 3SEN thread is ready
 - **WHEN** Infra is released and the next of the remaining six threads is drained
-- **THEN** the operator reconstructs its open work, reconciles receipts and verifies the same live owner-facing check as training before moving on
+- **THEN** the operator reconstructs its open work, reconciles receipts and verifies the same live owner-facing check before moving on
 - **AND** rollback rehearsal is repeated only for a different handover mechanism
