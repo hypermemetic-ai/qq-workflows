@@ -1,15 +1,16 @@
 """Private outcomes and send receipts for one local T3 planner. See PLANNER.md."""
 
 import argparse
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from copy import deepcopy
 import hashlib
 import json
 import os
 from pathlib import Path
+import sqlite3
 import sys
 import tempfile
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 from uuid import uuid4
 
 
@@ -120,14 +121,30 @@ def current_brief(state, row, version):
     return brief
 
 
-def approve(state, row, version, scope, item):
+def approve(state, db, row, version, scope, item):
     """row, version, scope, item (structured ordinary owner reply to that display)"""
     brief = current_brief(state, row, version)
     local_message(item, state["thread"], "user_message")
     require(item.get("createdBy") == "user" and item.get("creationSource") in ("web", "mobile"),
             "brief approval requires ordinary owner chat")
+    require("scheduledTaskId" not in item, "scheduled tasks cannot approve a brief")
+    require_text(item, "messageId")
+    # timelineItem() omits scheduledTaskId, even for a scheduled user/web "yes".
+    original = db.execute("""
+        SELECT m.payload_json, json_type(i.payload_json, '$.scheduledTaskId')
+        FROM orchestration_v2_projection_turn_items i
+        JOIN orchestration_v2_projection_messages m
+          ON m.thread_id = i.thread_id AND m.message_id = json_extract(i.payload_json, '$.messageId')
+        WHERE i.thread_id = ? AND i.turn_item_id = ? AND i.type = 'user_message' AND m.message_id = ?
+    """, (state["thread"], item["itemId"], item["messageId"])).fetchone()
+    require(original is not None, "original local approval message unavailable")
+    message = json.loads(original[0])
+    require(original[1] is None and "scheduledTaskId" not in message, "scheduled tasks cannot approve a brief")
+    require(message.get("role") == "user" and message.get("createdBy") == "user"
+            and message.get("creationSource") == item["creationSource"] and message.get("senderThreadId") is None
+            and message.get("text") == item["text"], "owner reply differs from its original message")
     require(nonempty(scope) and item["position"] > brief["position"], "approval must cover this display")
-    approval = dict(itemId=item["itemId"], position=item["position"], source=item["creationSource"],
+    approval = dict(itemId=item["itemId"], messageId=item["messageId"], position=item["position"], source=item["creationSource"],
                     text=item["text"], scope=scope, version=version)
     require(brief["approval"] in (None, approval), "this version already has a recorded approval")
     if brief["approval"] is None:
@@ -138,7 +155,7 @@ def approve(state, row, version, scope, item):
 
 
 def make_send(state, operation, caller, payload, **context):
-    require(nonempty(caller), "supply the verified local MCP caller namespace")
+    require(caller is None or nonempty(caller), "omit the caller namespace when unknown")
     payload = payload.copy()
     request = payload.setdefault("clientRequestId", str(uuid4()))
     require(nonempty(request) and request not in state["sends"], "clientRequestId missing or already used")
@@ -151,18 +168,13 @@ def make_send(state, operation, caller, payload, **context):
         raise ValueError("unsupported send operation")
     require("environmentId" not in payload, "local sends only")
 
-    def part(value):
-        return quote(value, safe="~()*!.'-")  # T3 stableCommandId uses encodeURIComponent.
-
-    suffix = f"mcp:{part(caller)}:{operation}:{part(request)}"
-    send = dict(operation=operation, caller=caller, payload=payload, commandId="command:" + suffix,
-                receipt=None, **context)
+    send = dict(operation=operation, caller=caller, payload=payload, receipt=None, **context)
     state["sends"][request] = send
     return send
 
 
-def dispatch(state, row, version, base, caller, workerRevision, workerDigest, payload):
-    """row, version, base, caller, workerRevision, workerDigest, payload (delegate options with research/implementation role)"""
+def dispatch(state, row, version, base, workerRevision, workerDigest, payload, caller=None):
+    """row, version, base, workerRevision, workerDigest, payload (delegate options with research/implementation role), optional caller"""
     brief = current_brief(state, row, version)
     require(brief["approval"] and nonempty(base), "record approval and name the base first")
     require("task" not in payload, "the ledger builds the task from the endorsed brief")
@@ -191,7 +203,7 @@ def dispatch(state, row, version, base, caller, workerRevision, workerDigest, pa
         if send.get("briefRow") == row and send["brief"]["version"] == version and not send.get("replacement"):
             require(not send.get("withdrawal"), "dispatch withdrawn; obtain a newly agreed brief")
             payload.setdefault("clientRequestId", send["payload"]["clientRequestId"])
-            require(send["caller"] == caller and send["base"] == base and send["payload"] == payload,
+            require(send["base"] == base and send["payload"] == payload,
                     "dispatch already recorded with different arguments")
             return send
     send = make_send(state, "delegate-task", caller, payload, briefRow=row, brief=brief, base=base)
@@ -224,7 +236,7 @@ def record(state, rows, taskId=None, resultId=None, itemId=None):
         if action is not None:
             after = action.get("after", {"nextActor": "worker", "nextAction": "return revised result"})
             require_text(after, "nextActor", "nextAction")
-            send = make_send(state, "thread-send", action["caller"], action["payload"],
+            send = make_send(state, "thread-send", action.get("caller"), action["payload"],
                              outcome=row_id, event=key, after=after)
             row["sendId"] = send["payload"]["clientRequestId"]
         snapshot[row_id] = row
@@ -233,37 +245,49 @@ def record(state, rows, taskId=None, resultId=None, itemId=None):
     return snapshot
 
 
-def replay(state, request, caller):
-    """request (original clientRequestId), caller (current verified namespace); returns exact send arguments"""
-    send = state["sends"][request]
-    require(send["caller"] == caller, "caller changed; reconcile the original command receipt and tasks")
-    require(pending(send), "send is already resolved")
-    if "briefRow" in send:
-        current_brief(state, send["briefRow"], send["brief"]["version"])
-    return send["payload"]
+def receipt_caller(operation, request, identifier):
+    """Decode only the outside of a delegated task ID before checking its command parts."""
+    if operation == "delegate-task":
+        prefix = "node:delegated-task:"
+        if not identifier.startswith(prefix):
+            return None
+        command = identifier[len(prefix):]
+        if not command.startswith("command:"):
+            command = unquote(command)
+        parts = command.split(":")
+        kind = "command"
+    else:
+        parts = identifier.split(":")
+        kind = "message"
+    if (len(parts) == 5 and parts[:2] == [kind, "mcp"] and parts[2] and parts[3] == operation
+            and parts[4] == quote(request, safe="~()*!.'-")):
+        return unquote(parts[2])
+    return None
 
 
 def acknowledge(state, request, receipt):
-    """request, receipt (original commandId and taskId/childThreadId or exact threadId/messageId, plus any wake)"""
+    """request, receipt (T3's delegate_task or t3_thread_send response)"""
     send = state["sends"][request]
-    require((pending(send) or send["receipt"]) and receipt.get("commandId") == send["commandId"], "wrong send receipt")
+    require(pending(send) or send["receipt"], "send has already been retired")
     if send["operation"] == "delegate-task":
-        require_text(receipt, "taskId", "childThreadId")
         identity = ("taskId", "childThreadId")
     else:
-        require(receipt.get("threadId") == send["payload"]["threadId"] and
-                receipt.get("messageId") == send["commandId"].replace("command:", "message:", 1),
-                "receipt is not for this action's message")
-        identity = ("threadId", "messageId")
+        require(receipt.get("threadId") == send["payload"]["threadId"], "wrong target thread")
+        identity = ("messageId", "threadId")
+    require_text(receipt, *identity)
+    caller = receipt_caller(send["operation"], request, receipt[identity[0]])
+    require(caller is not None, "receipt does not match this operation and clientRequestId")
     if send["receipt"]:
         require(all(receipt[k] == send["receipt"][k] for k in identity), "conflicting receipt")
-        return send["receipt"]
+        # A recovered projection can precede the original response with its wake instruction.
+        receipt = {**receipt, **send["receipt"]}
 
+    send["caller"] = caller
     send["receipt"] = receipt
     row = state["rows"][send.get("briefRow") or send["outcome"]]
     # A later return or owner decision may already have advanced this row.
     if row.get("sendId") == request:
-        for key in ("taskId", "childThreadId", "messageId", "runId", "next"):
+        for key in ("taskId", "childThreadId", "messageId", "runId", "next", "completionWake"):
             if key in receipt:
                 row["handles"][key] = receipt[key]
         after = send.get("after", {"nextActor": "worker", "nextAction": "return assigned outcome"})
@@ -273,30 +297,67 @@ def acknowledge(state, request, receipt):
     return receipt
 
 
-def replace_absent(state, request, caller, absentCommandId, proof):
-    """Incumbent only: request, new caller, absentCommandId, proof of old caller drain and definitive nonacceptance"""
+def find_receipt(db, state, send, request):
+    """Search the whole local parent-task or target-message projection, across caller namespaces."""
+    if send["operation"] == "delegate-task":
+        records = db.execute("""
+            SELECT subagent_id, child_thread_id, json_extract(payload_json, '$.completionWake')
+            FROM orchestration_v2_projection_subagents
+            WHERE thread_id = ? AND origin = 'app_owned'
+        """, (state["thread"],))
+        fields = ("taskId", "childThreadId", "completionWake")
+    else:
+        records = db.execute("""
+            SELECT m.message_id, m.thread_id, m.run_id, json_extract(r.payload_json, '$.delegatedTaskId')
+            FROM orchestration_v2_projection_messages m
+            LEFT JOIN orchestration_v2_projection_runs r ON r.run_id = m.run_id AND r.thread_id = m.thread_id
+            WHERE m.thread_id = ? AND m.message_id LIKE 'message:mcp:%'
+              AND json_extract(m.payload_json, '$.senderThreadId') = ?
+        """, (send["payload"]["threadId"], state["thread"]))
+        fields = ("messageId", "threadId", "runId", "taskId")
+    found = None
+    for record in records:
+        if receipt_caller(send["operation"], request, record[0]) is not None:
+            require(found is None, "multiple T3 receipts match this request; reconcile the competing sends")
+            found = {key: value for key, value in zip(fields, record) if value is not None}
+    return found
+
+
+def reconcile(state, db, request, caller=None, drainProof=None):
+    """request, optional current caller. Returns receipt or payload. A proven caller change needs drainProof for a fresh ID."""
     old = state["sends"][request]
-    require(pending(old) and old["caller"] != caller,
-            "only an unresolved original send after a namespace change can be replaced")
-    require(absentCommandId == old["commandId"] and nonempty(proof), "prove original command nonacceptance")
+    if old["receipt"]:
+        return {"receipt": old["receipt"]}
+    require(pending(old), "send is already resolved")
+    receipt = find_receipt(db, state, old, request)
+    if receipt:
+        return {"receipt": acknowledge(state, request, receipt)}
+    if "briefRow" in old:
+        current_brief(state, old["briefRow"], old["brief"]["version"])
+    require(caller is None or nonempty(caller), "omit the caller namespace when unknown")
+    if not caller or not old["caller"] or old["caller"] == caller:
+        if caller:
+            old["caller"] = caller
+        return {"payload": old["payload"]}
+
+    require(nonempty(drainProof), "caller changed; verify original caller drain before a fresh send")
     payload = old["payload"].copy()
     del payload["clientRequestId"]
     context = {k: old[k] for k in ("briefRow", "brief", "base", "outcome", "event", "after") if k in old}
-    if "briefRow" in context:
-        current_brief(state, old["briefRow"], old["brief"]["version"])
     new = make_send(state, old["operation"], caller, payload, **context)
-    old.update(replacement=new["payload"]["clientRequestId"], nonacceptanceProof=proof)
+    old.update(replacement=new["payload"]["clientRequestId"], nonacceptanceProof=drainProof)
     row = state["rows"][old.get("briefRow") or old["outcome"]]
     if row.get("sendId") == request:
         row["sendId"] = old["replacement"]
-    return new
+    return {"payload": new["payload"]}
 
 
-def withdraw_absent(state, request, absentCommandId, proof, authority):
-    """request, absentCommandId, definitive nonacceptance proof, original authority withdrawing this send"""
+def withdraw_absent(state, db, request, proof, authority):
+    """request, definitive nonacceptance proof, original authority withdrawing this send"""
     send = state["sends"][request]
-    require(pending(send) and absentCommandId == send["commandId"] and nonempty(proof) and nonempty(authority),
+    require(pending(send) and nonempty(proof) and nonempty(authority),
             "withdrawal requires the pending command, nonacceptance proof and changed authority")
+    require(find_receipt(db, state, send, request) is None, "send was accepted; reconcile its receipt")
     send["withdrawal"] = dict(proof=proof, authority=authority)
     row = state["rows"][send.get("briefRow") or send["outcome"]]
     if row.get("sendId") == request:
@@ -305,7 +366,7 @@ def withdraw_absent(state, request, absentCommandId, proof, authority):
 
 
 OPERATIONS = {fn.__name__: fn for fn in
-              (display, approve, dispatch, record, replay, acknowledge, replace_absent, withdraw_absent)}
+              (display, approve, dispatch, record, reconcile, acknowledge, withdraw_absent)}
 
 
 def run(home, thread, operation, data, expected_revision=None):
@@ -324,7 +385,12 @@ def run(home, thread, operation, data, expected_revision=None):
         state = read(path, thread)
         require(expected_revision is None or state["revision"] == expected_revision, "ledger changed; reread it")
         before = deepcopy(state)
-        result = OPERATIONS[operation](state, **data)
+        if operation in ("approve", "reconcile", "withdraw_absent"):
+            database = (Path(home) / "userdata/statev2.sqlite").absolute().as_uri() + "?mode=ro"
+            with closing(sqlite3.connect(database, uri=True)) as db:
+                result = OPERATIONS[operation](state, db, **data)
+        else:
+            result = OPERATIONS[operation](state, **data)
         if state != before:
             state["revision"] += 1
             save(path, state)
@@ -343,7 +409,7 @@ def main():
         result = run(os.getenv("T3CODE_HOME") or Path.home() / ".t3", os.getenv("T3CODE_THREAD_ID"),
                      args.operation, data, args.at)
         print(json.dumps(result, ensure_ascii=True))
-    except (ValueError, KeyError, TypeError, OSError) as exc:
+    except (ValueError, KeyError, TypeError, OSError, sqlite3.Error) as exc:
         parser.exit(1, f"ledger: {exc}\n")
 
 

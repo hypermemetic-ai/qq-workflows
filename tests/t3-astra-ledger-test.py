@@ -1,16 +1,19 @@
 """Exercise the installed planner ledger CLI in a disposable T3 home."""
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from hashlib import sha256
 import json
 import importlib.util
 import os
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.parse import quote
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,7 +23,7 @@ PINS = dict(workerRevision="profile-v1", workerDigest=sha256(SCRIPT.with_name("W
 
 
 def message(position, role="user", source="mobile", text="yes", **fields):
-    return {"itemId": f"item-{position}", "position": position, "visibility": "local",
+    return {"itemId": f"item-{position}", "messageId": f"message-{position}", "position": position, "visibility": "local",
             "type": f"{role}_message", "createdBy": role, "creationSource": source,
             "senderThreadId": None, "sourceThreadId": THREAD, "text": text,
             "textTruncated": False, **fields}
@@ -35,25 +38,59 @@ def row(subject, verdict, actor, action, **fields):
 class LocalT3:
     """The service keeps receipts by original MCP caller, operation and request ID."""
 
-    def __init__(self):
-        self.receipts = {}
+    def __init__(self, home):
+        directory = Path(home) / "userdata"
+        directory.mkdir(parents=True)
+        self.database = directory / "statev2.sqlite"
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.executescript("""
+                CREATE TABLE orchestration_v2_projection_turn_items
+                    (turn_item_id TEXT PRIMARY KEY, thread_id TEXT, type TEXT, payload_json TEXT);
+                CREATE TABLE orchestration_v2_projection_messages
+                    (message_id TEXT PRIMARY KEY, thread_id TEXT, run_id TEXT, payload_json TEXT);
+                CREATE TABLE orchestration_v2_projection_subagents
+                    (subagent_id TEXT PRIMARY KEY, thread_id TEXT, child_thread_id TEXT, origin TEXT, payload_json TEXT);
+                CREATE TABLE orchestration_v2_projection_runs
+                    (run_id TEXT PRIMARY KEY, thread_id TEXT, payload_json TEXT);
+            """)
         self.workers = []
         self.messages = []
 
+    def original(self, item, **extra):
+        raw = dict(id=item["messageId"], threadId=item["sourceThreadId"], role="user",
+                   createdBy=item["createdBy"], creationSource=item["creationSource"], text=item["text"], **extra)
+        turn_item = dict(messageId=item["messageId"], **extra)
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.execute("INSERT INTO orchestration_v2_projection_messages VALUES (?, ?, ?, ?)",
+                       (raw["id"], raw["threadId"], None, json.dumps(raw)))
+            db.execute("INSERT INTO orchestration_v2_projection_turn_items VALUES (?, ?, ?, ?)",
+                       (item["itemId"], raw["threadId"], "user_message", json.dumps(turn_item)))
+
     def send(self, caller, tool, payload):
-        key = f"command:mcp:{caller}:{tool}:{payload['clientRequestId']}"
-        if key not in self.receipts:
+        # T3 wraps stableCommandId in encodeURIComponent for task/child IDs.
+        safe = "~()*!.'-"
+        key = f"mcp:{quote(caller, safe=safe)}:{tool}:{quote(payload['clientRequestId'], safe=safe)}"
+        with closing(sqlite3.connect(self.database)) as db, db:
             if tool == "delegate-task":
-                number = len(self.workers) + 1
-                result = dict(commandId=key, taskId=f"task-{number}", childThreadId=f"child-{number}",
+                suffix = "delegated-task:" + quote("command:" + key, safe=safe)
+                result = dict(taskId="node:" + suffix, childThreadId="thread:" + suffix,
                               next="end turn for the completion wake")
-                self.workers.append(payload)
+                count = db.execute("INSERT OR IGNORE INTO orchestration_v2_projection_subagents VALUES (?, ?, ?, ?, ?)",
+                                   (result["taskId"], THREAD, result["childThreadId"], "app_owned",
+                                    json.dumps({"completionWake": "always"}))).rowcount
+                if count:
+                    self.workers.append(payload)
             else:
-                result = dict(commandId=key, threadId=payload["threadId"],
-                              messageId=key.replace("command:", "message:", 1), runId="run-next")
-                self.messages.append(payload)
-            self.receipts[key] = result
-        return self.receipts[key]
+                result = dict(threadId=payload["threadId"], messageId="message:" + key,
+                              runId="run-next", taskId="follow-up")
+                db.execute("INSERT OR IGNORE INTO orchestration_v2_projection_runs VALUES (?, ?, ?)",
+                           (result["runId"], result["threadId"], json.dumps({"delegatedTaskId": result["taskId"]})))
+                count = db.execute("INSERT OR IGNORE INTO orchestration_v2_projection_messages VALUES (?, ?, ?, ?)",
+                                   (result["messageId"], result["threadId"], "run-next",
+                                    json.dumps({"senderThreadId": THREAD}))).rowcount
+                if count:
+                    self.messages.append(payload)
+        return result
 
 
 class LedgerTest(unittest.TestCase):
@@ -63,7 +100,7 @@ class LedgerTest(unittest.TestCase):
         self.home = Path(home.name)
         self.env = {**os.environ, "T3CODE_HOME": home.name, "T3CODE_THREAD_ID": THREAD}
         self.path = self.home / "astra-planner" / "threads" / sha256(THREAD.encode()).hexdigest() / "outcomes.json"
-        self.t3 = LocalT3()
+        self.t3 = LocalT3(home.name)
 
     def call(self, operation, *, error=None, **data):
         reply = subprocess.run([sys.executable, "-I", "-B", str(SCRIPT), operation], env=self.env,
@@ -80,37 +117,56 @@ class LedgerTest(unittest.TestCase):
         return self.call("display", row="cuff", item=item, text=brief)
 
     def approve(self, version):
-        self.call("approve", row="cuff", version=version, scope="cuff preview", item=message(10))
+        item = message(10)
+        self.t3.original(item)
+        self.call("approve", row="cuff", version=version, scope="cuff preview", item=item)
 
-    def dispatch(self, version, caller="original", **kw):
-        return self.call("dispatch", row="cuff", version=version, base="abc", caller=caller,
+    def dispatch(self, version, **kw):
+        return self.call("dispatch", row="cuff", version=version, base="abc",
                          payload={"role": "implementation"}, **PINS, **kw)
 
-    def intent(self):
+    def intent(self, **kw):
         version = self.display()
         self.approve(version)
-        return self.dispatch(version)
+        return self.dispatch(version, **kw)
 
     def test_approval_only_from_ordinary_owner_chat(self):
         # Each case has its own T3 home, the same display, and the exact same answer.
+        commissioned = 0
         for source, author, sender, allowed in (
                 ("web", "user", None, True), ("mobile", "user", None, True),
                 ("mcp", "agent", "sibling", False), ("server", "user", None, False),
                 ("mcp", "user", None, False)):
             with self.subTest(source=source, author=author):
                 self.env["T3CODE_HOME"] = str(self.home / (source + author))
+                t3 = LocalT3(self.env["T3CODE_HOME"])
                 version = self.display()
                 item = message(10, source=source, createdBy=author, senderThreadId=sender)
+                t3.original(item)
                 if allowed:
                     self.call("approve", row="cuff", version=version, scope="cuff preview", item=item)
                     send = self.dispatch(version)
-                    self.t3.send(send["caller"], send["operation"], send["payload"])
+                    t3.send("original", send["operation"], send["payload"])
+                    commissioned += len(t3.workers)
                 else:
                     self.call("approve", row="cuff", version=version, scope="cuff", item=item,
                               error="ledger:")
                     self.dispatch(version, error="approval")
                     self.assertFalse(self.call("show")["sends"])
-        self.assertEqual(len(self.t3.workers), 2)
+        self.assertEqual(commissioned, 2)
+
+    def test_scheduled_web_message_is_hidden_by_the_structured_view(self):
+        version = self.display()
+        item = message(10, source="web", text="yes")
+        self.t3.original(item, scheduledTaskId="scheduled-task:nightly")
+        # timelineItem projects web/user and bare "yes", omitting scheduledTaskId.
+        for projected in (item, {**item, "scheduledTaskId": "scheduled-task:nightly"}):
+            self.call("approve", row="cuff", version=version, scope="preview", item=projected,
+                      error="scheduled tasks cannot approve")
+        self.dispatch(version, error="approval")
+        self.assertEqual(self.call("show")["sends"], {})
+        self.call("approve", row="cuff", version=version, scope="preview",
+                  item=message(11, source="web"), error="original local approval message unavailable")
 
     def test_stale_version_and_earlier_answer(self):
         v1 = self.display()
@@ -124,16 +180,16 @@ class LedgerTest(unittest.TestCase):
         self.dispatch(v2, error="approval")
         self.assertFalse(self.call("show")["sends"])
 
-    def test_original_caller_response_loss_before_and_after_acceptance(self):
+    def test_first_dispatch_and_recovery_without_namespace(self):
         for accepted in (False, True):
             with self.subTest(accepted=accepted):
                 self.env["T3CODE_HOME"] = str(self.home / str(accepted))
-                t3 = LocalT3()
+                self.t3 = LocalT3(self.env["T3CODE_HOME"])
                 send = self.intent()
                 key = send["payload"]["clientRequestId"]
                 stored = self.call("show")["sends"][key]
                 self.assertEqual(stored, send)
-                self.assertEqual(stored["brief"]["approval"]["version"], stored["brief"]["version"])
+                self.assertIsNone(stored["caller"])
                 self.assertEqual(stored["brief"]["approval"]["itemId"], "item-10")
                 self.assertEqual(stored["base"], "abc")
                 self.assertIn("Compare cuff against reference.", send["payload"]["task"])
@@ -144,49 +200,47 @@ class LedgerTest(unittest.TestCase):
                 self.assertEqual(send["payload"]["isolation"], "worktree")
                 self.call("handover", error="unresolved")
                 if accepted:
-                    t3.send("original", "delegate-task", send["payload"])  # response dropped
-                payload = self.call("replay", request=key, caller="original")
-                self.assertEqual(payload, send["payload"])
-                receipt = t3.send("original", "delegate-task", payload)
-                self.assertEqual(receipt["commandId"], send["commandId"])
+                    receipt = self.t3.send("session:/原", "delegate-task", send["payload"])
+                    recovered = self.call("reconcile", request=key, caller="reopened")
+                    self.assertEqual(recovered["receipt"]["taskId"], receipt["taskId"])
+                    self.assertEqual(recovered["receipt"]["completionWake"], "always")
+                    self.assertNotIn("payload", recovered)
+                else:
+                    retry = self.call("reconcile", request=key)
+                    self.assertEqual(retry["payload"], send["payload"])
+                    receipt = self.t3.send("session:/原", "delegate-task", retry["payload"])
                 self.call("acknowledge", request=key, receipt=receipt)
                 state = self.call("show")
+                self.assertEqual(state["sends"][key]["caller"], "session:/原")
+                self.assertEqual(state["rows"]["cuff"]["handles"]["childThreadId"], receipt["childThreadId"])
                 self.assertEqual(state["rows"]["cuff"]["handles"]["next"], receipt["next"])
                 self.assertEqual(state["rows"]["cuff"]["nextActor"], "worker")
                 self.call("handover")
-                self.call("replay", request=key, caller="original", error="resolved")
-                self.assertEqual(len(t3.workers), 1)
+                self.assertEqual(len(self.t3.workers), 1)
 
-    def test_provider_reopen_on_either_side_of_acceptance(self):
+    def test_known_namespace_change_either_side_of_acceptance(self):
         for accepted in (False, True):
             with self.subTest(accepted=accepted):
                 self.env["T3CODE_HOME"] = str(self.home / str(accepted))
-                t3 = LocalT3()
-                send = self.intent()
+                self.t3 = LocalT3(self.env["T3CODE_HOME"])
+                send = self.intent(caller="original")
                 key = send["payload"]["clientRequestId"]
+                self.assertEqual(self.call("reconcile", request=key, caller="original")["payload"], send["payload"])
                 if accepted:
-                    t3.send("original", "delegate-task", send["payload"])
-                self.call("replay", request=key, caller="reopened", error="caller changed")
-                self.call("handover", error="unresolved")
-                if send["commandId"] in t3.receipts:
-                    receipt = t3.receipts[send["commandId"]]
+                    receipt = self.t3.send("original", "delegate-task", send["payload"])
+                    found = self.call("reconcile", request=key, caller="reopened")
+                    self.assertEqual(found["receipt"]["taskId"], receipt["taskId"])
                 else:
-                    self.assertFalse(t3.workers)
-                    self.call("replace_absent", request=key, caller="reopened", absentCommandId=send["commandId"],
-                              proof="", error="prove original")
-                    replacement = self.call("replace_absent", request=key, caller="reopened",
-                                            absentCommandId=send["commandId"],
-                                            proof="old caller retired; definitive original receipt lookup absent")
-                    new_key = replacement["payload"]["clientRequestId"]
+                    self.call("reconcile", request=key, caller="reopened", error="caller changed")
+                    self.call("handover", error="unresolved")
+                    fresh = self.call("reconcile", request=key, caller="reopened", drainProof="old caller drained")
+                    new_key = fresh["payload"]["clientRequestId"]
                     self.assertNotEqual(key, new_key)
-                    self.assertEqual(replacement["payload"], {**send["payload"], "clientRequestId": new_key})
-                    self.call("replay", request=key, caller="original", error="resolved")
-                    self.assertEqual(self.call("show")["sends"][key]["replacement"], new_key)
-                    key = new_key
-                    receipt = t3.send("reopened", "delegate-task", replacement["payload"])
-                self.call("acknowledge", request=key, receipt=receipt)
-                self.assertEqual(self.call("show")["sends"][key]["receipt"]["childThreadId"], "child-1")
-                self.assertEqual(len(t3.workers), 1)
+                    self.assertEqual(fresh["payload"], {**send["payload"], "clientRequestId": new_key})
+                    self.call("reconcile", request=key, error="resolved")
+                    receipt = self.t3.send("reopened", "delegate-task", fresh["payload"])
+                    self.call("acknowledge", request=new_key, receipt=receipt)
+                self.assertEqual(len(self.t3.workers), 1)
                 self.call("handover")
 
     def test_dispatch_is_immutable_and_local(self):
@@ -202,6 +256,19 @@ class LedgerTest(unittest.TestCase):
                   error="different arguments")
         self.assertEqual(len(self.call("show")["sends"]), 1)
 
+    def test_reconciliation_requires_one_exact_match_across_namespaces(self):
+        version = self.display()
+        self.approve(version)
+        key = "cuff:%2F/親"
+        send = self.call("dispatch", row="cuff", version=version, base="abc", **PINS,
+                         payload={"role": "implementation", "clientRequestId": key})
+        self.t3.send("a", "delegate-task", {**send["payload"], "clientRequestId": key + "-other"})
+        self.assertEqual(self.call("reconcile", request=key)["payload"], send["payload"])
+        self.t3.send("b", "delegate-task", send["payload"])
+        self.t3.send("c", "delegate-task", send["payload"])
+        self.call("reconcile", request=key, error="multiple T3 receipts")
+        self.call("handover", error="unresolved")
+
     def test_research_commission_uses_worker_pin_and_astra_high(self):
         version = self.display()
         self.approve(version)
@@ -216,11 +283,11 @@ class LedgerTest(unittest.TestCase):
     def test_withdrawn_unaccepted_send_does_not_force_a_dispatch_at_handover(self):
         send = self.intent()
         key = send["payload"]["clientRequestId"]
-        args = dict(request=key, absentCommandId=send["commandId"], authority="item-11: stop cuff preview")
+        args = dict(request=key, authority="item-11: stop cuff preview")
         self.call("withdraw_absent", **args, proof="", error="nonacceptance proof")
         self.call("handover", error="unresolved")
         self.call("withdraw_absent", **args, proof="original caller drained; original receipt absent")
-        self.call("replay", request=key, caller="original", error="resolved")
+        self.call("reconcile", request=key, caller="original", error="resolved")
         self.call("handover")
         self.assertEqual(self.call("status")[0]["verdict"], "withdrawn")
 
@@ -244,22 +311,21 @@ class LedgerTest(unittest.TestCase):
     def test_restart_duplicate_and_new_terminal_result_on_same_task(self):
         result = {"taskId": "task-1", "resultId": "transfer-1"}
         rows = {"cuff": row("Cuff", "revise", "planner", "shorten cuff", send={
-            "caller": "original", "payload": {"message": "Shorten.", "threadId": "child-1"}})}
+            "payload": {"message": "Shorten.", "threadId": "child-1"}})}
         disposition = self.call("record", **result, rows=rows)
         key = disposition["cuff"]["sendId"]
         # Each CLI call is a fresh process. No steer was sent before this restart.
         self.assertEqual(self.call("record", **result, rows={}), disposition)
         self.assertEqual(self.call("show")["revision"], 1)
-        send = self.call("show")["sends"][key]
-        self.call("acknowledge", request=key, receipt={"commandId": "transfer-1"}, error="wrong send receipt")
-        receipt = self.t3.send("original", "thread-send", self.call("replay", request=key, caller="original"))
+        self.call("acknowledge", request=key, receipt={"commandId": "transfer-1"}, error="wrong target thread")
+        payload = self.call("reconcile", request=key)["payload"]
+        receipt = self.t3.send("original", "thread-send", payload)
         self.call("acknowledge", request=key, receipt={**receipt, "messageId": "other"},
-                  error="this action's message")
+                  error="clientRequestId")
         self.assertIsNone(self.call("show")["sends"][key]["receipt"])
-        self.call("replay", request=key, caller="reopened", error="caller changed")
         self.call("record", taskId="task-1", resultId="run-terminal-2",
                   rows={"cuff": row("Cuff", "accepted", "planner", "present preview")})
-        self.call("acknowledge", request=key, receipt=self.t3.receipts[send["commandId"]])
+        self.assertEqual(self.call("reconcile", request=key, caller="reopened")["receipt"], receipt)
         self.call("acknowledge", request=key, receipt=receipt)
         self.assertEqual(self.call("record", **result, rows=rows), disposition)
         state = self.call("show")
@@ -267,6 +333,7 @@ class LedgerTest(unittest.TestCase):
         self.assertEqual(state["rows"]["cuff"]["nextActor"], "planner")
         self.assertEqual(len(state["events"]), 2)
         self.assertEqual(len(state["sends"]), 1)
+        self.assertEqual(state["sends"][key]["caller"], "original")
         self.assertEqual(len(self.t3.messages), 1)
         self.call("handover")
 
