@@ -130,20 +130,17 @@ def review(folder, snapshot, architect, draft, command):
                 text = text.replace(prior_reply, "[Astra’s preceding reply]", 1)
             additions.append({"role": message["role"], "text": text[:20000]})
         payload = {"architect": architect, "new_messages": additions, "draft": draft}
-        if architect == "Opus":
-            payload["response_format"] = 'Return a JSON object with exactly one string field: "check" or "reply".'
+        payload["response_format"] = 'Return a JSON object with exactly one string field: "check" or "reply".'
         if snapshot is None:
             payload["context_status"] = "Current conversation unavailable"
         # After an interrupted append the session may already contain this draft.
         # Leave an unbound state so a retry can reconstruct it from the parent.
         write_state(path, {})
         session, reply, usage = invoke(command, folder, session, payload)
-        answer = {"reply": reply}
-        if architect == "Opus":
-            answer = json.loads(reply)
-            if (not isinstance(answer, dict) or set(answer) not in ({"check"}, {"reply"})
-                    or not all(isinstance(v, str) and v.strip() for v in answer.values())):
-                raise ValueError("Expected one nonempty Opus check or owner reply")
+        answer = json.loads(reply)
+        if (not isinstance(answer, dict) or set(answer) not in ({"check"}, {"reply"})
+                or not all(isinstance(v, str) and v.strip() for v in answer.values())):
+            raise ValueError("Expected one nonempty check or owner reply")
         source = folder / (key + ".txt")
         source.write_text(draft, encoding="utf-8")
         # exec reports cumulative usage on resume, including the earlier turns.
@@ -157,7 +154,7 @@ def review(folder, snapshot, architect, draft, command):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("architect", choices=["Fable", "Opus"])
+    parser.add_argument("architect", nargs="?", default="Architect", help="optional attribution for existing callers")
     args = parser.parse_args()
     thread = os.environ.get("T3CODE_THREAD_ID")
     if not thread:

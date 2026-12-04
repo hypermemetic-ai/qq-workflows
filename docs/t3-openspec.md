@@ -35,9 +35,9 @@ new messages and the draft, including any preceding owner feedback.
 Codex resumes the session across process restarts. A gap in the saved history
 starts a fresh session with recent context.
 
-Opus 5.5 at extra-high effort owns the work. Before a consequential assignment or a completion claim, Astra reviews the request, decision and supplied evidence. It can return a private fact-check request. Opus performs the check and chooses the next authorized step. Astra alone writes the reply, including any remaining uncertainty. If delivery fails, Opus retains the draft for retry. Bounded implementation uses Astra at high effort.
+Opus 5.5 is the initial selection. Opus and Fable share the same architect role, with extra-high effort by default. Before a consequential assignment or a completion claim, Astra reviews the request, decision and supplied evidence. It can return a private fact-check request. The architect performs the check and chooses the next authorized step. Astra alone writes the reply, including any remaining uncertainty. If delivery fails, the architect retains the draft for retry. Bounded implementation uses Astra at high effort.
 
-Fable receives a faithful rewrite and may append its own note. The [architect instructions](t3-architect-instructions.md) describe both paths.
+The [architect instructions](t3-architect-instructions.md) describe both paths.
 
 ## Start a conversation
 
