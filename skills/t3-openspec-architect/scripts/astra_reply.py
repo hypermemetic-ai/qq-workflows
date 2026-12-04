@@ -101,7 +101,7 @@ def invoke(command, cwd, session, payload):
     return session_id, reply, completed.get("usage", {})
 
 
-def review(folder, snapshot, architect, draft, command):
+def review(folder, snapshot, architect, draft, command, decisions=""):
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = folder / "state.json"
     with exclusive(folder):
@@ -109,7 +109,7 @@ def review(folder, snapshot, architect, draft, command):
         messages = snapshot["messages"] if snapshot else []
         hashes = [digest(json.dumps(m, sort_keys=True)) for m in messages]
         run = snapshot["thread"].get("latestRunId") if snapshot else None
-        key = digest(json.dumps([run, architect, draft, hashes, digest(BRIEF.read_text(encoding="utf-8"))]))
+        key = digest(json.dumps([run, architect, draft, hashes, decisions, digest(BRIEF.read_text(encoding="utf-8"))]))
         if snapshot is not None and state.get("key") == key:
             return state["result"]
 
@@ -130,6 +130,7 @@ def review(folder, snapshot, architect, draft, command):
                 text = text.replace(prior_reply, "[Astra’s preceding reply]", 1)
             additions.append({"role": message["role"], "text": text[:20000]})
         payload = {"architect": architect, "new_messages": additions, "draft": draft}
+        payload["current_workflow_decisions"] = decisions
         payload["response_format"] = 'Return a JSON object with exactly one string field: "check" or "reply".'
         if snapshot is None:
             payload["context_status"] = "Current conversation unavailable"
@@ -168,7 +169,11 @@ def main():
     except (OSError, subprocess.SubprocessError, ValueError, KeyError):
         snapshot = None
     folder = home / "astra-replies" / digest(thread)
-    print(json.dumps(review(folder, snapshot, args.architect, draft, codex_command(home))))
+    helper = Path(__file__).with_name("workflow_support.py")
+    context = subprocess.run([sys.executable, "-I", str(helper), "context", "--thread", thread],
+                             check=True, capture_output=True, timeout=15)
+    decisions = context.stdout.decode("utf-8").strip()
+    print(json.dumps(review(folder, snapshot, args.architect, draft, codex_command(home), decisions)))
 
 
 if __name__ == "__main__":
