@@ -17,3 +17,9 @@ For sewn clothing, keep the flat pattern, seam correspondence, grain direction, 
 When fitting a garment to another body from one view, measure the original on its wearer at recognizable seams, cuffs and hem. Mark where the cloth bears weight, where it spans a hollow and where it hangs free. The picture constrains the visible cut. The garment itself supplies evidence about depth and ease on the unseen side. A jacket can match every width in front while its back clings to the spine. Inspect the side, back and a section through that hollow after the fit. Change a length or width across a panel smoothly enough to preserve its tailoring, then check its drape in motion.
 
 Judge belts and folds at torso size as well as in detail. Separate belt path, cross-section and knot construction. Show the same motion under garment material and plain light to distinguish a deformation fault from a baked fold. Record where any pose corrective starts, peaks and releases. Geometric clearance and screen-space silhouette answer different questions.
+
+### Heavy cotton in motion
+
+Look for soft turns where fabric gathers or bears weight, and for sag where it hangs free. Use references to size the cut and check whether the finished drape is plausible. Let the posed body and fabric determine where each fold falls. A quiet, smooth panel is preferable to a field of sharp crinkles. Heavy-fabric settings and a doubled hem helped the edge keep its weight in motion.
+
+When cotton looks like crumpled paper, inspect the mesh that actually settled. At roughly 40 mm between vertices, the cloth bent along the edges of flat facets. Smoothing those hinges onto the game surface left broad, blotchy dents. Changing the weave or stitching left the same folds underneath. Check [settle resolution and shape transfer](blender-tools.md#settling-sewn-cotton-with-zozo) first, then judge the [moving garment at playing size](review.md#reviewing-cotton-in-motion).
