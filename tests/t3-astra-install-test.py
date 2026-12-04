@@ -528,6 +528,19 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         self.invoke("--rollback")
         self.assertEqual(read(self.settings)["defaultModelSelection"]["model"], "chosen later")
 
+    def test_opus_takes_planner_defaults_and_keeps_worker_profile(self):
+        self.release()
+        self.invoke("--all-projects", "--exclude", "other")
+        self.invoke("--opus")
+        self.invoke("--check")
+        settings = read(self.settings)
+        self.assertEqual(settings["defaultModelSelection"], installer.OPUS_DEFAULT)
+        self.assertEqual(settings["projectSettingsOverrides"][WF]["defaultModelSelection"], installer.OPUS_DEFAULT)
+        self.assertIn("Opus owns", self.role("previous-astra"))
+        self.assertTrue((self.private / "profile/WORKER.md").is_file())
+        self.invoke("--rollback")
+        self.assertEqual(read(self.settings), self.initial)
+
     def test_upgrade_installed_high_defaults_and_restore_original_selections(self):
         self.release()
         self.invoke("--all-projects", "--exclude", "other")

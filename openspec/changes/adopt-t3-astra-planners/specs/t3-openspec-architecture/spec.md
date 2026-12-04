@@ -1,5 +1,19 @@
 ## MODIFIED Requirements
 
+### Requirement: Opus-led deployment
+
+When the operator selects the Opus deployment, the planner defaults and communication requirements below for Astra-led sessions SHALL be superseded by routed Opus 5.5 at extra-high effort with Astra high implementation and a resumed Astra-medium advisor. Opus SHALL own decisions, verification and actions. Astra SHALL provide the only owner-facing prose and report material uncertainty. Ordinary owner authority for an outcome SHALL cover internal planning and bounded delegation within its scope. Existing bindings, original authority, evidence and return receipts SHALL survive transfer.
+
+#### Scenario: A fact is disputed
+- **WHEN** the advisor identifies an unchecked material premise
+- **THEN** Opus checks it before relying on it and chooses the next authorized step
+- **AND** Astra communicates the decision and any remaining uncertainty
+
+#### Scenario: Planning in ordinary conversation
+- **WHEN** the owner agrees to work within an understood scope
+- **THEN** Opus may record a bounded internal assignment against the original owner message and maintain OpenSpec in the workspace
+- **AND** the owner hears about material decisions and results, with a detailed plan available on request
+
 ### Requirement: T3-specific activation
 The Claude architect installation SHALL make the architect adapter and unchanged OpenSpec core
 skills discoverable to T3's Claude provider running Claude Opus, through a

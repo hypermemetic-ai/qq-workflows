@@ -47,6 +47,8 @@ def resolve(home, thread):
     install = json.loads((private / "install.json").read_bytes())
     if not env or env != install["environmentId"] or (install["owner"], install["version"]) != ("t3-astra", 1):
         return "ordinary: environment mismatch"
+    if install.get("plannerDefault", {}).get("instanceId") == "claudeAgent":
+        return "ordinary: Opus owns planner sessions"
     uri = (data / "statev2.sqlite").resolve().as_uri() + "?mode=ro"
     with closing(sqlite3.connect(uri, uri=True)) as db:
         rows = db.execute("""

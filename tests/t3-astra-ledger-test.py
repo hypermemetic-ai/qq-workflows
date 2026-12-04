@@ -130,6 +130,15 @@ class LedgerTest(unittest.TestCase):
         self.approve(version)
         return self.dispatch(version, **kw)
 
+    def test_internal_assignment_uses_original_authority_without_display(self):
+        item = message(10, text="Fix the cuff clipping on the kick.")
+        self.t3.original(item)
+        data = dict(row="cuff", text="Check cuff clearance against the kick.", scope=item["text"], item=item)
+        version = self.call("assign", **data)
+        self.assertEqual(self.call("assign", **data), version)
+        self.call("assign", **{**data, "item": {**item, "text": "Replace the model."}}, error="differs")
+        self.assertIn(data["text"], self.dispatch(version)["payload"]["task"])
+
     def test_approval_only_from_ordinary_owner_chat(self):
         # Each case has its own T3 home, the same display, and the exact same answer.
         commissioned = 0

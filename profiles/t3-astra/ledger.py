@@ -121,9 +121,7 @@ def current_brief(state, row, version):
     return brief
 
 
-def approve(state, db, row, version, scope, item):
-    """row, version, scope, item (structured ordinary owner reply to that display)"""
-    brief = current_brief(state, row, version)
+def verify_owner_message(state, db, item):
     local_message(item, state["thread"], "user_message")
     require(item.get("createdBy") == "user" and item.get("creationSource") in ("web", "mobile"),
             "brief approval requires ordinary owner chat")
@@ -143,6 +141,12 @@ def approve(state, db, row, version, scope, item):
     require(message.get("role") == "user" and message.get("createdBy") == "user"
             and message.get("creationSource") == item["creationSource"] and message.get("senderThreadId") is None
             and message.get("text") == item["text"], "owner reply differs from its original message")
+
+
+def approve(state, db, row, version, scope, item):
+    """row, version, scope, item (structured ordinary owner reply to that display)"""
+    brief = current_brief(state, row, version)
+    verify_owner_message(state, db, item)
     require(nonempty(scope) and item["position"] > brief["position"], "approval must cover this display")
     approval = dict(itemId=item["itemId"], messageId=item["messageId"], position=item["position"], source=item["creationSource"],
                     text=item["text"], scope=scope, version=version)
@@ -152,6 +156,25 @@ def approve(state, db, row, version, scope, item):
         state["rows"][row].update(authority=item["itemId"] + " / " + scope, question=None,
                                   verdict="brief approved", nextActor="planner", nextAction="commission worker")
     return approval
+
+
+def assign(state, db, row, text, scope, item):
+    """row, text (internal assignment), scope (authorized outcome), item (original ordinary owner message)"""
+    verify_owner_message(state, db, item)
+    require(nonempty(row) and nonempty(text) and nonempty(scope), "give a row, assignment and authorized scope")
+    version = item["itemId"] + "/" + digest(json.dumps([row, scope, text], ensure_ascii=False))
+    if row in state["briefs"]:
+        require(state["briefs"][row]["version"] == version, "use a new assignment row or reconcile the existing brief")
+        return version
+    approval = dict(itemId=item["itemId"], messageId=item["messageId"], position=item["position"],
+                    source=item["creationSource"], text=item["text"], scope=scope, version=version)
+    state["briefs"][row] = dict(version=version, text=text, position=item["position"], approval=approval)
+    current = state["rows"].get(row, {})
+    state["rows"][row] = {**current, "subject": current.get("subject", row), "authority": scope,
+                          "evidence": item["itemId"], "verdict": "assignment authorized", "question": None,
+                          "nextActor": "planner", "nextAction": "commission worker",
+                          "handles": {**current.get("handles", {}), "briefVersion": version}}
+    return version
 
 
 def make_send(state, operation, caller, payload, **context):
@@ -433,7 +456,7 @@ def withdraw_absent(state, db, request, proof, authority):
 
 
 OPERATIONS = {fn.__name__: fn for fn in
-              (display, approve, bind_workflow, dispatch, record, reconcile, acknowledge, withdraw_absent)}
+              (display, approve, assign, bind_workflow, dispatch, record, reconcile, acknowledge, withdraw_absent)}
 
 
 def run(home, thread, operation, data, expected_revision=None):
@@ -452,7 +475,7 @@ def run(home, thread, operation, data, expected_revision=None):
         state = read(path, thread)
         require(expected_revision is None or state["revision"] == expected_revision, "ledger changed; reread it")
         before = deepcopy(state)
-        if operation in ("approve", "reconcile", "withdraw_absent"):
+        if operation in ("approve", "assign", "reconcile", "withdraw_absent"):
             database = (Path(home) / "userdata/statev2.sqlite").absolute().as_uri() + "?mode=ro"
             with closing(sqlite3.connect(database, uri=True)) as db:
                 result = OPERATIONS[operation](state, db, **data)
