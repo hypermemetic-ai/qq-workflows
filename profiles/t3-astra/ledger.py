@@ -250,14 +250,31 @@ def dispatch(state, row, version, base, workerRevision, workerDigest, payload, c
             require(send["base"] == base and send["payload"] == payload,
                     "dispatch already recorded with different arguments")
             return send
-    send = make_send(state, "delegate-task", caller, payload, briefRow=row, brief=brief, base=base, inputs=inputs)
+    bound = bool(state.get("workflows", {}).get("paths")) and role == "implementation"
+    send = make_send(state, "delegate-task", caller, payload, briefRow=row, brief=brief, base=base, inputs=inputs,
+                     boundMethod=bound)
     state["rows"][row].update(verdict="dispatch pending", nextActor="planner", nextAction="reconcile dispatch",
                               sendId=send["payload"]["clientRequestId"])
     return send
 
 
-def record(state, rows, taskId=None, resultId=None, itemId=None):
-    """rows (map of outcome IDs to full rows), plus either taskId + resultId or an original decision/checkpoint itemId"""
+def return_report(state, taskId, report, held):
+    """A production return under a bound workflow is reviewable only with what was done, how, and the reopened result."""
+    if taskId is None or not any(send.get("boundMethod") and (send.get("receipt") or {}).get("taskId") == taskId
+                                 for send in state["sends"].values()):
+        return None
+    if (isinstance(report, dict) and nonempty(report.get("operation")) and isinstance(report.get("tools"), list)
+            and report["tools"] and all(nonempty(tool) for tool in report["tools"]) and nonempty(report.get("artifact"))):
+        artifact = Path(report["artifact"])
+        require(artifact.is_absolute() and artifact.exists(), "the reopened artifact must exist at an absolute path")
+        return dict(report, artifact=file_pin(report["artifact"]) if artifact.is_file() else str(artifact))
+    require(held is True, "bound production return lacks its operation, tools or reopened artifact; "
+                          "record it with held: true")
+    return "held"
+
+
+def record(state, rows, taskId=None, resultId=None, itemId=None, report=None, held=False):
+    """rows (map of outcome IDs to full rows), plus either taskId + resultId or an original decision/checkpoint itemId; for a production return under a bound workflow, report ({operation, tools: [...], artifact: absolute path}) or held: true"""
     if taskId is None and resultId is None:
         require(nonempty(itemId), "name the decision or checkpoint item")
         key = [itemId]
@@ -268,6 +285,7 @@ def record(state, rows, taskId=None, resultId=None, itemId=None):
     if event_key in state["events"]:
         return state["events"][event_key]
     require(isinstance(rows, dict) and rows, "record at least one outcome")
+    checked = return_report(state, taskId, report, held)
     snapshot = {}
     for row_id, data in rows.items():
         require(nonempty(row_id), "name the outcome")
@@ -283,6 +301,11 @@ def record(state, rows, taskId=None, resultId=None, itemId=None):
             send = make_send(state, "thread-send", action.get("caller"), action["payload"],
                              outcome=row_id, event=key, after=after)
             row["sendId"] = send["payload"]["clientRequestId"]
+        if checked == "held":
+            row.update(verdict="held at review: " + row["verdict"], nextActor="planner",
+                       nextAction="obtain the performed operation, tools and reopened artifact before review")
+        elif checked:
+            row["returnReport"] = checked
         snapshot[row_id] = row
     state["events"][event_key] = snapshot
     state["rows"].update(snapshot)

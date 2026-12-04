@@ -337,6 +337,38 @@ class LedgerTest(unittest.TestCase):
         self.assertIn("Applicable workflow", task)
         self.assertNotIn("Operation the brief relies on", task)
 
+    def test_bound_production_return_is_held_until_its_report_is_checkable(self):
+        _, proof = self.bound_thread()
+        version = self.display()
+        self.approve(version)
+        send = self.dispatch(version, method={"operation": "refit the pattern", "evidence": [str(proof)]})
+        receipt = self.t3.send("session", "delegate-task", send["payload"])
+        self.call("acknowledge", request=send["payload"]["clientRequestId"], receipt=receipt)
+        result = dict(rows={"cuff": row("cuff", "accepted", "planner", "show owner")}, taskId=receipt["taskId"])
+        self.call("record", **result, resultId="r1", error="held: true")
+        self.call("record", **result, resultId="r1", report={"operation": "refit", "tools": ["garment tool"]},
+                  error="held: true")
+        held = self.call("record", **result, resultId="r1", held=True)["cuff"]
+        self.assertTrue(held["verdict"].startswith("held at review"))
+        self.assertEqual(held["nextActor"], "planner")
+        artifact = self.home / "reopened.blend"
+        self.call("record", **result, resultId="r2", error="must exist",
+                  report={"operation": "refit", "tools": ["garment tool"], "artifact": str(artifact)})
+        artifact.write_bytes(b"blend")
+        checked = self.call("record", **result, resultId="r2",
+                            report={"operation": "refit", "tools": ["garment tool", "ZOZO"], "artifact": str(artifact)})
+        self.assertEqual(checked["cuff"]["verdict"], "accepted")
+        self.assertIn(sha256(b"blend").hexdigest(), checked["cuff"]["returnReport"]["artifact"])
+        self.assertEqual(self.call("show")["rows"]["cuff"]["verdict"], "accepted")
+
+    def test_unbound_return_records_without_a_report(self):
+        send = self.intent()
+        receipt = self.t3.send("session", "delegate-task", send["payload"])
+        self.call("acknowledge", request=send["payload"]["clientRequestId"], receipt=receipt)
+        recorded = self.call("record", rows={"cuff": row("cuff", "accepted", "planner", "merge")},
+                             taskId=receipt["taskId"], resultId="r1")
+        self.assertEqual(recorded["cuff"]["verdict"], "accepted")
+
     def test_withdrawn_unaccepted_send_does_not_force_a_dispatch_at_handover(self):
         send = self.intent()
         key = send["payload"]["clientRequestId"]

@@ -230,7 +230,7 @@ The planner SHALL present every new research, implementation or preview brief an
 - **WHEN** the planner has bound the thread's workflow files in its ledger
 - **THEN** every dispatch carries those files with their digests, and an implementation dispatch without the operation and its evidence, or a feasibility mark, is refused
 - **AND** a retry replays the saved packet even if the workflow has since changed
-- **AND** a production return is held at review until the performed operation, tools and reopened artifact are checked; a followed method that fails becomes a method repair and a skipped step returns to its role
+- **AND** the ledger records a production return without the performed operation, tools and an existing reopened artifact only as held at review; a followed method that fails becomes a method repair and a skipped step returns to its role
 
 #### Scenario: A local dispatch reply is lost
 - **WHEN** T3 may have accepted a dispatch but the parent has no response
