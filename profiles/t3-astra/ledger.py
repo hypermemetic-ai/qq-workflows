@@ -173,18 +173,62 @@ def make_send(state, operation, caller, payload, **context):
     return send
 
 
-def dispatch(state, row, version, base, workerRevision, workerDigest, payload, caller=None):
-    """row, version, base, workerRevision, workerDigest, payload (delegate options with research/implementation role), optional caller"""
+def file_pin(path):
+    require(nonempty(path) and Path(path).is_absolute(), f"use an absolute file path: {path}")
+    return f"{path} (SHA-256 {hashlib.sha256(Path(path).read_bytes()).hexdigest()})"
+
+
+def bind_workflow(state, paths, authority):
+    """paths (absolute workflow files this thread's assignments must follow; [] unbinds), authority (owner item or decision)"""
+    require(isinstance(paths, list) and nonempty(authority), "give the workflow paths and their authority")
+    for path in paths:
+        file_pin(path)
+    state["workflows"] = dict(paths=paths, authority=authority)
+    return state["workflows"]
+
+
+def method_lines(state, role, method):
+    """Carry the thread's bound workflow and the brief's method evidence into the worker packet."""
+    bound = state.get("workflows", {}).get("paths", [])
+    lines = [f"Applicable workflow: read {file_pin(path)} before acting and follow it." for path in bound]
+    if method is None and not (bound and role == "implementation"):
+        return lines
+    require(isinstance(method, dict) and nonempty(method.get("operation")),
+            "this thread has a bound workflow: give method.operation and evidence or feasibility")
+    lines.append(f"Operation the brief relies on: {method['operation']}")
+    evidence = method.get("evidence", [])
+    require(isinstance(evidence, list), "method.evidence is a list of absolute paths")
+    if method.get("feasibility") is True:
+        lines.append("This is a limited feasibility test. Stop at its finding; start no production.")
+    else:
+        require(evidence, "cite evidence that the operation works on this source, or mark a feasibility test")
+    lines += [f"Method evidence: {file_pin(path)}" for path in evidence]
+    if bound and role == "implementation":
+        lines.append("Return the operation you actually performed, the tools you used and the reopened artifact. "
+                     "If you cannot perform the stated operation on this source, stop before production and report it.")
+    return lines
+
+
+def dispatch(state, row, version, base, workerRevision, workerDigest, payload, caller=None, method=None):
+    """row, version, base, workerRevision, workerDigest, payload (delegate options with research/implementation role), optional caller, method ({operation, evidence: [paths], feasibility}; required for implementation once a workflow is bound)"""
     brief = current_brief(state, row, version)
     require(brief["approval"] and nonempty(base), "record approval and name the base first")
     require("task" not in payload, "the ledger builds the task from the endorsed brief")
     role = payload.get("role")
     require(role in ("research", "implementation"), "use research or implementation (including previews)")
+    inputs = digest(json.dumps([base, workerRevision, workerDigest, payload, method], sort_keys=True))
+    for send in state["sends"].values():
+        if (send.get("briefRow") == row and send["brief"]["version"] == version and not send.get("replacement")
+                and "inputs" in send):
+            # A retry replays the saved packet, even if a pinned file has changed since.
+            require(not send.get("withdrawal"), "dispatch withdrawn; obtain a newly agreed brief")
+            require(send["inputs"] == inputs, "dispatch already recorded with different arguments")
+            return send
     worker = Path(__file__).absolute().with_name("WORKER.md")
     require(nonempty(workerRevision) and hashlib.sha256(worker.read_bytes()).hexdigest() == workerDigest,
             "installed worker contract does not match the supplied profile pins")
     task = [brief["text"], f"Read {worker} at source revision {workerRevision}. Verify SHA-256 {workerDigest}.",
-            f"Original base or reference revision: {base}"]
+            f"Original base or reference revision: {base}", *method_lines(state, role, method)]
     payload = payload.copy()
     target = dict(payload.get("target", {}))
     require(target.setdefault("model", "gpt-6.2-astra") == "gpt-6.2-astra", "this brief requires Astra")
@@ -206,7 +250,7 @@ def dispatch(state, row, version, base, workerRevision, workerDigest, payload, c
             require(send["base"] == base and send["payload"] == payload,
                     "dispatch already recorded with different arguments")
             return send
-    send = make_send(state, "delegate-task", caller, payload, briefRow=row, brief=brief, base=base)
+    send = make_send(state, "delegate-task", caller, payload, briefRow=row, brief=brief, base=base, inputs=inputs)
     state["rows"][row].update(verdict="dispatch pending", nextActor="planner", nextAction="reconcile dispatch",
                               sendId=send["payload"]["clientRequestId"])
     return send
@@ -366,7 +410,7 @@ def withdraw_absent(state, db, request, proof, authority):
 
 
 OPERATIONS = {fn.__name__: fn for fn in
-              (display, approve, dispatch, record, reconcile, acknowledge, withdraw_absent)}
+              (display, approve, bind_workflow, dispatch, record, reconcile, acknowledge, withdraw_absent)}
 
 
 def run(home, thread, operation, data, expected_revision=None):

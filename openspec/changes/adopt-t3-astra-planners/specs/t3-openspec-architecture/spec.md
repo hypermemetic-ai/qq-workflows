@@ -226,6 +226,12 @@ The planner SHALL present every new research, implementation or preview brief an
 - **AND** review checks that method evidence separately from the acceptance criteria, and a brief without it is held
 - **AND** a worker who cannot reopen the source, or finds the evidence does not match it, stops before production and reports what it can edit and the first operation it would try
 
+#### Scenario: A thread works under a project workflow
+- **WHEN** the planner has bound the thread's workflow files in its ledger
+- **THEN** every dispatch carries those files with their digests, and an implementation dispatch without the operation and its evidence, or a feasibility mark, is refused
+- **AND** a retry replays the saved packet even if the workflow has since changed
+- **AND** a production return is held at review until the performed operation, tools and reopened artifact are checked; a followed method that fails becomes a method repair and a skipped step returns to its role
+
 #### Scenario: A local dispatch reply is lost
 - **WHEN** T3 may have accepted a dispatch but the parent has no response
 - **THEN** the previously persisted brief version, approval, payload, caller identity and stable clientRequestId identify the dispatch intent

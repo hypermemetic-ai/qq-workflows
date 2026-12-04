@@ -280,6 +280,63 @@ class LedgerTest(unittest.TestCase):
         self.assertNotIn("token_budget", payload["task"])
         self.assertIn(PINS["workerDigest"], payload["task"])
 
+    def bound_thread(self):
+        workflow = self.home / "modeling-workflow.md"
+        workflow.write_text("Pattern edits start in the garment tool.")
+        proof = self.home / "reopen-proof.json"
+        proof.write_text("{}")
+        self.call("bind_workflow", paths=["relative.md"], authority="owner item-3", error="absolute")
+        self.call("bind_workflow", paths=[str(workflow)], authority="owner item-3")
+        return workflow, proof
+
+    def test_bound_workflow_holds_an_approved_brief_that_omits_its_method(self):
+        workflow, proof = self.bound_thread()
+        version = self.display()
+        self.approve(version)
+        self.dispatch(version, error="bound workflow")
+        self.dispatch(version, method={"operation": "refit the pattern"}, error="cite evidence")
+        self.dispatch(version, method={"operation": "refit", "evidence": [str(self.home / "missing")]}, error="missing")
+        self.assertEqual(self.call("show")["sends"], {})
+        task = self.dispatch(version, method={"operation": "refit the pattern", "evidence": [str(proof)]})["payload"]["task"]
+        self.assertIn(f"Applicable workflow: read {workflow} (SHA-256 {sha256(workflow.read_bytes()).hexdigest()})", task)
+        self.assertIn(f"Method evidence: {proof}", task)
+        self.assertIn("Operation the brief relies on: refit the pattern", task)
+        self.assertIn("reopened artifact", task)
+
+    def test_bound_dispatch_recovers_unchanged_after_the_workflow_moves_on(self):
+        workflow, proof = self.bound_thread()
+        version = self.display()
+        self.approve(version)
+        method = {"operation": "refit the pattern", "evidence": [str(proof)]}
+        first = self.dispatch(version, method=method)
+        workflow.write_text("A later revision of the workflow.")
+        self.assertEqual(self.dispatch(version, method=method), first)
+        self.dispatch(version, method={**method, "operation": "other"}, error="different arguments")
+        self.assertEqual(len(self.call("show")["sends"]), 1)
+
+    def test_bound_feasibility_test_needs_no_prior_evidence_and_stops_at_its_finding(self):
+        self.bound_thread()
+        version = self.display()
+        self.approve(version)
+        task = self.dispatch(version, method={"operation": "stitch the earlier pieces", "feasibility": True})["payload"]["task"]
+        self.assertIn("limited feasibility test", task)
+
+    def test_unbound_threads_and_research_keep_ordinary_dispatch(self):
+        version = self.display()
+        self.approve(version)
+        task = self.dispatch(version)["payload"]["task"]
+        self.assertNotIn("Applicable workflow", task)
+        self.assertNotIn("Operation the brief relies on", task)
+
+    def test_bound_research_carries_the_workflow_without_method_evidence(self):
+        self.bound_thread()
+        version = self.display(brief="Survey the earlier cloth runs.")
+        self.approve(version)
+        args = dict(row="cuff", version=version, base="r3", payload={"role": "research"}, **PINS)
+        task = self.call("dispatch", **args)["payload"]["task"]
+        self.assertIn("Applicable workflow", task)
+        self.assertNotIn("Operation the brief relies on", task)
+
     def test_withdrawn_unaccepted_send_does_not_force_a_dispatch_at_handover(self):
         send = self.intent()
         key = send["payload"]["clientRequestId"]
