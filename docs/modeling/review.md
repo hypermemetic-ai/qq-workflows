@@ -14,6 +14,14 @@ Keep two decisions separate. A pair can tell you which version to carry forward.
 
 Use the reviewer’s words to locate the evidence. Check a reported defect against the frame before prescribing an edit. If three people prefer the old fist because the new palm has a sharp flap, keep the old fist even if the new fingers close more tightly. Record what was learned and work on the next visible defect. If the difference disappears at playing size, keeping the control is a valid outcome.
 
+### Reviewing cotton in motion
+
+Play the complete move at normal speed and native pixel size, with the control beside it in both the play and reverse cameras. For each camera, make a strip of the hems and waistband across **every frame** (for a jacket, follow the cuffs and lower hem). Keep the frame numbers and open any suspect crop in the full view. This caught a ragged inner hem and a sawtooth gather between the maker's chosen frames.
+
+Test the cause of a mark before naming it. Render the same frame with the suspected feature switched off and compare the pixels. A dark crescent behind a knee survived with stitching disabled, directing attention to the compressed fold and its shading. For a local fix, diff matched, lossless frames against the previous film in both cameras. Check where and when the pixels changed and replay those frames in context.
+
+Keep the failed comparisons in the private handoff. Give the next maker the one that applies and require the check that would have caught it. For a normals-only transfer, compare the game silhouette to the raw drape. For subdivision, show both meshes at playing size. For a proxy settle, check the raw cloth against the real posed skin before transfer.
+
 ## The inexpensive handoff
 
 Keep one short current-state entry per character. A new artist should find the following without reading the conversation:
