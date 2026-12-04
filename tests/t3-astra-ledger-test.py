@@ -389,6 +389,36 @@ class LedgerTest(unittest.TestCase):
         self.call("handover")
         self.assertEqual(self.call("status")[0]["verdict"], "withdrawn")
 
+    def test_decisions_reach_initial_work_corrections_and_recovery(self):
+        support = ROOT / "skills/t3-openspec-architect/scripts/workflow_support.py"
+        scripts = self.home / "claude-architect/.claude/skills/t3-openspec-architect/scripts"
+        scripts.mkdir(parents=True)
+        (scripts / support.name).write_bytes(support.read_bytes())
+        folder = self.home / "workflow-support"
+        folder.mkdir()
+        source = self.home / "review.md"
+        source.write_text("Begin review\nBoth views\nEnd review")
+        (self.home / "userdata/environment-id").write_text("fixture")
+        (folder / "registry.json").write_text(json.dumps({
+            "environmentId": "fixture", "inbox": {"environmentId": "fixture", "threadId": "qq"},
+            "seats": {THREAD: [{"scope": "Review", "path": str(source), "start": "Begin review", "end": "End review"}]}}))
+        with closing(sqlite3.connect(self.t3.database)) as db, db:
+            db.execute("CREATE TABLE orchestration_v2_projection_threads(thread_id, deleted_at, payload_json)")
+            db.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('worker',NULL,?)",
+                       (json.dumps({"lineage": {"parentThreadId": THREAD, "relationshipToParent": "subagent"}}),))
+        original = self.intent()
+        self.assertIn("Both views", original["payload"]["task"])
+        source.write_text("Begin review\nAll three views\nEnd review")
+        rows = {name: row("Film", "revise", "worker", "recheck", send={"payload": {
+            "threadId": name, "message": "Reopen the result."}}) for name in ("worker", "unrelated")}
+        self.call("record", itemId="correction", rows=rows)
+        state = self.call("show")
+        self.assertIn("All three views", state["currentWorkflowDecisions"])
+        for name in rows:
+            packet = state["sends"][state["rows"][name]["sendId"]]["payload"]["message"]
+            self.assertEqual("All three views" in packet, name == "worker")
+        self.assertEqual(original, state["sends"][original["payload"]["clientRequestId"]])
+
     def test_mixed_feedback_recovery_and_status(self):
         waiting = row("Collar", "question posted", "owner", "choose seam",
                       question="Keep the original seam?", handles={"item": "item-9"})

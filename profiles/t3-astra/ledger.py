@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+import subprocess
 import sys
 import tempfile
 from urllib.parse import quote, unquote
@@ -232,7 +233,7 @@ def method_lines(state, role, method):
     return lines
 
 
-def dispatch(state, row, version, base, workerRevision, workerDigest, payload, caller=None, method=None):
+def dispatch(state, row, version, base, workerRevision, workerDigest, payload, caller=None, method=None, *, disclose):
     """row, version, base, workerRevision, workerDigest, payload (delegate options with research/implementation role), optional caller, method ({operation, evidence: [paths], feasibility}; required for implementation once a workflow is bound)"""
     brief = current_brief(state, row, version)
     require(brief["approval"] and nonempty(base), "record approval and name the base first")
@@ -252,6 +253,9 @@ def dispatch(state, row, version, base, workerRevision, workerDigest, payload, c
             "installed worker contract does not match the supplied profile pins")
     task = [brief["text"], f"Read {worker} at source revision {workerRevision}. Verify SHA-256 {workerDigest}.",
             f"Original base or reference revision: {base}", *method_lines(state, role, method)]
+    decisions = disclose()
+    if decisions:
+        task.append(decisions)
     payload = payload.copy()
     target = dict(payload.get("target", {}))
     require(target.setdefault("model", "gpt-6.2-astra") == "gpt-6.2-astra", "this brief requires Astra")
@@ -296,7 +300,7 @@ def return_report(state, taskId, report, held):
     return "held"
 
 
-def record(state, rows, taskId=None, resultId=None, itemId=None, report=None, held=False):
+def record(state, rows, taskId=None, resultId=None, itemId=None, report=None, held=False, *, disclose):
     """rows (map of outcome IDs to full rows), plus either taskId + resultId or an original decision/checkpoint itemId; for a production return under a bound workflow, report ({operation, tools: [...], artifact: absolute path}) or held: true"""
     if taskId is None and resultId is None:
         require(nonempty(itemId), "name the decision or checkpoint item")
@@ -321,7 +325,12 @@ def record(state, rows, taskId=None, resultId=None, itemId=None, report=None, he
         if action is not None:
             after = action.get("after", {"nextActor": "worker", "nextAction": "return revised result"})
             require_text(after, "nextActor", "nextAction")
-            send = make_send(state, "thread-send", action.get("caller"), action["payload"],
+            payload = action["payload"].copy()
+            decisions = disclose(payload["threadId"])
+            if decisions:
+                workflow = [f"Applicable workflow: {file_pin(path)}" for path in state.get("workflows", {}).get("paths", [])]
+                payload["message"] = "\n\n".join([payload["message"], decisions, *workflow])
+            send = make_send(state, "thread-send", action.get("caller"), payload,
                              outcome=row_id, event=key, after=after)
             row["sendId"] = send["payload"]["clientRequestId"]
         if checked == "held":
@@ -433,7 +442,7 @@ def reconcile(state, db, request, caller=None, drainProof=None):
     require(nonempty(drainProof), "caller changed; verify original caller drain before a fresh send")
     payload = old["payload"].copy()
     del payload["clientRequestId"]
-    context = {k: old[k] for k in ("briefRow", "brief", "base", "outcome", "event", "after") if k in old}
+    context = {k: old[k] for k in ("briefRow", "brief", "base", "boundMethod", "inputs", "outcome", "event", "after") if k in old}
     new = make_send(state, old["operation"], caller, payload, **context)
     old.update(replacement=new["payload"]["clientRequestId"], nonacceptanceProof=drainProof)
     row = state["rows"][old.get("briefRow") or old["outcome"]]
@@ -461,11 +470,23 @@ OPERATIONS = {fn.__name__: fn for fn in
 
 def run(home, thread, operation, data, expected_revision=None):
     require(nonempty(thread), "T3CODE_THREAD_ID is required")
+    def disclose(recipient=None):
+        if not (Path(home) / "workflow-support/registry.json").is_file():
+            return ""
+        helper = Path(home) / "claude-architect/.claude/skills/t3-openspec-architect/scripts/workflow_support.py"
+        args = [sys.executable, "-I", str(helper), "context", "--thread", thread]
+        if recipient:
+            args.extend(["--recipient", recipient])
+        result = subprocess.run(args, capture_output=True, timeout=15, env={**os.environ, "T3CODE_HOME": str(home)})
+        require(result.returncode == 0, result.stderr.decode(errors="replace").strip())
+        return result.stdout.decode("utf-8").strip()
+
     path = Path(home) / "astra-planner" / "threads" / digest(thread) / "outcomes.json"
     if operation in ("show", "status", "handover"):
         state = read(path, thread)
         if operation == "show":
-            return state
+            decisions = disclose()
+            return {**state, "currentWorkflowDecisions": decisions} if decisions else state
         if operation == "status":
             return [{k: row[k] for k in ("subject", "verdict", "nextActor", "nextAction")} for row in state["rows"].values()]
         outstanding = [key for key, send in state["sends"].items() if pending(send)]
@@ -479,6 +500,8 @@ def run(home, thread, operation, data, expected_revision=None):
             database = (Path(home) / "userdata/statev2.sqlite").absolute().as_uri() + "?mode=ro"
             with closing(sqlite3.connect(database, uri=True)) as db:
                 result = OPERATIONS[operation](state, db, **data)
+        elif operation in ("dispatch", "record"):
+            result = OPERATIONS[operation](state, **data, disclose=disclose)
         else:
             result = OPERATIONS[operation](state, **data)
         if state != before:
