@@ -55,6 +55,17 @@ class Support(unittest.TestCase):
         self.doc.unlink()
         self.assertIn("decision unavailable", support.render(self.home, "child"))
 
+    def test_first_prompt_update_and_compaction(self):
+        event = {"session_id": "native", "hook_event_name": "UserPromptSubmit"}
+        self.assertIn("current rule", support.hook_context(self.home, None, event))
+        self.assertEqual("", support.hook_context(self.home, None, event))
+        self.doc.write_text("start\nrevised\nend")
+        self.assertIn("revised", support.hook_context(self.home, None, event))
+        for source in ("resume", "compact"):
+            self.assertIn("revised", support.hook_context(self.home, None,
+                          {**event, "hook_event_name": "SessionStart", "source": source}))
+            self.assertEqual("", support.hook_context(self.home, None, event))
+
     def test_case_recovery(self):
         for i, txt in enumerate(("ordinary conversation","[workflow case] example")):
             self.db.execute("INSERT INTO orchestration_v2_projection_messages VALUES ('qq',?,'user',1,?)",
