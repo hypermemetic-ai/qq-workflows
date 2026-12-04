@@ -227,9 +227,14 @@ def install(args):
     # T3 omits values equal to server defaults when persisting settings. Its
     # runtime default is full-access, so the omitted key is already configured.
     current_settings.setdefault("defaultRuntimeMode", "full-access")
+    # Once the Astra planner owns the environment default for every project,
+    # leave that choice to it; the Claude profile still serves explicit selections.
+    astra = t3_home / "astra-planner/install.json"
+    astra_owns_default = astra.is_file() and bool(json_object(astra).get("all"))
+    if not astra_owns_default:
+        settings["defaultModelSelection"] = {"instanceId": INSTANCE, "model": MODEL}
     settings.update(
         defaultRuntimeMode="full-access", defaultThreadEnvMode="worktree",
-        defaultModelSelection={"instanceId": INSTANCE, "model": MODEL},
         textGenerationModelSelection={"instanceId": INSTANCE, "model": TEXT_GENERATION_MODEL,
                                       "options": copy.deepcopy(TEXT_GENERATION_OPTIONS)})
     retire_codex(settings, legacy_home)
