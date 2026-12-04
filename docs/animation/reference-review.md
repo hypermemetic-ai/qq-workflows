@@ -28,6 +28,8 @@ When using traces, measure the part that carries the claim. The head or either h
 
 ## Decide what to show
 
+When a named correction passes, put the current take beside the reference again. Ask, “Would I show this performance, or is there a visible difference I’d send back first?” Point to the moment in both takes that decides it. If someone else is making that call, give them this pair first. Share the previous cut and the fix history after their judgment. A hand can reach guard on the intended frame and still take a conspicuous detour. Keep the timing improvement when briefing that edit.
+
 Lead with a short, full-speed comparison from the ordinary camera. Match the event clock, keep both bodies and feet visible where possible, identify each panel, and offer the opposite view when one actor hides the other. A still or a slow, numbered strip can support a specific finding. Give the owner a film they can open on their device.
 
 Check the first action after control returns, especially a walk or turn from a held pose. Exercise the other player slot and a neighboring route that shares the drawing. Report which comparison you actually watched, where the evidence is weak and what the owner is being asked to decide. A measured change earns its keep when someone can see the intended improvement in play.
