@@ -1,5 +1,6 @@
 """Deliver registered project decisions and recover the private workflow case inbox."""
 import argparse
+import hashlib
 from contextlib import closing
 import json
 import os
@@ -126,6 +127,30 @@ def render(home, thread=None, session=None, inbox_summary=False, recipient=None)
         return "\n\n".join(parts)
 
 
+
+def hook_context(home, thread, event):
+    session = event["session_id"]
+    text = render(home, thread, session, inbox_summary=True)
+    if not session:
+        return text
+    cache = home / "workflow-support/delivered.sqlite"
+    if not text and not cache.exists():
+        return ""
+    fingerprint = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    with closing(sqlite3.connect(cache, timeout=2)) as db, db:
+        db.execute("CREATE TABLE IF NOT EXISTS delivered(session TEXT PRIMARY KEY, digest TEXT NOT NULL)")
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT digest FROM delivered WHERE session=?", (session,)).fetchone()
+        if not text:
+            if row:
+                db.execute("DELETE FROM delivered WHERE session=?", (session,))
+                return "There are no current workflow passages for this session. Recheck scope before relying on an earlier passage."
+            return ""
+        if event["hook_event_name"] == "UserPromptSubmit" and row == (fingerprint,):
+            return ""
+        db.execute("INSERT OR REPLACE INTO delivered VALUES (?,?)", (session, fingerprint))
+    return text
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     p = argparse.ArgumentParser(description=__doc__)
@@ -138,7 +163,7 @@ def main():
     if args.operation == "hook":
         event = json.load(sys.stdin.buffer)
         # Native clients share provider processes. Never infer the seat from cwd.
-        context = render(home, args.thread, event.get("session_id"), inbox_summary=True)
+        context = hook_context(home, args.thread, event)
         if context:
             print(json.dumps({"hookSpecificOutput": {"hookEventName": event["hook_event_name"],
                                                     "additionalContext": context}}))
