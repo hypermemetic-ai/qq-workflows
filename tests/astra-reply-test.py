@@ -26,7 +26,7 @@ class ReplyTest(unittest.TestCase):
             rows[:] = rows[2:] + [{"role": "assistant", "text": first["reply"] + "\nA caveat"},
                                  {"role": "user", "text": "Next question"}]
             snapshot["thread"]["latestRunId"] = "second"
-            invoke.return_value = ("session-1", "Next reply", {"input_tokens": 215})
+            invoke.return_value = ("session-1", '{"reply":"Next reply"}', {"input_tokens": 215})
             second = astra.review(folder, snapshot, "Opus", "next", [])
             session, payload = invoke.call_args.args[2:]
             self.assertEqual(session, "session-1")
@@ -39,6 +39,22 @@ class ReplyTest(unittest.TestCase):
             rows[:] = [{"role": "user", "text": "A different history"}]
             astra.review(folder, snapshot, "Opus", "next", [])
             self.assertIsNone(invoke.call_args.args[2])
+
+    def test_private_check_then_inconclusive_answer(self):
+        snapshot = {"thread": {"latestRunId": "one"}, "messages": []}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(astra, "invoke") as invoke:
+            folder = Path(tmp)
+            invoke.side_effect = [
+                ("session-1", '{"check":"Reopen the kick pose."}', {}),
+                ("session-1", '{"reply":"The kick is still unverified. Opus will retry."}', {}),
+            ]
+            check = astra.review(folder, snapshot, "Opus", "Every pose works.", [])
+            self.assertNotIn("reply", check)
+            self.assertEqual(check["check"], "Reopen the kick pose.")
+            snapshot["messages"].append({"role": "assistant", "text": "Earlier status"})
+            final = astra.review(folder, snapshot, "Opus", "Reopen failed. Retry from original.", [])
+            self.assertIn("unverified", final["reply"])
+            self.assertEqual(invoke.call_args.args[2], "session-1")
 
     def test_interrupted_append_reseeds_from_parent(self):
         snapshot = {"thread": {"latestRunId": "one"},

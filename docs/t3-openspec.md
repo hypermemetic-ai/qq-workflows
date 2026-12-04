@@ -31,41 +31,17 @@ questions and short acknowledgments, the parent pipes its draft to the skill’s
 The helper runs the configured Codex executable with `gpt-6.2-astra` at medium
 reasoning effort. Each parent conversation gets its own saved Codex session.
 The first reply gets the latest 30 conversation messages. Later replies append
-new messages and the draft, including the architect’s last closing note.
+new messages and the draft, including any preceding owner feedback.
 Codex resumes the session across process restarts. A gap in the saved history
 starts a fresh session with recent context.
 
-With Fable, Astra puts Fable’s meaning into plain language and points out
-important gaps. With Opus, Astra also gives its own judgment. It can question
-a conclusion or propose a different plan, explaining which ideas are its own.
-Opus still directs, carries out and verifies the work.
+Opus 5.5 at extra-high effort owns the work. Before a consequential assignment or a completion claim, Astra reviews the request, decision and supplied evidence. It can return a private fact-check request. Opus performs the check and chooses the next authorized step. Astra alone writes the reply, including any remaining uncertainty. If delivery fails, Opus retains the draft for retry. Bounded implementation uses Astra at high effort.
 
-The owner reads Astra’s words with a link to the architect’s saved draft. The architect adds a short note below. Fable can
-restore a detail, add a caveat or acknowledge a clearer phrasing. Opus also
-says which substantive advice it accepts or declines and why. “No corrections”
-is enough when there’s nothing to add. Saying “translate” requests the same
-treatment for the architect’s previous message.
-
-Astra wrote its own brief (owner, 2026-11-28). To change the brief, ask Astra
-for a new one; rules about order, length or layout made its output worse.
-
-The step needs the Codex provider enabled and signed in. The installer leaves
-that provider as it finds it. Where Astra cannot run, the architect says so and
-sends its own text. The rule is in [the instructions](t3-architect-instructions.md)
-and Astra's brief in
-[the skill's references](../skills/t3-openspec-architect/references/astra-reply.md).
+Fable receives a faithful rewrite and may append its own note. The [architect instructions](t3-architect-instructions.md) describe both paths.
 
 ## Start a conversation
 
-Start a fresh **OpenSpec Architect** conversation in the selected T3 project:
-
-> Use /t3-openspec-architect to plan [change]. Discuss the architecture with me
-> and produce the OpenSpec proposal, delta specs, design and tasks.
-
-Follow the stock capture skill's handoff.
-After the proposal is presented, request implementation when ready:
-
-> Implement and deliver this change. Delegate the work and review the results.
+Start with the problem or an example in ordinary conversation. The architect maintains the plan for delegation as the direction becomes clear. A request to explore an idea stays exploratory. Agreement to do the work covers ordinary implementation and delegation within scope.
 
 The parent runs the OpenSpec workflows and stays the architect. Research agents
 return evidence without project edits. Implementation agents receive task IDs,

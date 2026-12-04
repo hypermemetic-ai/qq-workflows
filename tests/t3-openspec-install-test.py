@@ -109,7 +109,8 @@ class InstallerTests(unittest.TestCase):
         settings = self.settings()
         self.assertEqual(settings["defaultRuntimeMode"], "full-access")
         self.assertEqual(settings["defaultThreadEnvMode"], "worktree")
-        self.assertEqual(settings["defaultModelSelection"], {"instanceId": "claudeAgent", "model": "claude-opus-5-5"})
+        self.assertEqual(settings["defaultModelSelection"], {"instanceId": "claudeAgent", "model": "claude-opus-5-5",
+                                                              "options": [{"id": "effort", "value": "xhigh"}]})
         self.assertEqual(settings["textGenerationModelSelection"],
                          {"instanceId": "claudeAgent", "model": "claude-haiku-5-5",
                           "options": [{"id": "effort", "value": "low"}]})

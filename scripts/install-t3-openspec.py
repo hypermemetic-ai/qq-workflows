@@ -232,7 +232,8 @@ def install(args):
     astra = t3_home / "astra-planner/install.json"
     astra_owns_default = astra.is_file() and bool(json_object(astra).get("all"))
     if not astra_owns_default:
-        settings["defaultModelSelection"] = {"instanceId": INSTANCE, "model": MODEL}
+        settings["defaultModelSelection"] = {"instanceId": INSTANCE, "model": MODEL,
+                                             "options": [{"id": "effort", "value": "xhigh"}]}
     settings.update(
         defaultRuntimeMode="full-access", defaultThreadEnvMode="worktree",
         textGenerationModelSelection={"instanceId": INSTANCE, "model": TEXT_GENERATION_MODEL,
