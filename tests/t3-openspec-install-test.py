@@ -109,7 +109,8 @@ class InstallerTests(unittest.TestCase):
         settings = self.settings()
         self.assertEqual(settings["defaultRuntimeMode"], "full-access")
         self.assertEqual(settings["defaultThreadEnvMode"], "worktree")
-        self.assertEqual(settings["defaultModelSelection"], {"instanceId": "claudeAgent", "model": "claude-opus-5-5"})
+        self.assertEqual(settings["defaultModelSelection"], {"instanceId": "claudeAgent", "model": "claude-opus-5-5",
+                                                              "options": [{"id": "effort", "value": "xhigh"}]})
         self.assertEqual(settings["textGenerationModelSelection"],
                          {"instanceId": "claudeAgent", "model": "claude-haiku-5-5",
                           "options": [{"id": "effort", "value": "low"}]})
@@ -193,6 +194,16 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("conflicting Claude launch argument --add-dir", errors)
         self.assertEqual(self.snapshot(self.root), before)
+
+    def test_leaves_the_default_to_an_all_projects_astra_planner(self):
+        astra = {"instanceId": "codex", "model": "gpt-6.2-astra"}
+        (self.t3 / "astra-planner").mkdir(parents=True)
+        (self.t3 / "astra-planner/install.json").write_text(json.dumps({"all": {"excluded": ["hatch"]}}))
+        (self.t3 / "userdata").mkdir(parents=True, exist_ok=True)
+        (self.t3 / "userdata/settings.json").write_text(json.dumps({"defaultModelSelection": astra}))
+        self.assertEqual(self.invoke()[0], 0)
+        self.assertEqual(self.settings()["defaultModelSelection"], astra)
+        self.assertEqual(self.invoke("--check")[0], 0)
 
     def test_idempotent_install_and_read_only_check(self):
         before = self.snapshot(self.root)

@@ -5,8 +5,7 @@ description: Route T3 design work through stock OpenSpec, with architect-owned p
 
 # T3 OpenSpec architect
 
-This skill assigns phases and ownership. Follow the source instructions,
-including their confirmation and handoff rules.
+Use the stock OpenSpec skills for project artifacts and validation. Keep phase transitions, task counts and worker briefs internal. Use the owner's normal conversation as the handoff when it supplies the needed decision.
 
 ## Parent architect
 
@@ -31,10 +30,7 @@ The architect reviews every delegate's output before integrating it.
 
 A brief gives the goal, the source to work from (the reference itself, not a
 summary of it), the hard limits and where to stop, short enough to read on a
-phone. A Fable brief leaves the how to Fable; an Opus brief is a complete
-plan. The owner reviews the brief that starts a new piece of work; steers
-within it, and practical details (branch, base commit, files folder, the
-machine's rules), go without review.
+phone. Give the worker enough detail to act independently. Write the worker brief from the agreed outcome. Ask the owner when the assignment would change their scope, direction or cost. Share the internal plan when requested.
 
 Delegates follow their assignment, not the parent's interview or OpenSpec
 workflows.

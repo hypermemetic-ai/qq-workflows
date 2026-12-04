@@ -41,7 +41,7 @@ def codex_command(t3_home):
 
 
 def conversation(t3_home, thread):
-    executable = shutil.which("t3") or str(Path.home() / ".local/bin/t3")
+    executable = shutil.which("t3.cmd" if os.name == "nt" else "t3") or str(Path.home() / ".local/bin/t3")
     proc = subprocess.run([executable, "thread", "show", "--base-dir", str(t3_home),
                            "--json", "--messages", "30", thread], capture_output=True, timeout=45)
     proc.check_returncode()
@@ -109,7 +109,7 @@ def review(folder, snapshot, architect, draft, command):
         messages = snapshot["messages"] if snapshot else []
         hashes = [digest(json.dumps(m, sort_keys=True)) for m in messages]
         run = snapshot["thread"].get("latestRunId") if snapshot else None
-        key = digest(json.dumps([run, architect, draft, hashes]))
+        key = digest(json.dumps([run, architect, draft, hashes, digest(BRIEF.read_text(encoding="utf-8"))]))
         if snapshot is not None and state.get("key") == key:
             return state["result"]
 
@@ -125,23 +125,28 @@ def review(folder, snapshot, architect, draft, command):
         additions = []
         for message in new:
             text = message["text"]
-            if session and message["role"] == "assistant" and state.get("result"):
+            if session and message["role"] == "assistant" and state.get("result", {}).get("reply"):
                 prior_reply = state["result"]["reply"]
                 text = text.replace(prior_reply, "[Astra’s preceding reply]", 1)
             additions.append({"role": message["role"], "text": text[:20000]})
         payload = {"architect": architect, "new_messages": additions, "draft": draft}
+        payload["response_format"] = 'Return a JSON object with exactly one string field: "check" or "reply".'
         if snapshot is None:
             payload["context_status"] = "Current conversation unavailable"
         # After an interrupted append the session may already contain this draft.
         # Leave an unbound state so a retry can reconstruct it from the parent.
         write_state(path, {})
         session, reply, usage = invoke(command, folder, session, payload)
+        answer = json.loads(reply)
+        if (not isinstance(answer, dict) or set(answer) not in ({"check"}, {"reply"})
+                or not all(isinstance(v, str) and v.strip() for v in answer.values())):
+            raise ValueError("Expected one nonempty check or owner reply")
         source = folder / (key + ".txt")
         source.write_text(draft, encoding="utf-8")
         # exec reports cumulative usage on resume, including the earlier turns.
         baseline = state.get("usage", {}) if session == state.get("session") else {}
         turn_usage = {k: v - baseline.get(k, 0) for k, v in usage.items()}
-        result = {"reply": reply, "draft_path": str(source), "usage": turn_usage}
+        result = {**answer, "draft_path": str(source), "usage": turn_usage}
         write_state(path, {"session": session, "history": hashes if snapshot else previous,
                            "key": key, "result": result, "usage": usage})
         return result
@@ -149,7 +154,7 @@ def review(folder, snapshot, architect, draft, command):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("architect", choices=["Fable", "Opus"])
+    parser.add_argument("architect", nargs="?", default="Architect", help="optional attribution for existing callers")
     args = parser.parse_args()
     thread = os.environ.get("T3CODE_THREAD_ID")
     if not thread:
