@@ -528,6 +528,27 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         self.invoke("--rollback")
         self.assertEqual(read(self.settings)["defaultModelSelection"]["model"], "chosen later")
 
+    def test_upgrade_installed_high_defaults_and_restore_original_selections(self):
+        self.release()
+        self.invoke("--all-projects", "--exclude", "other")
+        manifest = read(self.manifest)
+        del manifest["plannerDefault"]
+        write(self.manifest, manifest)
+        settings = read(self.settings)
+        settings["defaultModelSelection"] = installer.LEGACY_DEFAULT
+        settings["projectSettingsOverrides"][WF]["defaultModelSelection"] = installer.LEGACY_DEFAULT
+        write(self.settings, settings)
+
+        self.invoke()
+        self.invoke("--check")
+        settings = read(self.settings)
+        expected = [{"id": "reasoningEffort", "value": "max"}]
+        self.assertEqual(settings["defaultModelSelection"]["options"], expected)
+        self.assertEqual(settings["projectSettingsOverrides"][WF]["defaultModelSelection"]["options"], expected)
+        self.assertEqual(read(self.manifest)["all"]["boundary"], manifest["all"]["boundary"])
+        self.invoke("--rollback")
+        self.assertEqual(read(self.settings), self.initial)
+
     def test_interruption_replays_once_preserving_intervening_route_and_migration(self):
         self.release()
         self.add_thread("successor")

@@ -6,7 +6,7 @@ The owner often accepts one result while asking for another pass on something el
 
 ## What changes
 
-- New threads in the 3SEN, Infra and workflows projects default to Astra high. The planner works from the first ordinary message. A workflows one-off can finish with a plain answer.
+- New threads in the 3SEN, Infra and workflows projects default to Astra max. The planner works from the first ordinary message. A workflows one-off can finish with a plain answer.
 - OpenSpec holds the agreed plan. The planner runs one uncapped goal per substantive segment and keeps track of outstanding outcomes. Ask where things stand to get one short list.
 - The owner agrees to each new brief in ordinary chat. Each planner commissions visible T3 workers on its own host. Every worker runs on Astra high; implementation and previews carry an explicit 3,000,000-token goal as a runaway backstop.
 - A separate Astra-medium writer composes every owner-facing reply from the planner’s draft and the conversation. It resumes with new material. The planner adds its own note below.

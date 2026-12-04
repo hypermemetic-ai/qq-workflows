@@ -29,7 +29,7 @@ disabled as it found it and preserving unrelated T3 settings and providers.
 
 #### Scenario: A project adopts the Astra planner on either host
 - **WHEN** the planner profile is installed for the in-scope projects
-- **THEN** new threads there default to `gpt-6.2-astra` with high reasoning effort
+- **THEN** new threads there default to `gpt-6.2-astra` with max reasoning effort
 - **AND** the same owned launch instruction is applied to infer1’s `codex` and `codexComp` and the Windows laptop’s existing `codex`
 - **AND** Claude sessions, unrelated settings, credentials and native desktop Codex retain their own configuration
 
@@ -174,7 +174,7 @@ A primary T3 conversation in any project of a configured environment, except the
 
 #### Scenario: Every project by default, with one escape hatch
 - **WHEN** the owner starts a new thread in any project after the all-projects release
-- **THEN** it inherits Astra high from the environment default and resolves as planner
+- **THEN** it inherits Astra max from the environment default and resolves as planner
 - **AND** a new thread in the escape-hatch project resolves as ordinary, threads created before the release keep their role, and a project without OpenSpec keeps its plan in chat and the ledger
 
 #### Scenario: Excluded or unverified identity

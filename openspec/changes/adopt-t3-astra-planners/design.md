@@ -2,7 +2,7 @@
 
 ## Resolve the role on the first message
 
-Keep the planner in a private T3 profile. The Claude installer sets a global Opus default. Project-scoped `defaultModelSelection` supplies `codex/gpt-6.2-astra` with `reasoningEffort=high` in the owner’s projects. Resolve stable environment/project IDs for 3SEN on both hosts, Infra’s project and workflows. Titles are for display. An explicit lower effort keeps both the owner’s setting and the planner role.
+Keep the planner in a private T3 profile. The Claude installer sets a global Opus default. Project-scoped `defaultModelSelection` supplies `codex/gpt-6.2-astra` with `reasoningEffort=max` in the owner’s projects. Resolve stable environment/project IDs for 3SEN on both hosts, Infra’s project and workflows. Titles are for display. An explicit lower effort keeps both the owner’s setting and the planner role.
 
 Install from `profiles/t3-astra/` to `<T3 home>/astra-planner/profile/` with source revision and file digests. The bundle contains `gate.md`, `PLANNER.md`, `WORKER.md`, `astra_reply.py` and `astra-reply.md`. Add the same owned developer instruction to infer1’s `codex` and `codexComp` and Windows’ `codex`. Those are the configured Codex instances on the two hosts. Keep the Claude profile, Fable/Opus writer, stock controllers, credentials and other providers intact.
 

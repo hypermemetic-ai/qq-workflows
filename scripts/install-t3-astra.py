@@ -42,8 +42,9 @@ import uuid
 INFER1 = "d04bfe16-7b54-4232-a754-b5b37af996ce"
 WORKFLOWS = "f222c9ae-9138-4e9e-aed8-ac655b6ee144"
 THREE_SEN = "0066156a-1000-46c9-8490-c2e34d1319bc"
-DEFAULT = {"instanceId": "codex", "model": "gpt-6.2-astra",
-           "options": [{"id": "reasoningEffort", "value": "high"}]}
+LEGACY_DEFAULT = {"instanceId": "codex", "model": "gpt-6.2-astra",
+                  "options": [{"id": "reasoningEffort", "value": "high"}]}
+DEFAULT = {**LEGACY_DEFAULT, "options": [{"id": "reasoningEffort", "value": "max"}]}
 OVERRIDE = "T3CODE_CODEX_LAUNCH_ARGS"
 LINK_PROFILE = os.name != "nt"
 MISSING = object()
@@ -294,11 +295,12 @@ def plan_launch(settings, old, new, gate, rollback):
 
 def plan_defaults(settings, old, new, activate):
     previous = old["projects"] if old else {}
+    owned = (old or {}).get("plannerDefault", LEGACY_DEFAULT)
     overrides = settings.get("projectSettingsOverrides", {})
     if new is None:
         for pid, record in previous.items():
             entry = overrides.get(pid, {})
-            if entry.get("defaultModelSelection") != DEFAULT:
+            if entry.get("defaultModelSelection") != owned:
                 continue  # operator now owns this field
             if "before" in record:
                 entry["defaultModelSelection"] = record["before"]
@@ -309,9 +311,11 @@ def plan_defaults(settings, old, new, activate):
         if previous and old["overridesAbsent"] and not overrides:
             settings.pop("projectSettingsOverrides", None)
         return
+    target = new.get("plannerDefault", LEGACY_DEFAULT)
     for pid in previous:
-        require(overrides.get(pid, {}).get("defaultModelSelection") == DEFAULT,
+        require(overrides.get(pid, {}).get("defaultModelSelection") == owned,
                 f"project {pid}: owned default changed")
+        overrides[pid]["defaultModelSelection"] = target
     for pid in activate:
         require(pid in new["scope"], f"project {pid} outside installation scope")
         if pid not in new["projects"]:
@@ -321,19 +325,22 @@ def plan_defaults(settings, old, new, activate):
                 record["before"] = entry["defaultModelSelection"]
             new["projects"][pid] = record
             settings.setdefault("projectSettingsOverrides", overrides)
-            overrides.setdefault(pid, {})["defaultModelSelection"] = DEFAULT
+            overrides.setdefault(pid, {})["defaultModelSelection"] = target
 
 
 def plan_global(settings, old, new):
     """Own the environment default while every project except the exclusions is released."""
     before = old.get("all") if old else None
     after = new.get("all") if new else None
+    owned = (old or {}).get("plannerDefault", LEGACY_DEFAULT)
     if after and not before:
         after["defaultAbsent"] = "defaultModelSelection" not in settings
         if not after["defaultAbsent"]:
             after["defaultBefore"] = settings["defaultModelSelection"]
-        settings["defaultModelSelection"] = DEFAULT
-    elif before and not after and settings.get("defaultModelSelection") == DEFAULT:
+        settings["defaultModelSelection"] = new["plannerDefault"]
+    elif before and after and settings.get("defaultModelSelection") == owned:
+        settings["defaultModelSelection"] = new["plannerDefault"]
+    elif before and not after and settings.get("defaultModelSelection") == owned:
         # An operator's later choice owns the field; restore only our own value.
         if before["defaultAbsent"]:
             settings.pop("defaultModelSelection")
@@ -576,6 +583,7 @@ def rollback_pending(private, settings_path, journal, env):
         validate_manifest(record, env)
         plan_launch(after, record, None, "", True)
         plan_defaults(after, record, None, [])
+        plan_global(after, record, None)
     undo = {"environmentId": env, "old": records[0], "new": None, "before": before, "after": after}
     if len(records) > 1:
         undo["otherRevision"] = records[1]
@@ -641,7 +649,7 @@ def install(args, home, private):
                "files": {name: digest(value) for name, value in files.items()}, "executables": executables,
                "createdDirectories": created,
                "instances": ["codex"] if os.name == "nt" else ["codex", "codexComp"],
-               "environmentId": env, "scope": scope, "boundary": boundary,
+               "environmentId": env, "scope": scope, "boundary": boundary, "plannerDefault": DEFAULT,
                "projects": copy.deepcopy(old["projects"]) if old else {}, "launch": {},
                "instancesAbsent": old["instancesAbsent"] if old else "providerInstances" not in before,
                "overridesAbsent": (old["overridesAbsent"] if old and old["projects"] else
