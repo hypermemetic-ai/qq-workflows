@@ -11,3 +11,10 @@ reproduce the method on a case where the old approach failed. Fix the
 part that failed, then record the evidence and the adoption decision.
 The installed workflow support helper lists delivered cases and their
 dispositions. Keep project evidence in its private source.
+
+When shaping a reusable workflow, decide when each instruction first changes
+a decision. Keep discovery to a short trigger and place the procedure at that
+point. A worker gets the part its assignment uses. Recovery restores the
+applicable decision that was lost. Try an unrelated task and an ordinary
+follow-up as well as the failing case. Both should be free of unnecessary
+instructions.
