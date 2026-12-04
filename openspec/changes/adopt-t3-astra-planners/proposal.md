@@ -1,6 +1,6 @@
 ## Current deployment
 
-The owner returned the session role to Opus 5.5 at extra-high effort. The original Astra planner design below documents the previous deployment. The `--opus` installation retains its worker and ledger machinery. Astra high implements bounded assignments. The resumed Astra-medium advisor checks Opus’s evidence and writes the owner-facing reply. Opus resolves disputed facts, chooses the next step and keeps routine OpenSpec and delegation work internal.
+The owner returned the session role to Claude at extra-high effort, initially Opus 5.5. Fable uses the same architect contract. The original Astra planner design below documents the previous deployment. The `--opus` installation retains its worker and ledger machinery. Astra high implements bounded assignments. The resumed Astra-medium advisor checks the architect’s evidence and writes the owner-facing reply. The architect resolves disputed facts, chooses the next step and keeps routine OpenSpec and delegation work internal.
 
 # Adopt Astra as the T3 planner
 
