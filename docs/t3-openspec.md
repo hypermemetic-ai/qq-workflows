@@ -194,3 +194,33 @@ private backups and ownership conflicts. Independent review checks the router
 against the source handoffs and evaluates planning and delegated roles. Source
 hashes verify the original grilling content; native discovery and installation
 checks verify activation.
+
+### Reports and standing project decisions
+
+Send a workflow case through T3 to the destination returned by the installed
+architect skill's `scripts/workflow_support.py route`. Start the message with
+`[workflow case]`. Name the failing artifact, what the worker received and
+what the architect would try. On another host, use the linked destination
+environment. Keep the message receipt. QQ Workflows can recover those
+messages with `workflow_support.py cases` and record an evidenced disposition
+with `workflow_support.py close --case MESSAGE_ID` (finding on stdin).
+
+The operator keeps the registration in `<T3 home>/workflow-support/registry.json`.
+It contains the local `environmentId`, an `inbox` with the receiving environment
+and thread IDs (`environmentId`, `threadId`), and `seats`, keyed by exact T3
+thread ID. Each seat has a list of source passages with `scope`, absolute
+`path`, and inclusive `start` and `end` text anchors. Give each start a unique
+match. Register a replacement seat during transfer. For a report that predates
+the message prefix, list its original message ID in `existingCases` on the
+receiving host. Keep bindings and case evidence private.
+
+After installing the skill, run `scripts/install-workflow-hooks.py` with the
+host's Python. Use `--codex-home` for each routed account and `--check` to
+verify installation. In Codex review and trust the two workflow hook definitions.
+A session start restores the relevant passages, including after compaction.
+Prompt submission also resolves sessions whose T3 identity arrived after
+startup. A delegated worker inherits its commissioning seat. The advisor
+receives current passages directly on each review. Test each rollout with
+two seats in one checkout, a fresh worker and a correction to an existing
+worker. A case is resolved when the relevant decision reaches the actor
+and the old failure is caught.
