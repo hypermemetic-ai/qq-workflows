@@ -327,9 +327,18 @@ def record(state, rows, taskId=None, resultId=None, itemId=None, report=None, he
             require_text(after, "nextActor", "nextAction")
             payload = action["payload"].copy()
             decisions = disclose(payload["threadId"])
-            if decisions:
-                workflow = [f"Applicable workflow: {file_pin(path)}" for path in state.get("workflows", {}).get("paths", [])]
-                payload["message"] = "\n\n".join([payload["message"], decisions, *workflow])
+            worker = any(send["operation"] == "delegate-task"
+                         and (send["receipt"] or {}).get("childThreadId") == payload["threadId"]
+                         for send in state["sends"].values())
+            additions = [decisions] if decisions else []
+            if decisions or worker:
+                for path in state.get("workflows", {}).get("paths", []):
+                    try:
+                        additions.append(f"Applicable workflow: {file_pin(path)}")
+                    except OSError:
+                        additions.append(f"Workflow source unavailable: {path}. Recover its current location before using it.")
+            if additions:
+                payload["message"] = "\n\n".join([payload["message"], *additions])
             send = make_send(state, "thread-send", action.get("caller"), payload,
                              outcome=row_id, event=key, after=after)
             row["sendId"] = send["payload"]["clientRequestId"]
