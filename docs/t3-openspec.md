@@ -214,6 +214,14 @@ match. Register a replacement seat during transfer. For a report that predates
 the message prefix, list its original message ID in `existingCases` on the
 receiving host. Keep bindings and case evidence private.
 
+On Windows, create the registry directory under the session user's private T3
+home with its inheritable user permissions. An elevated Python process creating
+it with mode `0o700` can leave the ordinary T3 session unable to open it.
+Preserve a working directory ACL on updates. After creating or syncing the
+registry, run `scripts/install-workflow-hooks.py --check-access` in the
+ordinary user's T3 shell. This checks the installed route and registered
+passages and exercises the directory used for delivery receipts.
+
 After installing the skill, run `scripts/install-workflow-hooks.py` with the
 host's Python. Use `--codex-home` for each routed account and `--check` to
 verify installation. In Codex review and trust the two workflow hook definitions.
