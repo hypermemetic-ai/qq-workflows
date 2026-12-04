@@ -17,6 +17,7 @@ These are future apply tasks. Keep operational checkpoints and receipts private.
 - [ ] 1.11 In the first new workflows thread the owner uses after installation, present a result, take the owner’s critique and act on it through the normal writer, with a receipt or artifact showing the action, without a recap or repeat approval. A pass releases new in-scope threads on infer1. On failure remove the project defaults and gate, and finish the thread's open work as an ordinary conversation.
 
 - [ ] 1.12 Make the planner the default for every project, with T3's "No project" as the one escape hatch. The installer's `--all-projects --exclude PROJECT` sets the environment default to Astra high with its own cutover boundary, and rollback restores the earlier default unless the operator has since changed it. Projects without OpenSpec keep the plan in chat and the ledger. Verify on infer1 and the laptop: a new thread in another project is planner, a No project thread is ordinary.
+- [ ] 1.13 Briefs prove their method. A production brief that assumes an operation on a source cites a matching earlier test or a small demonstration on the reopened source, or its first result is an explicitly limited feasibility test. Review checks the method evidence separately from acceptance criteria; the worker stops before production when the evidence does not match. Check three cases: an unsupported fitting brief is held, one with matching evidence goes out, and a limited feasibility test goes out and stops at its finding.
 
 ## 2. Release Infra on the laptop
 
