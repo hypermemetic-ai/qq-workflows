@@ -1,8 +1,12 @@
 """Regression coverage for private seat routing and recoverable case intake."""
 import importlib.util
 import json
+import os
 from pathlib import Path
+import shutil
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -41,6 +45,31 @@ class Support(unittest.TestCase):
         self.db.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES ('child',?)",
                         (json.dumps({"nativeThreadRef":{"nativeId":"native","strength":"strong"}}),))
         self.db.commit()
+
+    def test_installed_registry_access_check(self):
+        script = self.home / "claude-architect/.claude/skills/t3-openspec-architect/scripts/workflow_support.py"
+        script.parent.mkdir(parents=True)
+        shutil.copyfile(path, script)
+        installer = path.parents[3] / "scripts/install-workflow-hooks.py"
+        command = [sys.executable, "-I", str(installer), "--check-access"]
+        env = {**os.environ, "T3CODE_HOME": str(self.home)}
+        result = subprocess.run(command, env=env, capture_output=True, text=True)
+        if os.name == "nt":
+            import ctypes
+            if ctypes.windll.shell32.IsUserAnAdmin():
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("ordinary T3 user session", result.stderr)
+                return
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([p.name for p in (self.home / "workflow-support").iterdir()], ["registry.json"])
+        self.doc.unlink()
+        result = subprocess.run(command, env=env, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("could not restore", result.stderr)
+        (self.home / "workflow-support/registry.json").unlink()
+        result = subprocess.run([sys.executable, "-I", str(script), "route"], env=env, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("workflow registry missing", result.stderr)
 
     def test_routing_refresh_and_loss(self):
         text = support.render(self.home, session="native")

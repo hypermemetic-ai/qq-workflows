@@ -9,6 +9,29 @@ import sys
 import tempfile
 
 
+def check_access(home, script):
+    """Exercise the installed reader as the user that will run the hooks."""
+    if os.name == "nt":
+        import ctypes
+        if ctypes.windll.shell32.IsUserAnAdmin():
+            raise ValueError("run the registry check from the ordinary T3 user session")
+    folder = home / "workflow-support"
+    registry = json.loads((folder / "registry.json").read_text(encoding="utf-8-sig"))
+    helper = [sys.executable, "-I", str(script)]
+    route = json.loads(subprocess.check_output([*helper, "route"]))
+    if route != registry["inbox"] or not route["environmentId"] or not route["threadId"]:
+        raise ValueError("installed helper returned a different or incomplete inbox")
+    for thread, sources in registry["seats"].items():
+        context = subprocess.check_output([*helper, "context", "--thread", thread]).decode("utf-8")
+        if any(source["scope"] not in context for source in sources) or "Standing decision unavailable for " in context:
+            raise ValueError(f"installed helper could not restore the registered passages for {thread}")
+    # The hook writes its delivery cache beside the registry. Leave live receipts alone.
+    with tempfile.TemporaryFile(dir=folder) as probe:
+        probe.write(b"check")
+        probe.flush()
+    print("Verified workflow route, registered context and cache directory access.")
+
+
 def install(path, command, check):
     path = path.resolve()  # Account-specific Codex homes may share a hooks.json symlink.
     old = path.read_bytes() if path.exists() else None
@@ -46,7 +69,9 @@ def install(path, command, check):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true")
+    mode.add_argument("--check-access", action="store_true", help="verify the installed registry from the session user's shell")
     parser.add_argument("--codex-home", type=Path, action="append")
     args = parser.parse_args()
     home = Path(os.getenv("T3CODE_HOME") or Path.home() / ".t3")
@@ -56,8 +81,11 @@ if __name__ == "__main__":
     words = [Path(sys.executable).as_posix(), "-I", script.as_posix(), "hook"]
     command = subprocess.list2cmdline(words) if os.name == "nt" else shlex.join(words)
     try:
+        if args.check_access:
+            check_access(home, script)
+            sys.exit(0)
         install(Path(os.getenv("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "settings.json", command, args.check)
         for folder in args.codex_home or [Path(os.getenv("CODEX_HOME") or Path.home() / ".codex")]:
             install(folder / "hooks.json", command, args.check)
-    except (ValueError, OSError) as error:
+    except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"{error}\n")

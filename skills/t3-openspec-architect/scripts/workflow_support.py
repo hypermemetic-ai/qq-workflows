@@ -11,9 +11,11 @@ import sys
 
 def registry(home):
     path = home / "workflow-support/registry.json"
-    if not path.is_file():
+    try:
+        raw = path.read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
         return {}
-    data = json.loads(path.read_text(encoding="utf-8-sig"))
+    data = json.loads(raw)
     actual = (home / "userdata/environment-id").read_text(encoding="utf-8-sig").strip()
     if data["environmentId"] != actual:
         raise ValueError("workflow registry belongs to another environment")
@@ -171,6 +173,8 @@ def main():
         print(render(home, args.thread, recipient=args.recipient))
     else:
         config = registry(home)
+        if not config:
+            raise ValueError(f"workflow registry missing or empty: {home / 'workflow-support/registry.json'}")
         inbox = config["inbox"]
         if args.operation == "route":
             print(json.dumps(inbox))
