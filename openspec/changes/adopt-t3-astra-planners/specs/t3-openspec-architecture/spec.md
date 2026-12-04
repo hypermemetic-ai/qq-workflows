@@ -1,19 +1,5 @@
 ## MODIFIED Requirements
 
-### Requirement: Opus-led deployment
-
-When the operator selects the Opus deployment, the planner defaults and communication requirements below for Astra-led sessions SHALL be superseded by routed Opus 5.5 at extra-high effort or owner-selected Fable at extra-high effort, with Astra high implementation and a resumed Astra-medium advisor. The selected architect SHALL own decisions, verification and actions. Astra SHALL provide the only owner-facing prose and report material uncertainty. Ordinary owner authority for an outcome SHALL cover internal planning and bounded delegation within its scope. Existing bindings, original authority, evidence and return receipts SHALL survive transfer.
-
-#### Scenario: A fact is disputed
-- **WHEN** the advisor identifies an unchecked material premise
-- **THEN** the architect checks it before relying on it and chooses the next authorized step
-- **AND** Astra communicates the decision and any remaining uncertainty
-
-#### Scenario: Planning in ordinary conversation
-- **WHEN** the owner agrees to work within an understood scope
-- **THEN** the architect may record a bounded internal assignment against the original owner message and maintain OpenSpec in the workspace
-- **AND** the owner hears about material decisions and results, with a detailed plan available on request
-
 ### Requirement: T3-specific activation
 The Claude architect installation SHALL make the architect adapter and unchanged OpenSpec core
 skills discoverable to T3's Claude provider running Claude Opus, through a
@@ -172,6 +158,20 @@ commits SHALL be integrated sequentially.
 - **AND** the architect reviews the entire original-base-to-final-head diff before acceptance
 
 ## ADDED Requirements
+
+### Requirement: Claude-led deployment
+
+In the Claude deployment the selected architect (Opus by default, or Fable) SHALL decide and act at extra-high effort by default. Astra high implements bounded tasks. The Astra-medium advisor SHALL check factual claims and write owner-facing prose, including material uncertainty. Transfers SHALL preserve authority, workflow bindings, outstanding work and receipts.
+
+#### Scenario: A fact is disputed
+- **WHEN** the advisor identifies an unchecked material premise
+- **THEN** the architect checks it before relying on it and chooses the next authorized step
+- **AND** Astra communicates the decision and any remaining uncertainty
+
+#### Scenario: Planning in ordinary conversation
+- **WHEN** the owner agrees to work within an understood scope
+- **THEN** the architect may record a bounded internal assignment against the original owner message and maintain OpenSpec in the workspace
+- **AND** the owner hears about material decisions and results, with a detailed plan available on request
 
 ### Requirement: Default planner role in primary T3 conversations
 A primary T3 conversation in any project of a configured environment, except the environment's named escape-hatch project (T3's "No project"), selecting `gpt-6.2-astra` on an installed `codex` or `codexComp` instance SHALL use the planner by default, subject to the usage exclusion, lineage, migration boundary and handover fence. Eligibility SHALL use T3's thread selection at first turn and be resolved again after compaction, model/instance change, provider reopen or handover.
