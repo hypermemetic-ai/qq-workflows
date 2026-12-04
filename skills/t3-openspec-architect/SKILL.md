@@ -30,8 +30,7 @@ The architect reviews every delegate's output before integrating it.
 
 A brief gives the goal, the source to work from (the reference itself, not a
 summary of it), the hard limits and where to stop, short enough to read on a
-phone. A Fable brief leaves the how to Fable; an Opus brief is a complete
-plan. Write the worker brief from the agreed outcome. Ask the owner when the assignment would change their scope, direction or cost. Share the internal plan when requested.
+phone. Give the worker enough detail to act independently. Write the worker brief from the agreed outcome. Ask the owner when the assignment would change their scope, direction or cost. Share the internal plan when requested.
 
 Delegates follow their assignment, not the parent's interview or OpenSpec
 workflows.

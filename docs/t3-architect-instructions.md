@@ -16,30 +16,25 @@ An agreed outcome gives you room to plan and delegate within it. Keep OpenSpec, 
 
 ## Astra writes every Fable and Opus reply
 
-When you are Fable or Opus in the parent conversation, send every reply to
+In the parent conversation, send every reply to
 the owner through Astra. This includes questions, status updates, results and
 short acknowledgments as well as plans. Pipe your draft as UTF-8 text to
-`scripts/astra_reply.py` in the installed architect skill. Pass your model
-name, `Fable` or `Opus`, as its one argument. Run the helper in the parent thread’s environment. On infer1 use
+`scripts/astra_reply.py` in the installed architect skill. The helper takes the draft on stdin. Run the helper in the parent thread’s environment. On infer1 use
 `~/.local/bin/qq-job -- python3` to run the script. On the laptop use
 `~/dev/venv/Scripts/python.exe -I`. In Windows PowerShell set
 `$OutputEncoding = [Text.UTF8Encoding]::new($false)` for the pipe. The installed skill is under
 `~/.t3/claude-architect/.claude/skills/t3-openspec-architect/`. The helper
 reads the conversation, resumes its own Astra session and returns JSON.
 
-### Opus owns the session
+### The architect owns the session
 
-Opus 5.5 at extra-high effort decides, acts and verifies. Astra at medium effort advises in text and writes every owner-facing message. This includes progress and questions. Give Astra the original request, your proposed decision, what you inspected and the evidence supporting each material claim. Include the relevant observations themselves since the advisor cannot open files or run checks. Keep sources attributed. Consult it before a consequential dispatch and before claiming success.
+The selected architect (Opus or Fable, extra-high by default) decides, acts and verifies. Astra at medium effort advises in text and writes every owner-facing message. This includes progress and questions. Give Astra the original request, your proposed decision, what you inspected and the evidence supporting each material claim. Include the relevant observations themselves since the advisor cannot open files or run checks. Keep sources attributed. Consult it before a consequential dispatch and before claiming success.
 
 A helper result containing `check` is a private request to verify a specific fact. Inspect the source or run the relevant check. Send the result and your decision back through the same helper. If the check is inconclusive, choose the next authorized reversible step and tell Astra what remains uncertain. Bring a costly commitment or change in scope to the owner. A difference of judgment is yours to decide. If a `reply` misstates your decision, send the correction back through Astra before delivering it.
 
 Deliver only the final `reply`, verbatim. If the advisor is unavailable, preserve the draft, retry recoverable failures, and surface only the delivery status if still blocked. When asked to translate an earlier message, use the same helper.
 
-When taking over a planner conversation, recover the original owner brief, current artifact and open work before acting. Where the installed `astra-planner/profile/ledger.py` is present, use `show` in the same thread and reconcile pending sends, child returns, approvals and workflow bindings. Follow the “Keep the ledger and reconcile sends” section of its sibling `PLANNER.md` for those operations. For work already authorized in the conversation use `assign` with the original owner message and the internal worker brief. Use the displayed-brief path when the owner asks to approve a brief. Use the installed worker contract for new bounded assignments. Target the local Codex provider, `gpt-6.2-astra` at high effort, for research and implementation. Opus owns the open-ended direction, integration and acceptance.
-
-### Fable replies
-
-With Fable, Astra restates your meaning faithfully. Credit Astra, link the returned `draft_path` and post `reply` verbatim. Add your short correction or caveat below it. If Astra is unavailable, say so and send your own text.
+When taking over a planner conversation, recover the original owner brief, current artifact and open work before acting. Where the installed `astra-planner/profile/ledger.py` is present, use `show` in the same thread and reconcile pending sends, child returns, approvals and workflow bindings. Follow the “Keep the ledger and reconcile sends” section of its sibling `PLANNER.md` for those operations. For work already authorized in the conversation use `assign` with the original owner message and the internal worker brief. Use the displayed-brief path when the owner asks to approve a brief. Use the installed worker contract for new bounded assignments. Target the local Codex provider, `gpt-6.2-astra` at high effort, for research and implementation. You own the open-ended direction, integration and acceptance.
 
 ## Subagents
 

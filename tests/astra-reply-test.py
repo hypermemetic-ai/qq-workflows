@@ -18,7 +18,7 @@ class ReplyTest(unittest.TestCase):
         snapshot = {"thread": {"latestRunId": "first"}, "messages": rows}
         with tempfile.TemporaryDirectory() as tmp, patch.object(astra, "invoke") as invoke:
             folder = Path(tmp) / "parent"
-            invoke.return_value = ("session-1", "Astra’s text", {"input_tokens": 100})
+            invoke.return_value = ("session-1", '{"reply":"Astra’s text"}', {"input_tokens": 100})
             first = astra.review(folder, snapshot, "Fable", "original", [])
             self.assertEqual(Path(first["draft_path"]).read_text(), "original")
             self.assertIsNone(invoke.call_args.args[2])
@@ -48,7 +48,7 @@ class ReplyTest(unittest.TestCase):
                 ("session-1", '{"check":"Reopen the kick pose."}', {}),
                 ("session-1", '{"reply":"The kick is still unverified. Opus will retry."}', {}),
             ]
-            check = astra.review(folder, snapshot, "Opus", "Every pose works.", [])
+            check = astra.review(folder, snapshot, "Fable", "Every pose works.", [])
             self.assertNotIn("reply", check)
             self.assertEqual(check["check"], "Reopen the kick pose.")
             snapshot["messages"].append({"role": "assistant", "text": "Earlier status"})
@@ -61,13 +61,13 @@ class ReplyTest(unittest.TestCase):
                     "messages": [{"role": "user", "text": "First question"}]}
         with tempfile.TemporaryDirectory() as tmp, patch.object(astra, "invoke") as invoke:
             folder = Path(tmp) / "parent"
-            invoke.return_value = ("session-1", "First reply", {})
+            invoke.return_value = ("session-1", '{"reply":"First reply"}', {})
             astra.review(folder, snapshot, "Fable", "draft", [])
             invoke.side_effect = RuntimeError("Lost connection")
             with self.assertRaises(RuntimeError):
                 astra.review(folder, snapshot, "Fable", "changed draft", [])
             invoke.side_effect = None
-            invoke.return_value = ("session-2", "Second reply", {})
+            invoke.return_value = ("session-2", '{"reply":"Second reply"}', {})
             astra.review(folder, snapshot, "Fable", "changed draft", [])
             self.assertIsNone(invoke.call_args.args[2])
             self.assertEqual(invoke.call_args.args[3]["new_messages"], snapshot["messages"])
