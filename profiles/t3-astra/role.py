@@ -63,8 +63,13 @@ def resolve(home, thread):
     meta = json.loads(payload)
     if (meta["id"], meta["projectId"], meta["createdAt"]) != (thread, project, created):
         return "ordinary: thread metadata mismatch"
-    if not isinstance(install["projects"], dict) or project not in install["projects"] or project not in install["scope"]:
-        return "ordinary: project outside the released scope"
+    released = isinstance(install["projects"], dict) and project in install["projects"] and project in install["scope"]
+    everywhere = install.get("all")
+    if not released:
+        if not everywhere:
+            return "ordinary: project outside the released scope"
+        if not isinstance(everywhere["excluded"], list) or project in everywhere["excluded"]:
+            return "ordinary: excluded project"
     selection = meta["modelSelection"]
     if (selection["instanceId"] not in install["instances"]
             or selection["instanceId"] not in ("codex", "codexComp")
@@ -76,7 +81,7 @@ def resolve(home, thread):
             or meta.get("delegatedFrom") is not None):
         return "ordinary: child, fork or delegated thread"
     born = timestamp(created)
-    boundary = install["boundary"]
+    boundary = install["boundary"] if released else everywhere["boundary"]
     cutoff = timestamp(boundary["at"])
     if type(sequence) is not int or type(boundary["sequence"]) is not int or boundary["sequence"] < 0:
         return "ordinary: unknown creation sequence"

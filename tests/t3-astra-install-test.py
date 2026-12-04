@@ -481,6 +481,53 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         (self.data / "environment-id").write_text("different")
         self.assertIn("environment mismatch", self.role("low"))
 
+    def test_every_project_by_default_with_one_escape_hatch(self):
+        with closing(sqlite3.connect(self.dbpath)) as db:
+            db.execute("INSERT INTO projection_projects VALUES ('hatch',NULL)")
+            db.commit()
+        self.invoke()
+        self.invoke("--all-projects", "--exclude", "hatch", code=2)  # no project released yet
+        self.invoke("--activate", WF, *self.loaded())
+        self.add_thread("older", project="other")
+        self.invoke("--all-projects", code=2)
+        self.invoke("--all-projects", "--exclude", "unknown", code=2)
+        self.invoke("--exclude", "hatch", code=2)
+        self.invoke("--all-projects", "--exclude", "hatch")
+        settings = read(self.settings)
+        self.assertEqual(settings["defaultModelSelection"], installer.DEFAULT)
+        self.assertEqual(settings["projectSettingsOverrides"]["other"]["defaultModelSelection"], OLD_SELECTION)
+        self.add_thread("newer", project="other")
+        self.add_thread("game", project=GAME)
+        self.add_thread("workflow")
+        self.add_thread("escape", project="hatch")
+        self.add_thread("child", project="other", lineage={"parentThreadId": "newer", "relationshipToParent": "subagent",
+                                                           "rootThreadId": "newer"})
+        for thread in ("newer", "game", "workflow"):
+            self.assertIn("planner live: eligible post-cutover primary", self.role(thread), thread)
+        self.assertIn("ordinary: excluded project", self.role("escape"))
+        self.assertIn("pre-cutover", self.role("older"))
+        self.assertIn("ordinary: child", self.role("child"))
+        before = self.snapshot()
+        self.invoke("--check")
+        self.invoke("--all-projects", "--exclude", "hatch")
+        self.invoke()
+        self.assertEqual(self.snapshot(), before)
+        self.invoke("--rollback")
+        settings = read(self.settings)
+        self.assertEqual(settings["defaultModelSelection"], OLD_SELECTION)
+        self.assertEqual(settings["projectSettingsOverrides"], self.initial["projectSettingsOverrides"])
+        self.assertFalse(self.manifest.exists())
+
+    def test_escape_hatch_rollback_keeps_an_operator_default(self):
+        self.release()
+        self.invoke("--all-projects", "--exclude", "other")
+        settings = read(self.settings)
+        settings["defaultModelSelection"] = {"instanceId": "claudeAgent", "model": "chosen later"}
+        write(self.settings, settings)
+        self.invoke("--check")
+        self.invoke("--rollback")
+        self.assertEqual(read(self.settings)["defaultModelSelection"]["model"], "chosen later")
+
     def test_interruption_replays_once_preserving_intervening_route_and_migration(self):
         self.release()
         self.add_thread("successor")

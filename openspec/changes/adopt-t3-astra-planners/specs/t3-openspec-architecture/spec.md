@@ -160,7 +160,7 @@ commits SHALL be integrated sequentially.
 ## ADDED Requirements
 
 ### Requirement: Default planner role in primary T3 conversations
-A primary T3 conversation in a configured environment/project ID for 3SEN, Infra or workflows selecting `gpt-6.2-astra` on an installed `codex` or `codexComp` instance SHALL use the planner by default, subject to the usage exclusion, lineage, migration boundary and handover fence. Eligibility SHALL use T3's thread selection at first turn and be resolved again after compaction, model/instance change, provider reopen or handover.
+A primary T3 conversation in any project of a configured environment, except the environment's named escape-hatch project (T3's "No project"), selecting `gpt-6.2-astra` on an installed `codex` or `codexComp` instance SHALL use the planner by default, subject to the usage exclusion, lineage, migration boundary and handover fence. Eligibility SHALL use T3's thread selection at first turn and be resolved again after compaction, model/instance change, provider reopen or handover.
 
 #### Scenario: Ordinary first message in a new thread
 - **WHEN** the owner starts an eligible post-cutover thread and asks an ordinary first question
@@ -172,8 +172,13 @@ A primary T3 conversation in a configured environment/project ID for 3SEN, Infra
 - **THEN** its incumbent retains responsibility until an explicit cutover
 - **AND** a rehearsal allows reconstruction without operational dispatch or project edits
 
+#### Scenario: Every project by default, with one escape hatch
+- **WHEN** the owner starts a new thread in any project after the all-projects release
+- **THEN** it inherits Astra high from the environment default and resolves as planner
+- **AND** a new thread in the escape-hatch project resolves as ordinary, threads created before the release keep their role, and a project without OpenSpec keeps its plan in chat and the ledger
+
 #### Scenario: Excluded or unverified identity
-- **WHEN** the session is the excluded usage ID, a fork, a local or linked delegate, outside T3 or the configured projects, on a different selected model or instance, or its eligible role cannot be verified
+- **WHEN** the session is the excluded usage ID, a fork, a local or linked delegate, outside T3, in the escape-hatch project, on a different selected model or instance, or its eligible role cannot be verified
 - **THEN** it uses its ordinary role or assigned child contract without planner goals or a planner writer
 - **AND** the usage thread requires no OpenSpec semantics
 

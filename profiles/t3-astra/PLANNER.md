@@ -14,7 +14,7 @@ Credit **Astra writer**, link the saved draft and post the returned words verbat
 
 ## Plan and agree in chat
 
-Read the installed architect instructions, the `t3-openspec-architect` role router and the applicable stock OpenSpec skill. Use the project’s selected root, schema and store. For modeling, the parent reads the router’s modeling guidance and gives workers the tool notes they need. Requested grilling follows the router’s original grilling reference. Ask the ready round with recommendations, commission agreed factual research and continue independent questions.
+Read the installed architect instructions, the `t3-openspec-architect` role router and the applicable stock OpenSpec skill. Use the project’s selected root, schema and store. A project with no OpenSpec store keeps its plan in chat and the outcomes ledger; skip the OpenSpec steps there and set it up only when the owner asks. For modeling, the parent reads the router’s modeling guidance and gives workers the tool notes they need. Requested grilling follows the router’s original grilling reference. Ask the ready round with recommendations, commission agreed factual research and continue independent questions.
 
 Explore until the capture scope is agreed. Follow stock propose for a new change and update for a revision. In update, show the revision and reason and get the required confirmation before writing. Validate and present the proposal, then wait for a fresh apply request. You may show the first brief with the proposal. One later owner message can explicitly authorize both apply and that particular displayed brief. Preserve each grant’s scope. Follow stock apply for implementation. Surface an unsettled design or scope change before proceeding.
 

@@ -12,6 +12,10 @@ release 3SEN after its live acceptance. --loaded records operator evidence.
 The private astra-planner/install.json records the Git revision and a files
 map of profile-relative paths to SHA-256 digests.
 
+--all-projects --exclude PROJECT makes the planner the environment default
+for every project except the named escape hatch (T3's "No project"). Threads
+created before that release keep their role.
+
 --fence-successor THREAD records rehearsal before the first turn, including
 for an allocated ID before creation. --migration THREAD STATE is the operator's
 explicit handover or restoration following the drain and receipt checks.
@@ -320,6 +324,23 @@ def plan_defaults(settings, old, new, activate):
             overrides.setdefault(pid, {})["defaultModelSelection"] = DEFAULT
 
 
+def plan_global(settings, old, new):
+    """Own the environment default while every project except the exclusions is released."""
+    before = old.get("all") if old else None
+    after = new.get("all") if new else None
+    if after and not before:
+        after["defaultAbsent"] = "defaultModelSelection" not in settings
+        if not after["defaultAbsent"]:
+            after["defaultBefore"] = settings["defaultModelSelection"]
+        settings["defaultModelSelection"] = DEFAULT
+    elif before and not after and settings.get("defaultModelSelection") == DEFAULT:
+        # An operator's later choice owns the field; restore only our own value.
+        if before["defaultAbsent"]:
+            settings.pop("defaultModelSelection")
+        else:
+            settings["defaultModelSelection"] = before["defaultBefore"]
+
+
 def source_bundle(checkout):
     revision = subprocess.check_output(["git", "-C", checkout, "rev-parse", "HEAD"], text=True).strip()
     prefix = "profiles/t3-astra/"
@@ -625,6 +646,8 @@ def install(args, home, private):
                "instancesAbsent": old["instancesAbsent"] if old else "providerInstances" not in before,
                "overridesAbsent": (old["overridesAbsent"] if old and old["projects"] else
                                    bool(args.activate) and "projectSettingsOverrides" not in before)}
+        if old and old.get("all"):
+            new["all"] = copy.deepcopy(old["all"])
         if args.activate:
             require(old and old["revision"] == revision and old["files"] == new["files"],
                     "stage this profile revision before activating a project")
@@ -634,10 +657,24 @@ def install(args, home, private):
             require(set(args.loaded) == expected, "record the loaded gate digest on each fresh app-server")
         elif args.loaded:
             raise ValueError("--loaded is used with --activate")
+        if args.all_projects:
+            require(old and old["revision"] == revision and old["files"] == new["files"],
+                    "stage this profile revision before releasing every project")
+            require(old["projects"], "release one project and confirm its loaded gate first")
+            excluded = sorted(set(args.exclude))
+            require(excluded, "name at least one excluded project as the escape hatch")
+            if not new.get("all"):
+                new["all"] = {"excluded": excluded, "boundary": check_scope(data, excluded)}
+            elif new["all"]["excluded"] != excluded:
+                check_scope(data, excluded)
+                new["all"]["excluded"] = excluded  # keep the original cutover boundary
+        elif args.exclude:
+            raise ValueError("--exclude is used with --all-projects")
         if old and old["projects"] and old["files"].get("gate.md") != new["files"]["gate.md"]:
             raise ValueError("roll back active defaults before staging a changed gate")
     plan_launch(after, old, new, gate, args.rollback)
     plan_defaults(after, old, new, args.activate)
+    plan_global(after, old, new)
     if new is not None and (old or registry.exists()):
         require(isinstance(json.loads(registry.read_bytes())[env], dict), "invalid migration registry")
     changes = profile_changes(private, old, new)
@@ -660,6 +697,8 @@ def install(args, home, private):
     if new:
         print(f"Profile {new['revision']}, gate SHA-256 {new['files']['gate.md']}")
         print("Released projects:", ", ".join(new["projects"]) or "(none)")
+        if new.get("all"):
+            print("Every other project is released except:", ", ".join(new["all"]["excluded"]))
     else:
         print("Rolled back owned settings and profile")
     return 0
@@ -677,6 +716,9 @@ def main():
     mode.add_argument("--activate", action="append", default=[], metavar="PROJECT_ID")
     mode.add_argument("--fence-successor", metavar="THREAD_ID")
     mode.add_argument("--migration", nargs=2, metavar=("THREAD_ID", "STATE"))
+    mode.add_argument("--all-projects", action="store_true",
+                      help="make the planner the environment default for every project except --exclude")
+    parser.add_argument("--exclude", action="append", default=[], metavar="PROJECT_ID")
     parser.add_argument("--loaded", action="append", default=[], metavar="INSTANCE=GATE_SHA256")
     args = parser.parse_args()
     try:

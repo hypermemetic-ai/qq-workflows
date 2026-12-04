@@ -16,6 +16,8 @@ These are future apply tasks. Keep operational checkpoints and receipts private.
 - [ ] 1.10 Measure a cold seed and consecutive warm same-account replies on a real long thread. Record token and latency deltas and stable-prefix coverage as specified in the design. Repeated full-prefix charges fail acceptance. Investigate and retest before promotion.
 - [ ] 1.11 In the first new workflows thread the owner uses after installation, present a result, take the owner’s critique and act on it through the normal writer, with a receipt or artifact showing the action, without a recap or repeat approval. A pass releases new in-scope threads on infer1. On failure remove the project defaults and gate, and finish the thread's open work as an ordinary conversation.
 
+- [ ] 1.12 Make the planner the default for every project, with T3's "No project" as the one escape hatch. The installer's `--all-projects --exclude PROJECT` sets the environment default to Astra high with its own cutover boundary, and rollback restores the earlier default unless the operator has since changed it. Projects without OpenSpec keep the plan in chat and the ledger. Verify on infer1 and the laptop: a new thread in another project is planner, a No project thread is ordinary.
+
 ## 2. Release Infra on the laptop
 
 - [ ] 2.1 Install/check/rollback the same profile and worker revision on Windows’ existing `codex`. Verify the laptop environment/project IDs for 3SEN and Infra’s project, the scoped high default, a real primary first message and delegate/fork controls, UTF-8 writer invocation, direct home, two voices and warm resume. Check deployed digests. The laptop needs no company instance.
