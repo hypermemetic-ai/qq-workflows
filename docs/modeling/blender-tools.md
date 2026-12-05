@@ -77,7 +77,17 @@ Keep the editable work you intend to use in the project's private directory.
 
 Start from the project's private garment handoff for the working ZOZO invocation, sewing pattern and pose source. Keep the previous playable garment as the control.
 
+For a new fit, [check the cut and dress the garment at rest](form.md#before-fitting-a-sewn-garment) before settling the moving poses below.
+
 1. Measure the median edge length of the sewn simulation mesh in physical units, accounting for the model's scale. For life-sized heavy cotton, start at 8 mm or finer. A 5.8 mm median resolved a broad bend that a roughly 40 mm sew turned into a hinge. Keep the game mesh separate so the solver can afford the finer sew.
 2. At each held pose, settle the cloth against the character's actual posed skin. A sphere proxy inside a limb can give a clean settle while leaving skin outside the garment. Before transfer, intersect the raw settled cloth triangles with the posed skin triangles and inspect any crossing. Record cloth–skin pairs separately from crossings within the body itself.
 3. Use the panel correspondence to sample the settled **positions** onto the existing game mesh. Inspect its outline beside the raw drape. Transferring only shading normals left a pinched knee in place. Before adopting subdivision, compare the existing and denser game meshes with the same drape at native playing size. In one guard comparison, about 4,000 vertices kept the visible fold at the knee as well as about 16,000. Repeat the comparison for the garment and motion being delivered.
 4. For a moving garment, choose holds where support or compression changes, including the return. Settle each on the posed character, transfer each shape, then blend them by the relevant joint orientations relative to the body (for example, the thigh and shin relative to the pelvis). Play the export and check skin coverage at every interpolated tick as well as at the holds. A clear hold can still blend through skin. Before handing the shapes on for reuse, check every other move that draws on them. Record the move and, for paired actions such as a throw, which role wore the garment. The thrower and receiver pass through different poses. An uncovered pose is evidence for where to try another hold.
+
+### When a move borrows the wrong cloth shape
+
+A joint orientation can recur in a resting stance and midway through a fast move while the fabric is doing different things. Restrict the keys sampled from moving cloth to their source move, with short ramps in and out. A hold where the cloth has settled on a posed body can still serve the same pose in other moves. Keep those holds shared and leave the existing corrections intact. Restricting settled holds removed useful coverage elsewhere. Refitting existing corrections changed previously good poses.
+
+Log each key's blend weight at every replay tick before and after the change. Check that the moving-cloth keys get zero weight outside their source move. Where removing a borrowed key leaves a run of ticks without a suitable neighbor, simulate a new settled hold at a representative pose and check which ticks it reaches.
+
+Compare the result to the previous build on the same replay and cameras. Set pixel limits for additional exposed skin separately by region, such as waist and leg. Check that the total cloth–skin triangle-pair count does not increase at any audited pose, and report any regional increase even when the total falls. Keep a previously good move as a control and require pixel-identical playback on its comparison frames.
