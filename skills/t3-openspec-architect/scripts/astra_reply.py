@@ -2,6 +2,7 @@
 import argparse
 import contextlib
 import hashlib
+import importlib.util
 import json
 import math
 import re
@@ -57,6 +58,10 @@ def conversation(t3_home, thread):
             SELECT run_id FROM orchestration_v2_projection_runs
             WHERE thread_id=? ORDER BY ordinal DESC LIMIT 1
         """, (thread,)).fetchone()
+        active = db.execute("""
+            SELECT run_id FROM orchestration_v2_projection_runs
+            WHERE thread_id=? AND status='running' LIMIT 2
+        """, (thread,)).fetchall()
         rows = db.execute("""
             SELECT m.message_id, m.created_at, json_extract(m.payload_json, '$.text')
             FROM orchestration_v2_projection_messages m
@@ -90,7 +95,8 @@ def conversation(t3_home, thread):
                 if prior and isinstance(prior[0], str) and "?" in prior[0][-900:]:
                     message["preceding_assistant_text"] = prior[0][-900:]
             messages.append(message)
-    return {"thread": {"latestRunId": latest[0] if latest else None}, "messages": messages}
+    return {"thread": {"latestRunId": latest[0] if latest else None,
+                       "activeRunId": active[0][0] if len(active) == 1 else None}, "messages": messages}
 
 
 def excerpt(message, limit, focus=None):
@@ -217,16 +223,80 @@ def save_draft(folder, draft):
     return source
 
 
-def review(folder, snapshot, architect, draft, command, *, consult=False, saved_draft=None):
+def sibling(name):
+    path = Path(__file__).with_name(name + ".py")
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class CaseReporter:
+    """The writer can submit text only to this host's registered private route."""
+    def __init__(self, home, thread):
+        self.home = home
+        self.thread = thread
+        self.reports = sibling("advisor_reports")
+
+    @classmethod
+    def for_parent(cls, home, thread):
+        support = sibling("workflow_support")
+        config = support.registry(home)
+        if not config.get("architectProfile") or config["inbox"]["threadId"] == thread:
+            return None
+        with support.database(home) as db:
+            if not support.architect_passages(home, db, thread, None, config["architectProfile"]):
+                return None
+        return cls(home, thread)
+
+    def recent(self):
+        return self.reports.recent(self.home, self.thread)
+
+    def enqueue(self, report):
+        self.reports.enqueue(self.home, self.thread, report["run"], report["draft_path"],
+                             report["topic"], report["finding"])
+
+
+def queue_findings(path, state, reporter):
+    # Commit the reply and the finding together first. A failed queue write can
+    # be retried without rerunning Astra or withholding a good reply.
+    if reporter and state.get("pending_findings"):
+        while state["pending_findings"]:
+            try:
+                reporter.enqueue(state["pending_findings"][0])
+            except (OSError, sqlite3.Error, ValueError) as exc:
+                print(f"Advisor finding retained for delivery: {exc}", file=sys.stderr)
+                return
+            state["pending_findings"].pop(0)
+        write_state(path, state)
+
+
+def recover_findings(home):
+    """Drain a committed finding even if the writer exited before queuing it."""
+    for path in (home / "astra-replies").glob("*/state.json"):
+        try:
+            if not json.loads(path.read_text(encoding="utf-8")).get("pending_findings"):
+                continue
+            with exclusive(path.parent):
+                state = json.loads(path.read_text(encoding="utf-8"))
+                thread = state.get("source_thread")
+                if thread and digest(thread) == path.parent.name and state.get("pending_findings"):
+                    queue_findings(path, state, CaseReporter(home, thread))
+        except (OSError, ValueError, sqlite3.Error) as exc:
+            print(f"Deferred advisor finding recovery for {path.parent.name}: {exc}", file=sys.stderr)
+
+
+def review(folder, snapshot, architect, draft, command, *, consult=False, saved_draft=None, reporter=None):
     source = saved_draft or save_draft(folder, draft)
     path = folder / "state.json"
     with exclusive(folder):
         state = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        queue_findings(path, state, reporter)
         messages = snapshot["messages"] if snapshot else []
         hashes = [digest(json.dumps(m, sort_keys=True)) for m in messages]
         run = snapshot["thread"].get("latestRunId") if snapshot else None
         brief_hash = digest(BRIEF.read_text(encoding="utf-8"))
-        key = digest(json.dumps([run, architect, draft, hashes, consult, brief_hash, snapshot is not None]))
+        key = digest(json.dumps([run, architect, draft, hashes, consult, brief_hash, snapshot is not None, reporter is not None]))
         if snapshot is not None and state.get("key") == key:
             return state["result"]
 
@@ -250,11 +320,26 @@ def review(folder, snapshot, architect, draft, command, *, consult=False, saved_
             payload["context_status"] = "Owner history unavailable; use only attributed evidence in the draft."
         allowed = {"check", "reconsider", "ask_owner", "proceed" if consult else "reply"}
         payload["response_format"] = "Return one JSON string field: " + ", ".join(sorted(allowed))
+        topics = state.get("report_topics", []) if session else []
+        if reporter:
+            payload["response_format"] += (". You may also include workflow_case with string fields "
+                                           "topic (a short stable incident name) and finding (up to 1600 characters).")
+            try:
+                recent_topics = reporter.recent()[:8]
+                new_topics = [topic for topic in recent_topics if topic not in topics]
+                if new_topics:
+                    payload["recent_case_topics"] = new_topics
+                topics = recent_topics
+            except (OSError, sqlite3.Error, ValueError):
+                pass
         # After an interrupted append the session may already contain this draft.
         # Leave an unbound state so a retry can reconstruct it from the parent.
-        write_state(path, {})
+        pending = state.get("pending_findings", [])
+        origin = reporter.thread if reporter else state.get("source_thread")
+        write_state(path, {"pending_findings": pending, "source_thread": origin})
         session, reply, usage = invoke(command, folder, session, payload)
         answer = json.loads(reply)
+        finding = answer.pop("workflow_case", None) if isinstance(answer, dict) else None
         if (not isinstance(answer, dict) or len(answer) != 1 or not set(answer) <= allowed
                 or not all(isinstance(v, str) and v.strip() for v in answer.values())):
             raise ValueError("Expected one nonempty advisor result for the requested mode")
@@ -262,11 +347,22 @@ def review(folder, snapshot, architect, draft, command, *, consult=False, saved_
         baseline = state.get("usage", {}) if session == state.get("session") else {}
         turn_usage = {k: v - baseline.get(k, 0) for k, v in usage.items()}
         result = {**answer, "draft_path": str(source), "usage": turn_usage}
-        write_state(path, {
+        if reporter and finding is not None:
+            if (isinstance(finding, dict) and set(finding) == {"topic", "finding"}
+                    and all(isinstance(v, str) and v.strip() and "\x00" not in v for v in finding.values())
+                    and len(finding["topic"]) <= 120 and len(finding["finding"]) <= 1600):
+                pending.append({**finding, "run": snapshot["thread"].get("activeRunId") if snapshot else None,
+                                "draft_path": str(source)})
+            else:
+                print("Discarded malformed optional advisor case", file=sys.stderr)
+        state = {
+            "pending_findings": pending, "source_thread": origin, "report_topics": topics,
             "session": session if snapshot is not None else None,
             "owner_history": hashes, "recall": recall, "brief_hash": brief_hash,
             "key": key, "result": result, "usage": usage, "draft_chars": draft_chars,
-        })
+        }
+        write_state(path, state)
+        queue_findings(path, state, reporter)
         return result
 
 
@@ -289,8 +385,12 @@ def main():
             snapshot = conversation(home, thread)
         except (OSError, sqlite3.Error, ValueError, KeyError):
             snapshot = None
+        try:
+            reporter = CaseReporter.for_parent(home, thread)
+        except (ImportError, OSError, ValueError, KeyError, sqlite3.Error):
+            reporter = None
         result = review(folder, snapshot, args.architect, draft, codex_command(home),
-                        consult=args.consult, saved_draft=source)
+                        consult=args.consult, saved_draft=source, reporter=reporter)
         print(json.dumps(result))
     except (OSError, RuntimeError, ValueError, KeyError, StopIteration, subprocess.SubprocessError) as error:
         raise RuntimeError(f"{error}\nDraft saved at {source}. Retry in this turn. "

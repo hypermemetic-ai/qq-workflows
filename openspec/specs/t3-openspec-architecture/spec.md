@@ -99,6 +99,11 @@ Opus and Fable SHALL share the same architect role. Astra at medium effort SHALL
 - **AND** the architect can recover a missing answer or deliver the question and continue independent work
 - **AND** settled choices carry forward unless the owner reopens them
 
+#### Scenario: The advisor identifies a process problem
+- **WHEN** the advisor has evidence of a repeatable problem that costs the owner time, visibility or control, or the owner asks it to file a case
+- **THEN** it can submit a private finding alongside the usual decision or owner message, through the configured Workflows inbox
+- **AND** delivery can retry independently of the architect, while Workflows investigates the evidence and decides whether the method needs changing
+
 #### Scenario: The architect continues a conversation
 - **WHEN** an owner-facing reply is needed, including a question, result or progress update
 - **THEN** the architect delivers Astra’s words verbatim, returning any needed correction privately

@@ -91,13 +91,26 @@ def cases(home, config, db):
     inbox = config["inbox"]
     if inbox["environmentId"] != config["environmentId"]:
         raise ValueError("case inbox is on the configured receiving environment")
-    return db.execute("""
-        SELECT message_id, json_extract(payload_json,'$.text')
+    rows = db.execute("""
+        SELECT message_id, json_extract(payload_json,'$.text'),
+               json_extract(payload_json,'$.creationSource')='mcp'
+               AND json_extract(payload_json,'$.createdBy')='agent'
+               AND json_extract(payload_json,'$.senderThreadId') IS NULL
           FROM orchestration_v2_projection_messages WHERE thread_id=? AND role='user'
            AND (substr(json_extract(payload_json,'$.text'),1,15)='[workflow case]'
                 OR message_id IN (SELECT value FROM json_each(?)))
          ORDER BY created_at, message_id""",
-        (inbox["threadId"], json.dumps(config.get("existingCases", [])))).fetchall()
+        (inbox["threadId"], json.dumps(config.get("existingCases", []))))
+    reports = {}
+    for key, body, from_cli in rows:
+        # A transport retry can carry the same incident under a new T3 message
+        # ID. Its original case and disposition keep the source's stable ID.
+        if from_cli:
+            marker = re.match(r"\[workflow case\] Astra advisor (advisor-[0-9a-f]{64})\n", body or "")
+            if marker:
+                key = marker[1]
+        reports.setdefault(key, body)
+    return list(reports.items())
 
 
 def dispositions(home):
