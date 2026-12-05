@@ -4,7 +4,7 @@ Start with the whole character. Open the owner's chosen reference, the last vers
 
 **What would someone see if this edit succeeded?** For “she looks tired,” inspect how the upper lid crosses the iris, the lower lid's thickness, the color under it, and the shadow from the brow. A modeler can distinguish these without asking the art director to translate “tired” into slider values. For “the jacket looks like a T-shirt,” compare the opening, silhouette and compression folds in a pose where the fabric has weight. A stronger wrinkle map alone cannot make a sleeve stand away from the arm.
 
-For garment work, brief the [construction and posed fit](form.md) and the [settle, transfer and motion checks](blender-tools.md) the change needs. Show a part trial when the owner can steer its direction. For a whole-outfit verdict, use the [outfit review](review.md) on the assembled build. Reopen visible faults in their revealing views and isolate a suspect shading input on the actual packed garment.
+For garment work, brief the [construction and posed fit](form.md) and the [settle, transfer and motion checks](blender-tools.md) the change needs. For fitted fighting-game clothing, start with settled shapes driven by the body pose. Show a part trial when the owner can steer its direction. For a whole-outfit verdict, use the [outfit review](review.md) on the assembled build. Reopen visible faults in their revealing views and isolate a suspect shading input on the actual packed garment.
 
 | If the job is… | Start here |
 | --- | --- |

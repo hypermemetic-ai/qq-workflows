@@ -16,7 +16,7 @@ For sewn clothing, keep the flat pattern, seam correspondence, grain direction, 
 
 When fitting a garment to another body from one view, measure the original on its wearer at recognizable seams, cuffs and hem. Mark where the cloth bears weight, where it spans a hollow and where it hangs free. The picture constrains the visible cut. The garment itself supplies evidence about depth and ease on the unseen side. A jacket can match every width in front while its back clings to the spine. Inspect the side, back and a section through that hollow after the fit. Change a length or width across a panel smoothly enough to preserve its tailoring, then check its drape in motion.
 
-Judge belts and folds at torso size as well as in detail. Separate belt path, cross-section and knot construction. Show the same motion under garment material and plain light to distinguish a deformation fault from a baked fold. Record where any pose corrective starts, peaks and releases. Geometric clearance and screen-space silhouette answer different questions.
+Judge belts and folds at torso size as well as in detail. Separate belt path, cross-section and knot construction. Before simulating a closure, compare the narrowest gap at the final belt position with the thickness of the layers it must hold. Release any dressing grip on fabric the belt is about to sweep. Show the same motion under garment material and plain light to distinguish a deformation fault from a baked fold. Record where any pose corrective starts, peaks and releases. Geometric clearance and screen-space silhouette answer different questions.
 
 ### Before fitting a sewn garment
 
