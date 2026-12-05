@@ -14,7 +14,19 @@ Keep two decisions separate. A pair can tell you which version to carry forward.
 
 Use the reviewer’s words to locate the evidence. Check a reported defect against the frame before prescribing an edit. If three people prefer the old fist because the new palm has a sharp flap, keep the old fist even if the new fingers close more tightly. Record what was learned and work on the next visible defect. If the difference disappears at playing size, keeping the control is a valid outcome.
 
+### Before showing a worn outfit
+
+Give a fresh reviewer the assembled outfit and a properly worn reference, before the previous version, edit list or measurements. Start at the pixel size the owner will see. Ask “Would you show this? What draws your eye first, and where can I see the difference?” Keep that first answer. A pass on sleeve length can leave a crease at the shoulder as the most conspicuous thing in the picture.
+
+Then inspect front, side and back at matched pose, scale and camera. If the reference has its hands on its hips, include that pose as well as an ordinary arms-down stand. Use native-resolution crops to follow the garment from collar to floor. Trace the opening and fastenings against the wearer's centreline, the edge and depth of each layer, the belt and what lies beneath it. Follow each shoulder into its sleeve separately. Compare the weight and shape of the folds on both sides, then follow each trouser leg to the ankle. Account for the intended overlap, stance and perspective before calling an asymmetry a fault. For an odd mark, keep its location and test its source separately.
+
+Watch the actual outfit enter the stance, walk through a complete stride and come to rest in both game cameras. For a move-specific change, include its entry and return and a previously accepted move. Record which garment build and poses the pictures actually show. A frozen garment used as a collider in another fit has its own review scope. Keep an unavailable view or untested movement open.
+
+Rank visible faults by what most changes the whole outfit at the intended viewing size and how often it appears in ordinary play or standing. After the independent read, reopen the private list of outstanding faults and the owner's earlier material decisions. Give each open item its revealing view and carry it into the next pass even if the new reviewer missed it. Close it on a matched view where the improvement can be seen, or record the owner's acceptance at that exact scope. A lower-ranked repair can be worth keeping while the outfit still needs work. Requests for an existing picture can use the saved artifact directly.
+
 ### Reviewing cotton in motion
+
+For a decision about showing the assembled garment, start with the [whole outfit](#before-showing-a-worn-outfit).
 
 Play the complete move at normal speed and native pixel size, with the control beside it in both the play and reverse cameras. For each camera, make a strip of the hems and waistband across **every frame** (for a jacket, follow the cuffs and lower hem). Keep the frame numbers and open any suspect crop in the full view. This caught a ragged inner hem and a sawtooth gather between the maker's chosen frames.
 
