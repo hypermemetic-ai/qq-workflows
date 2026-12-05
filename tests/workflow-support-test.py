@@ -54,6 +54,8 @@ class Support(unittest.TestCase):
         script = self.home / "claude-architect/.claude/skills/t3-openspec-architect/scripts/workflow_support.py"
         script.parent.mkdir(parents=True)
         shutil.copyfile(path, script)
+        self.config["seats"]["a"][0]["seatOnly"] = True
+        (self.home / "workflow-support/registry.json").write_text(json.dumps(self.config))
         installer = path.parents[3] / "scripts/install-workflow-hooks.py"
         command = [sys.executable, "-I", str(installer), "--check-access"]
         env = {**os.environ, "T3CODE_HOME": str(self.home)}
