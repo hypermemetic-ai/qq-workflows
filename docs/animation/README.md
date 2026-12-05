@@ -2,6 +2,8 @@
 
 Start with the last take the owner saw, the reference at its original speed, and the inputs that play the move in the game. Save enough to play the same comparison after an edit. A good first question is “What does the character do with their weight as the step starts?” It gives an animator something visible to draw and a reviewer something visible to judge.
 
+When briefing or judging a played move, use the [reference review](reference-review.md) to identify the action in its own camera, compare any named fault across the disputed phase, and decide which floor travel the pictures justify. For fitted motion, check abrupt phases against readable footage and follow the return into idle. Before showing a correction, judge the whole performance again.
+
 | When the work is… | Use |
 | --- | --- |
 | Reproducing a performance, diagnosing an awkward passage, or reviewing a take | [From first viewing to a played comparison](reference-review.md) |

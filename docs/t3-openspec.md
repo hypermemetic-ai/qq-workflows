@@ -201,18 +201,24 @@ Send a workflow case through T3 to the destination returned by the installed
 architect skill's `scripts/workflow_support.py route`. Start the message with
 `[workflow case]`. Name the failing artifact, what the worker received and
 what the architect would try. On another host, use the linked destination
-environment. Keep the message receipt. QQ Workflows can recover those
-messages with `workflow_support.py cases` and record an evidenced disposition
-with `workflow_support.py close --case MESSAGE_ID` (finding on stdin).
+environment. Keep the message receipt. In the receiving seat, use
+`workflow_support.py cases` to recover the reports. To close one, supply the
+finding on stdin and run `workflow_support.py close --case MESSAGE_ID` with one of these outcomes.
+
+- `--outcome adopted --trial ARTIFACT RESULT` identifies the original failing case or artifact and records what happened when the method was tried. Add `--hook THREAD SOURCE MARKER` for each affected local hook recipient. Give the exact T3 thread ID, the absolute registered passage path and distinctive literal text from that passage or its linked method entry. The helper checks the active native session’s receipt against the full current hook text before closing the case.
+- For another host or a non-hook mechanism such as a worker brief, include `--operator MECHANISM ACTOR METHOD ARTIFACT RATIONALE RESULT` with the adopted outcome. Set `MECHANISM` to `other-host` or `non-hook`. Identify the actor and adopted method, cite a nonempty file by absolute path or give a verification artifact URL, explain why this delivery needs operator verification and record what the actor received. The journal labels this evidence as operator-verified. Repeat or combine the delivery flags to cover all affected recipients.
+- `--outcome supplementary --related-case OTHER_ID` and `--outcome duplicate --related-case OTHER_ID` link the report to a different delivered case. Use `--outcome non-method` with the finding on stdin when the report closes without a method adoption.
 
 The operator keeps the registration in `<T3 home>/workflow-support/registry.json`.
 It contains the local `environmentId`, an `inbox` with the receiving environment
 and thread IDs (`environmentId`, `threadId`), and `seats`, keyed by exact T3
 thread ID. Each seat has a list of source passages with `scope`, absolute
 `path`, and inclusive `start` and `end` text anchors. Give each start a unique
-match. Register a replacement seat during transfer. For a report that predates
+match. A passage can also list absolute paths under `methods`. The hook includes their content hashes, so editing a linked method refreshes its short route on the next prompt even if the route text stays the same. Register a replacement seat during transfer. For a report that predates
 the message prefix, list its original message ID in `existingCases` on the
 receiving host. Keep bindings and case evidence private.
+
+A seat passage with `seatOnly: true` goes to that exact seat's lifecycle hook. Delegate packets omit it. To refresh the shared architect instructions for ongoing sessions, configure `architectProfile` with the installed instructions file as `path`, its registered `passages` and any `excludedProjects` IDs. Each lifecycle event checks the active parent provider against that file's actual launch flag. A switch to a different profile stops those reminders.
 
 On Windows, create the registry directory under the session user's private T3
 home with its inheritable user permissions. An elevated Python process creating
