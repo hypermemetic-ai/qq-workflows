@@ -8,6 +8,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 from uuid import UUID
 
 BRIEF = Path(__file__).resolve().parents[1] / "references" / "astra-reply.md"
@@ -101,8 +102,23 @@ def invoke(command, cwd, session, payload):
     return session_id, reply, completed.get("usage", {})
 
 
-def review(folder, snapshot, architect, draft, command, decisions=""):
+def save_draft(folder, draft):
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    source = folder / (digest(draft) + ".txt")
+    if not source.is_file():
+        fd, name = tempfile.mkstemp(dir=folder)
+        temp = Path(name)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(draft.encode("utf-8"))
+            temp.replace(source)
+        finally:
+            temp.unlink(missing_ok=True)
+    return source
+
+
+def review(folder, snapshot, architect, draft, command, decisions="", *, saved_draft=None):
+    source = saved_draft or save_draft(folder, draft)
     path = folder / "state.json"
     with exclusive(folder):
         state = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
@@ -142,8 +158,6 @@ def review(folder, snapshot, architect, draft, command, decisions=""):
         if (not isinstance(answer, dict) or set(answer) not in ({"check"}, {"reply"})
                 or not all(isinstance(v, str) and v.strip() for v in answer.values())):
             raise ValueError("Expected one nonempty check or owner reply")
-        source = folder / (key + ".txt")
-        source.write_text(draft, encoding="utf-8")
         # exec reports cumulative usage on resume, including the earlier turns.
         baseline = state.get("usage", {}) if session == state.get("session") else {}
         turn_usage = {k: v - baseline.get(k, 0) for k, v in usage.items()}
@@ -164,16 +178,22 @@ def main():
     if not draft:
         parser.error("Supply the draft on stdin")
     home = Path(os.environ.get("T3CODE_HOME") or Path.home() / ".t3").resolve()
-    try:
-        snapshot = conversation(home, thread)
-    except (OSError, subprocess.SubprocessError, ValueError, KeyError):
-        snapshot = None
     folder = home / "astra-replies" / digest(thread)
-    helper = Path(__file__).with_name("workflow_support.py")
-    context = subprocess.run([sys.executable, "-I", str(helper), "context", "--thread", thread],
-                             check=True, capture_output=True, timeout=15)
-    decisions = context.stdout.decode("utf-8").strip()
-    print(json.dumps(review(folder, snapshot, args.architect, draft, codex_command(home), decisions)))
+    source = save_draft(folder, draft)
+    try:
+        try:
+            snapshot = conversation(home, thread)
+        except (OSError, subprocess.SubprocessError, ValueError, KeyError):
+            snapshot = None
+        helper = Path(__file__).with_name("workflow_support.py")
+        context = subprocess.run([sys.executable, "-I", str(helper), "context", "--thread", thread],
+                                 check=True, capture_output=True, timeout=15)
+        decisions = context.stdout.decode("utf-8").strip()
+        result = review(folder, snapshot, args.architect, draft, codex_command(home), decisions, saved_draft=source)
+        print(json.dumps(result))
+    except (OSError, RuntimeError, ValueError, KeyError, StopIteration, subprocess.SubprocessError) as error:
+        raise RuntimeError(f"{error}\nDraft saved at {source}. Retry in this turn. "
+                           "Report a persistent failure privately to QQ Workflows.") from error
 
 
 if __name__ == "__main__":
