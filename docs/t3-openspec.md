@@ -228,7 +228,7 @@ host's Python. Use `--codex-home` for each routed account and `--check` to
 verify installation. In Codex review and trust the two workflow hook definitions.
 A session start restores the relevant passages, including after compaction.
 Prompt submission also resolves sessions whose T3 identity arrived after
-startup. Unchanged passages add no text on subsequent prompt submissions. A delegated worker inherits its commissioning seat. The advisor receives owner history and the architect’s short proposal; the people doing the work receive the technical methods. Test each rollout with
+startup. Unchanged passages add no text on subsequent prompt submissions. A delegated worker inherits its commissioning seat. Its lifecycle hook restores current versions of method files issued for that assignment. To correct a running worker within unchanged requirements, send the correction once with T3’s native steer. T3 stores the delivered message; `workflow_support.py steers --recipient CHILD --request ID` can recover its receipt after interruption. New assignments, changes to the method or scope, and result handoffs keep their full briefs or ledger entries. The advisor receives owner history and the architect’s short proposal. Test each rollout with
 two seats in one checkout, a fresh worker and a correction to an existing
 worker. A case is resolved when the relevant decision reaches the actor
 and the old failure is caught.
