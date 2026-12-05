@@ -1,0 +1,9 @@
+[Unit]
+Description=Deliver private Astra advisor cases (%i)
+
+[Service]
+Type=oneshot
+UMask=0077
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=-%h/.t3/workflow-support/advisor-pull.env
+ExecStart=/usr/bin/python3 -I %h/.t3/claude-architect/.claude/skills/t3-openspec-architect/scripts/advisor_reports.py %i

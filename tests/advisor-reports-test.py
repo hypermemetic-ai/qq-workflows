@@ -1,0 +1,198 @@
+"""Exercise both timer lanes against temporary outboxes and a simulated stock T3."""
+from argparse import Namespace
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+import importlib.util
+import json
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "skills/t3-openspec-architect/scripts"
+spec = importlib.util.spec_from_file_location("advisor_reports", SCRIPTS / "advisor_reports.py")
+reports = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(reports)
+support = reports.sibling("workflow_support")
+
+
+class Delivery(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.home = Path(temp.name) / "receiving"
+        self.peer = Path(temp.name) / "reporting"
+        self.inbox = {"threadId": "inbox", "environmentId": "receiving"}
+        for home in (self.home, self.peer):
+            data = home / "userdata"
+            data.mkdir(parents=True)
+            (data / "environment-id").write_text(home.name)
+            folder = home / "workflow-support"
+            folder.mkdir()
+            config = {"environmentId": home.name, "inbox": self.inbox}
+            (folder / "registry.json").write_text(json.dumps(config))
+        with closing(sqlite3.connect(self.home / "userdata/statev2.sqlite")) as db:
+            db.execute("""CREATE TABLE orchestration_v2_projection_messages
+                    (thread_id, message_id, role, created_at, payload_json)""")
+        env = patch.dict(os.environ, ADVISOR_REPORTS_SSH_HOST="test-peer",
+                         ADVISOR_REPORTS_SOURCE_ENVIRONMENT="reporting")
+        env.start()
+        self.addCleanup(env.stop)
+        self.calls = []
+        self.private = self.peer / "local evidence.txt"
+        self.private.write_text("whole draft must stay private")
+        self.topic = "Tool missed on input"
+        self.finding = "Original run and artifact show the skipped check."
+
+    def enqueue(self, home=None, thread="architect", run="run-1", topic=None):
+        return reports.enqueue(home or self.home, thread, run, self.private,
+                               topic or self.topic, self.finding)
+
+    def send(self, argv, *, input, **kwargs):
+        self.assertEqual(argv, ["t3", "thread", "send", "--base-dir", str(self.home),
+                                "--json", "inbox", "-"])
+        text = input.decode()
+        self.calls.append(text)
+        self.assertNotIn(self.private.read_text(), text)
+        key = "test-msg-" + str(len(self.calls))
+        with closing(sqlite3.connect(self.home / "userdata/statev2.sqlite")) as db, db:
+            db.execute("INSERT INTO orchestration_v2_projection_messages VALUES (?,?,?,?,?)",
+                       ("inbox", key, "user", "now", json.dumps(dict(
+                           text=text, createdBy="agent", creationSource="mcp"))))
+        return subprocess.CompletedProcess(argv, 0, json.dumps(
+            dict(threadId="inbox", delivery="queued", messageId=key)).encode())
+
+    def pending(self, home):
+        with closing(reports.outbox(home)) as db:
+            return db.execute("SELECT count(*) FROM reports WHERE delivered=0").fetchone()[0]
+
+    def test_enqueue_atomic_concurrent_dedupe_and_bounded_recall(self):
+        with patch.object(reports.subprocess, "run", side_effect=AssertionError("network on enqueue")):
+            with ThreadPoolExecutor(6) as pool:
+                ids = list(pool.map(lambda n: self.enqueue(run=str(n)), range(30)))
+            self.assertEqual({self.enqueue(topic="  TOOL   missed on input ")}, set(ids))
+            self.assertEqual(self.pending(self.home), 1)
+            self.enqueue(thread="other")
+            for n in range(26):
+                self.enqueue(topic=f"Incident {n}")
+        self.assertEqual(reports.recent(self.home, "architect"),
+                         [f"Incident {n}" for n in reversed(range(2, 26))])
+        self.assertEqual(reports.recent(self.home, "other"), [self.topic])
+
+    def test_no_receipt_after_projection_retries_once_and_closes_stable_id(self):
+        case = self.enqueue(self.peer, run=None)
+        def transport(host, request):
+            self.assertEqual(host, "test-peer")
+            return reports.source_exchange(self.peer, request)
+        def lost_cli_receipt(*args, **kwargs):
+            self.send(*args, **kwargs)
+            raise subprocess.TimeoutExpired("t3", 90)
+        with patch.object(reports, "remote_exchange", side_effect=transport):
+            with patch.object(reports.subprocess, "run", side_effect=lost_cli_receipt):
+                with self.assertRaises(subprocess.TimeoutExpired):
+                    reports.drain(self.home, True)
+            self.assertEqual(self.pending(self.peer), 1)
+            with patch.object(reports.subprocess, "run", side_effect=AssertionError("second wake")):
+                reports.drain(self.home, True)
+            self.assertEqual(self.pending(self.peer), 0)
+        self.assertIn("thread architect in environment reporting", self.calls[0])
+        self.assertIn("Run: unavailable", self.calls[0])
+        self.assertIn(str(self.private), self.calls[0])
+        config = support.registry(self.home)
+        with support.database(self.home) as db:
+            self.assertEqual(support.cases(self.home, config, db), [(case, self.calls[0])])
+            args = Namespace(case=case, outcome="non-method", related_case=None, trial=None, hook=[], operator=[])
+            support.close_case(self.home, config, db, args, "Checked source.")
+            self.assertIn("Checked source.", support.inbox_rows(self.home, config, db)[0][2])
+
+    def test_outage_and_overlapping_drains(self):
+        self.enqueue()
+        self.enqueue(thread="inbox")
+        with patch.object(reports.subprocess, "run", side_effect=OSError("T3 offline")):
+            with self.assertRaises(OSError):
+                reports.drain(self.home, False)
+        self.assertEqual(self.pending(self.home), 2)
+        started, release = threading.Event(), threading.Event()
+        def busy(*args, **kwargs):
+            started.set()
+            self.assertTrue(release.wait(5))
+            return self.send(*args, **kwargs)
+        with patch.object(reports.subprocess, "run", side_effect=busy):
+            with ThreadPoolExecutor(2) as pool:
+                working = pool.submit(reports.drain, self.home, False)
+                self.assertTrue(started.wait(5))
+                try:
+                    reports.drain(self.home, False)
+                    self.enqueue(topic="Different incident")  # enqueue while T3 is busy
+                finally:
+                    release.set()
+                working.result()
+        self.assertEqual(self.pending(self.home), 1)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_sleeping_peer_lost_ack_and_route_check(self):
+        self.enqueue(self.peer)
+        self.enqueue()
+        def exchange(host, request):
+            if request["ack"]:
+                raise OSError("peer asleep before ack")
+            return reports.source_exchange(self.peer, request)
+        with patch.object(reports, "remote_exchange", side_effect=OSError("offline")):
+            with self.assertRaises(OSError):
+                reports.drain(self.home, True)
+        with patch.object(reports.subprocess, "run", side_effect=self.send):
+            reports.drain(self.home, False)
+            with patch.object(reports, "remote_exchange", side_effect=exchange):
+                with self.assertRaises(OSError):
+                    reports.drain(self.home, True)
+            with patch.object(reports, "remote_exchange",
+                              side_effect=lambda _, req: reports.source_exchange(self.peer, req)):
+                reports.drain(self.home, True)
+        self.assertEqual((self.pending(self.home), self.pending(self.peer), len(self.calls)), (0, 0, 2))
+        with self.assertRaises(ValueError):
+            reports.source_exchange(self.peer, {"source": "reporting", "inbox": {}, "ack": []})
+
+    def test_ssh_command_is_fixed_and_packet_is_stdin(self):
+        with patch.object(reports.subprocess, "run", return_value=subprocess.CompletedProcess(
+                [], 0, b'[]')) as run:
+            request = {"inbox": self.inbox, "source": "reporting", "ack": []}
+            self.assertEqual(reports.remote_exchange("test-peer", request), [])
+        args, kwargs = run.call_args
+        self.assertEqual(args[0][-2:], ["test-peer", reports.WINDOWS_EXCHANGE])
+        self.assertEqual(json.loads(kwargs["input"]), request)
+        self.assertFalse(kwargs.get("shell"))
+
+    def test_isolated_export_process_recovers_committed_writer_state(self):
+        writer = reports.sibling("astra_reply")
+        thread = "original-seat"
+        folder = self.peer / "astra-replies" / writer.digest(thread)
+        folder.mkdir(parents=True)
+        state = {"source_thread": thread, "pending_findings": [{
+            "run": "original-run", "draft_path": str(self.private),
+            "topic": "Déjà vu", "finding": self.finding}]}
+        writer.write_state(folder / "state.json", state)
+        request = {"inbox": self.inbox, "source": "reporting", "ack": []}
+        def exchange():
+            proc = subprocess.run([sys.executable, "-IB", reports.__file__, "exchange"],
+                                  input=json.dumps(request).encode("ascii"),
+                                  env={**os.environ, "T3CODE_HOME": str(self.peer)},
+                                  capture_output=True, check=True)
+            return json.loads(proc.stdout.decode("ascii"))
+        packet, = exchange()
+        self.assertEqual((packet["thread"], packet["run"], packet["topic"]),
+                         (thread, "original-run", "Déjà vu"))
+        self.assertNotIn(self.private.read_text(), json.dumps(packet))
+        request["ack"] = [packet["id"]]
+        self.assertEqual(exchange(), [])
+        request["ack"] = []
+        self.assertEqual(exchange(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
