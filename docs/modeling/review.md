@@ -22,7 +22,9 @@ Then inspect front, side and back at matched pose, scale and camera. If the refe
 
 Watch the actual outfit enter the stance, walk through a complete stride and come to rest in both game cameras. For a move-specific change, include its entry and return and a previously accepted move. Record which garment build and poses the pictures actually show. A frozen garment used as a collider in another fit has its own review scope. Keep an unavailable view or untested movement open.
 
-Rank visible faults by what most changes the whole outfit at the intended viewing size and how often it appears in ordinary play or standing. After the independent read, reopen the private list of outstanding faults and the owner's earlier material decisions. Give each open item its revealing view and carry it into the next pass even if the new reviewer missed it. Close it on a matched view where the improvement can be seen, or record the owner's acceptance at that exact scope. A lower-ranked repair can be worth keeping while the outfit still needs work. Requests for an existing picture can use the saved artifact directly.
+Rank visible faults by what most changes the whole outfit at the intended viewing size and how often it appears in ordinary play or standing. After the independent read, reopen the private list of outstanding faults and the owner's earlier material decisions. Give each open item its revealing view and carry it into the next pass even if the new reviewer missed it. A lower-ranked repair can be worth keeping while the outfit still needs work.
+
+Close a visible fault when the matched view shows the correction at the owner's viewing size, or record the owner's acceptance at that exact scope. If a measurement stands in for what the eye sees, check what it includes against that view. A belt knot's core can sit on the centreline while the turns where the tails emerge put its visible bulk to one side. In that case, record that the core is centred and carry the open knot finding forward with the frame that shows it. Requests for an existing picture can use the saved artifact directly.
 
 ### Reviewing cotton in motion
 
