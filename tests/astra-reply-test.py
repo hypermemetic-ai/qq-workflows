@@ -5,7 +5,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 module_path = (Path(__file__).resolve().parents[1] / "skills/t3-openspec-architect"
                / "scripts/astra_reply.py")
@@ -25,12 +25,13 @@ class ReplyTest(unittest.TestCase):
             (home / "userdata").mkdir()
             db = sqlite3.connect(home / "userdata/statev2.sqlite")
             db.executescript("""
-                CREATE TABLE orchestration_v2_projection_runs (thread_id, run_id, ordinal);
+                CREATE TABLE orchestration_v2_projection_runs (thread_id, run_id, ordinal, status);
                 CREATE TABLE orchestration_v2_projection_messages
                     (message_id, thread_id, created_at, role, payload_json);
                 CREATE TABLE orchestration_v2_projection_turn_items
                     (turn_item_id, thread_id, type, payload_json);
-                INSERT INTO orchestration_v2_projection_runs VALUES ('parent','run',5);
+                INSERT INTO orchestration_v2_projection_runs VALUES ('parent','run',5,'running');
+                INSERT INTO orchestration_v2_projection_runs VALUES ('parent','next',6,'queued');
             """)
             def put(n, text, source="mobile", author="user", thread="parent", role="user",
                     item=None, **extra):
@@ -54,7 +55,7 @@ class ReplyTest(unittest.TestCase):
             db.commit()
             db.close()
             snapshot = astra.conversation(home, "parent")
-            self.assertEqual(snapshot["thread"]["latestRunId"], "run")
+            self.assertEqual(snapshot["thread"], {"latestRunId": "next", "activeRunId": "run"})
             self.assertEqual([m["id"] for m in snapshot["messages"]], ["1", "3", "204"])
             self.assertIn("saved picture?", snapshot["messages"][1]["preceding_assistant_text"])
             self.assertNotIn("preceding_assistant_text", snapshot["messages"][2])
@@ -77,6 +78,41 @@ class ReplyTest(unittest.TestCase):
     @property
     def payload(self):
         return self.invoke.call_args.args[3]
+
+    def test_private_case_survives_interrupted_handoff(self):
+        reporter = Mock()
+        reporter.thread = "example-parent"
+        reporter.recent.return_value = []
+        reporter.enqueue.side_effect = OSError("spool temporarily unavailable")
+        result = {"reply": "The corrected preview is ready.", "workflow_case": {
+            "topic": "stale-preview", "finding": "Three previews used the previous garment."}}
+        self.invoke.return_value = ("session", json.dumps(result), {})
+        home = self.folder
+        folder = home / "astra-replies" / astra.digest(reporter.thread)
+        self.snap["thread"]["activeRunId"] = "current"
+        returned = astra.review(folder, self.snap, "Fable", "preview", [], reporter=reporter)
+        self.assertEqual(set(returned), {"reply", "usage", "draft_path"})
+        self.assertEqual(reporter.enqueue.call_args.args[0]["run"], "current")
+        self.assertTrue((folder / "state.json").is_file())
+        reporter.enqueue.side_effect = None
+        with patch.object(astra, "CaseReporter", return_value=reporter):
+            astra.recover_findings(home)
+            astra.recover_findings(home)
+        self.assertEqual(reporter.enqueue.call_count, 2)
+        self.assertEqual(astra.review(folder, self.snap, "Fable", "preview", [], reporter=reporter), returned)
+        self.assertEqual(self.invoke.call_count, 1)
+        self.assertEqual(reporter.enqueue.call_count, 2)
+
+    def test_optional_case_cannot_change_primary_answer(self):
+        reporter = Mock()
+        reporter.thread = "example-parent"
+        reporter.recent.return_value = []
+        self.invoke.return_value = ("session", json.dumps({"proceed": "Continue the repair.",
+                                   "workflow_case": {"destination": "somewhere else"}}), {})
+        out = astra.review(self.folder, self.snap, "Opus", "draft", [], consult=True, reporter=reporter)
+        self.assertIn("proceed", out)
+        self.assertNotIn("workflow_case", out)
+        reporter.enqueue.assert_not_called()
 
     def test_old_decision_and_incremental_replay(self):
         rows = self.snap["messages"]

@@ -14,7 +14,7 @@ Talk about the problem in the owner's terms. Explore an open idea together. When
 
 An agreed outcome gives you room to plan and delegate within it. Keep OpenSpec, worker briefs and progress bookkeeping in the workspace. Bring the owner a finding, an artifact or a decision when it matters to them. Steer a running worker on the same assignment directly in T3. The delivered message is the receipt. New or changed requirements get the full brief. Show the plan itself when asked. On resume, recover their last decision and carry it forward.
 
-When work exposes a missing tool or a failing method, use the installed architect skill’s `references/workflow-cases.md`.
+Astra files evidenced process problems with QQ Workflows during its usual reviews. Continue the project work. The skill’s `references/workflow-cases.md` covers technical evidence and recovery.
 
 ## Astra writes every Fable and Opus reply
 
@@ -30,7 +30,7 @@ reads the conversation, resumes its own Astra session and returns JSON.
 
 ### The architect owns the session
 
-The selected architect (Opus or Fable, extra-high by default) decides, acts and verifies. Astra at medium effort writes for the owner and questions consequential plans against the owner’s history. Give it the next step and the evidence supporting each material claim. Use `--consult` privately before a consequential dispatch or another costly pass. A routine steer needs no extra call. Consider `reconsider` privately, verify a `check`, or proceed on `proceed`. Deliver an `ask_owner` question once if the material preference is still open. Ask mid-turn when independent work can continue. Report uncertainty before claiming success.
+The selected architect (Opus or Fable, extra-high by default) decides, acts and verifies. Astra at medium effort writes for the owner and questions consequential plans against the owner’s history. Give it the next step and the evidence supporting each material claim. Use `--consult` privately before a consequential dispatch or another costly pass. Astra handles private workflow reports in the same call. A routine steer needs no extra call. Consider `reconsider` privately, verify a `check`, or proceed on `proceed`. Deliver an `ask_owner` question once if the material preference is still open. Ask mid-turn when independent work can continue. Report uncertainty before claiming success.
 
 You choose the technical course after considering Astra’s concern. Correct a mistaken premise or a misworded reply through the same helper. A settled owner choice carries forward.
 

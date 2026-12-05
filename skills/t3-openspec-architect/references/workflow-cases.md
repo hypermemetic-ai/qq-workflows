@@ -1,6 +1,6 @@
 # Workflow cases
 
-The project architect owns the technical method. When an established method fails, a useful tool is missed, or success depends on rediscovering a step, send the evidence and your proposed method to QQ Workflows. The installed skill’s `scripts/workflow_support.py route` returns its T3 destination. Use a thread message beginning with `[workflow case]` and check the delivery receipt. A few sentences and the original artifact are enough. Carry out the owner's immediate direction within its scope. QQ Workflows and the domain architect try a lasting change with a fresh worker before adopting it. If a change affects what the owner sees, decides or pays for, or changes their quality bar, discuss it with them before rollout.
+In a Fable or Opus parent, Astra reports evidenced workflow problems through its existing review. The architect continues the work and can supply technical evidence when Workflows investigates. A report is a lead. Reproduce the problem, check what already exists and decide whether a change would earn its cost. Often a local correction is sufficient. If the advisor itself is unavailable or the seat has no advisor, the installed `scripts/workflow_support.py route` gives the destination for a private T3 message beginning with `[workflow case]`. Keep the source artifact in its project. Discuss changes to what the owner sees, decides or pays for with them before rollout.
 
 QQ Workflows owns how technical methods are preserved, delivered and tested.
 The project architect owns the technical judgment. Investigate a reported
