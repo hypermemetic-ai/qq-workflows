@@ -66,6 +66,8 @@ class ReplyTest(unittest.TestCase):
             invoke.side_effect = RuntimeError("Lost connection")
             with self.assertRaises(RuntimeError):
                 astra.review(folder, snapshot, "Fable", "changed draft", [])
+            saved = folder / (astra.digest("changed draft") + ".txt")
+            self.assertEqual(saved.read_text(), "changed draft")
             invoke.side_effect = None
             invoke.return_value = ("session-2", '{"reply":"Second reply"}', {})
             astra.review(folder, snapshot, "Fable", "changed draft", [])

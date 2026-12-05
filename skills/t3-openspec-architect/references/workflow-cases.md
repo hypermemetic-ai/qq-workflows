@@ -12,6 +12,8 @@ part that failed, then record the evidence and the adoption decision.
 The installed workflow support helper lists delivered cases and their
 dispositions. Keep project evidence in its private source.
 
+When a case is holding an owner reply, notify the originating architect as soon as delivery works again so it can finish the pending answer.
+
 When shaping a reusable workflow, decide when each instruction first changes
 a decision. Keep discovery to a short trigger and place the procedure at that
 point. A worker gets the part its assignment uses. Recovery restores the
