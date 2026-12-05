@@ -2,6 +2,8 @@
 
 ## Establish the motion
 
+When briefing a move, watch its own reference at native pace. In a sentence or two, say what the viewer should recognize and point to the source pictures that make it read that way. Identify the recorded camera direction from the beat sheet or visible landmarks. Two moves can share a rig or an edit and still need different poses. Label borrowed footage with the action it actually shows.
+
 Watch the whole reference and the whole game take at their native pace, including the entry, recovery and next action. Write down the first difference you see before looking at joint errors. If your viewing surface only exposes stills, describe what you saw in the sequence and give the reviewer the full-speed film. A two-frame jump and a slow drift can have the same worst joint error.
 
 Keep the original frame number, frame rate, player side and camera for each view. Label the actors by identity and the limbs by the actor's own left and right. When one passes in front of the other, pick a visible cue such as a jacket back, belt knot or shoe. Check it in the reverse view through the turn. A projected skeleton can draw a hidden wrist through a torso. Mark it as occluded and use a second view to resolve it when possible.
@@ -35,6 +37,10 @@ When using traces, measure the part that carries the claim. The head or either h
 At contact, evaluate the actor making the movement and the actor reacting to it separately. Either can move abruptly in the reference. For each flagged part, compare how far **and in which direction** it travels in the same camera plane over the same interval from contact. Include the uncertainty of the reading. Record what the footage explains, where it shows a discrepancy, and what stays unknown because the part is hidden or the camera missed the interval. When the motion is unreadable, keep the correction open. Prescribe an edit where the pictures show what needs to change. A match on the approach clears only that observation. Check repeated direction changes and the later handoff to idle on their own frames.
 
 ## Decide what to show
+
+When deciding whether to show a played action, compare its defining moment with the same action in the recorded camera direction. At full speed, what does the played action look like? Point to the pose or passage in each take that decides it. If the drawing reads as a different action, return that comparison to the maker even when the timing and exit spacing pass.
+
+When the action changes the distance between characters, follow both against the floor in the same viewing. Where does each start, move and stop? Would the intended action still read with less travel? Give the maker your judgment on what travel to keep or change and the visual cue for it. If the camera hides the answer, say which view would settle it. Then check the gap before, at and after contact and each character’s travel over those intervals. Two characters can finish the same distance apart after a deliberate travelling action or after two unnecessary slides.
 
 When reviewing a return to idle, use the no-input replay rows from the last authored poses through the first settled idle frames. Input-cut records answer a different question about interruptibility. Mark both the tick when control returns for each actor and when its idle drawing takes over. A short hold followed by a jump several ticks later is easy to miss at the boundary itself. Let the drawing settle past the free tick when the reference does, then test a new action on the first legal tick as a separate cut. Inspect the position and speed of each part across both handoffs.
 
