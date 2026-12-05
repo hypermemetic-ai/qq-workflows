@@ -77,7 +77,7 @@ Keep the editable work you intend to use in the project's private directory.
 
 Start from the project's private garment handoff for the working ZOZO invocation, sewing pattern and pose source. Keep the previous playable garment as the control.
 
-For fitted fighting-game clothing, use the solver to make held shapes. Drive the garment from the body pose so the folds change as a joint bends and stay still when the pose holds. For intentional follow-through, such as a loose panel swinging after a turn, try that part on one move and compare the same replay with the effect on and off. Preserve secondary motion already accepted for a specific move.
+For fitted fighting-game clothing, use the solver to make held shapes. Drive the garment from the body pose so the folds change as a joint bends and stay still when the pose holds. If the owner specifically asks for independent motion, compare that effect on the requested part and move. Preserve motion already accepted for a specific move.
 
 If a new part behaves unexpectedly or tuning keeps hiding the same fault, compare the closest accepted build and a shipped example before spending another pass. Note which technique applies. For example, Tekken 8 lets artists paint how far a simulated vertex can move from its skinned position. [Bandai Namco Studios, CEDEC 2024](https://speakerdeck.com/bandainamcostudios/tie-quan-8-noyao-remonobiao-xian-wozhi-etanei-zhi-kurosusimiyuresiyon)
 
