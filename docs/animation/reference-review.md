@@ -2,6 +2,8 @@
 
 ## Establish the motion
 
+When briefing a move, watch its own reference at native pace. In a sentence or two, say what the viewer should recognize and point to the source pictures that make it read that way. Identify the recorded camera direction from the beat sheet or visible landmarks. Two moves can share a rig or an edit and still need different poses. Label borrowed footage with the action it actually shows.
+
 Watch the whole reference and the whole game take at their native pace, including the entry, recovery and next action. Write down the first difference you see before looking at joint errors. If your viewing surface only exposes stills, describe what you saw in the sequence and give the reviewer the full-speed film. A two-frame jump and a slow drift can have the same worst joint error.
 
 Keep the original frame number, frame rate, player side and camera for each view. Label the actors by identity and the limbs by the actor's own left and right. When one passes in front of the other, pick a visible cue such as a jacket back, belt knot or shoe. Check it in the reverse view through the turn. A projected skeleton can draw a hidden wrist through a torso. Mark it as occluded and use a second view to resolve it when possible.
@@ -22,6 +24,8 @@ Use the tool that can distinguish the plausible causes. A fixed wide view and a 
 
 Edit the source that produces the played pose. Keep the base take recoverable. Replay with the same inputs and framing after each meaningful change. If game timing or world travel forces a different performance, show the concrete tradeoff while it is still cheap to choose. A character who has to retreat two metres will give a different impression from one who can stand where they landed.
 
+When spacing shapes the action, follow each character against the floor from entry through contact and separation. What does the travel contribute in the reference and in play? If the figures close up and then move apart, compare the gap at all three moments and each character's ground travel over the same intervals. Equal entry and exit gaps can describe a travelling action or conceal two slides that cancel out. Use the pictures to decide which you saw.
+
 ### When the owner names how something moves
 
 Keep the owner's words in the brief. Name the actor, the body part and the phase where the difference should be visible. For “returns gradually,” follow the receiver's chest from its deepest lean through its rise to rest. When does it start rising, how far does it turn between samples, and do the hands settle later? Two takes can reach guard on the same frame while one holds its lean and releases it in a few frames.
@@ -35,6 +39,8 @@ When using traces, measure the part that carries the claim. The head or either h
 At contact, evaluate the actor making the movement and the actor reacting to it separately. Either can move abruptly in the reference. For each flagged part, compare how far **and in which direction** it travels in the same camera plane over the same interval from contact. Include the uncertainty of the reading. Record what the footage explains, where it shows a discrepancy, and what stays unknown because the part is hidden or the camera missed the interval. When the motion is unreadable, keep the correction open. Prescribe an edit where the pictures show what needs to change. A match on the approach clears only that observation. Check repeated direction changes and the later handoff to idle on their own frames.
 
 ## Decide what to show
+
+Before judging a new drawing or a revision, compare its defining moment with the same action in the recorded camera direction. At full speed, what does the played action look like? Point to the pose or passage in each take that decides it. If the drawing reads as a different action, return that comparison to the maker even when the timing and exit spacing pass.
 
 When reviewing a return to idle, use the no-input replay rows from the last authored poses through the first settled idle frames. Input-cut records answer a different question about interruptibility. Mark both the tick when control returns for each actor and when its idle drawing takes over. A short hold followed by a jump several ticks later is easy to miss at the boundary itself. Let the drawing settle past the free tick when the reference does, then test a new action on the first legal tick as a separate cut. Inspect the position and speed of each part across both handoffs.
 
