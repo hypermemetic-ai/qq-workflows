@@ -24,7 +24,7 @@ Lay the flat pattern beside the maker's or governing body's construction drawing
 
 For the fit at rest, choose front, side and back studio photos of the garment properly worn. Match the wearer's pose before judging the back and shoulders. Hands on hips draw cloth across the shoulder blades differently from arms hanging loose. Reserve competition and action photos for questions about movement or how a grip pulls the garment open.
 
-Dress the model at rest as a wearer would. For a belted jacket, hold the ends, square the fronts, draw the belt and release the dressing grips. Measure what slips after release at landmarks such as the collar, shoulder or hem. Carry that released state into the next pose by moving the body inside the running cloth simulation. Dressing the model afresh in the action pose would erase the displacement the pose change is meant to reveal.
+Dress the model at rest as a wearer would. For a belted jacket, hold the ends, square the fronts, draw the belt and release the dressing grips. Track the same cloth points at the collar, shoulder or hem before and after release to measure what slips. Carry that released state into the next pose by moving the body inside the running cloth simulation. Dressing the model afresh in the action pose would erase the displacement the pose change is meant to reveal.
 
 ### Heavy cotton in motion
 
