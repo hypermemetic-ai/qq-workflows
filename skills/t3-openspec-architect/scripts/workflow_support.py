@@ -4,11 +4,12 @@ import hashlib
 from contextlib import closing
 import json
 import os
+import re
 from pathlib import Path
 import shlex
 import sqlite3
 import sys
-from urllib.parse import urlparse
+from urllib.parse import quote, unquote, urlparse
 
 
 def registry(home):
@@ -152,6 +153,124 @@ def actor_sources(home, db, config, bound, thread, session, lifecycle):
     return sources
 
 
+def worker_pins(home, db, child, session):
+    """Restore only current files actually issued to this local delegated assignment."""
+    owner = db.execute("""
+        SELECT json_extract(t.payload_json,'$.lineage.parentThreadId'),
+               json_extract(t.payload_json,'$.forkedFrom.nodeId'),
+               json_extract(p.payload_json,'$.nativeThreadRef.nativeId')
+          FROM orchestration_v2_projection_threads t JOIN orchestration_v2_projection_provider_threads p
+            ON p.thread_id=t.thread_id AND p.provider_thread_id=t.active_provider_thread_id
+         WHERE t.thread_id=? AND t.deleted_at IS NULL AND t.archived_at IS NULL
+           AND json_extract(t.payload_json,'$.lineage.relationshipToParent')='subagent'
+           AND json_extract(p.payload_json,'$.nativeThreadRef.strength')='strong'
+        """, (child,)).fetchone()
+    if not owner:
+        return []
+    parent, origin, native = owner
+    if not parent or not origin or not native or (session and native != session) or native_thread(db, native) != child:
+        return []
+    ledger = home / "astra-planner/threads" / hashlib.sha256(parent.encode()).hexdigest() / "outcomes.json"
+    try:
+        state = json.loads(ledger.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+    if state["thread"] != parent:
+        raise ValueError("commission ledger belongs to another thread")
+    paths = state.get("workflows", {}).get("paths", [])
+    task = db.execute("""
+        SELECT a.subagent_id, json_extract(a.payload_json,'$.prompt')
+          FROM orchestration_v2_projection_subagents a
+         WHERE a.thread_id=? AND a.child_thread_id=? AND a.origin='app_owned' AND a.status IN ('starting','running','waiting')
+           AND a.subagent_id=(SELECT coalesce(json_extract(r.payload_json,'$.delegatedTaskId'),?)
+               FROM orchestration_v2_projection_runs r WHERE r.thread_id=? AND r.status<>'queued'
+               ORDER BY r.ordinal DESC LIMIT 1)
+        """, (parent, child, origin, child)).fetchone()
+    if not task:
+        return []
+    task_id, packet = task
+    # Older commissions may predate this ledger's dispatch record. Their actual
+    # T3 task prompt and the ledger's current child/task handles still identify them.
+    outcomes = [key for key, row in state["rows"].items()
+                if row.get("handles", {}).get("childThreadId") == child and row["handles"].get("taskId") == task_id]
+    if len(outcomes) != 1:
+        return []
+    handoffs = []
+    for send in state["sends"].values():
+        receipt = send.get("receipt") or {}
+        if (send.get("outcome") == outcomes[0] and send.get("operation") == "thread-send"
+                and receipt.get("threadId") == child and receipt.get("messageId")
+                and "Applicable workflow: " in send["payload"]["message"]):
+            handoffs.append(receipt["messageId"])
+    if handoffs:
+        latest = db.execute("""
+            SELECT json_extract(m.payload_json,'$.text') FROM orchestration_v2_projection_messages m
+              JOIN orchestration_v2_projection_runs r ON r.thread_id=m.thread_id AND r.run_id=m.run_id
+             WHERE m.message_id IN (SELECT value FROM json_each(?)) AND m.thread_id=? AND m.role='user'
+               AND json_extract(m.payload_json,'$.senderThreadId')=?
+               AND coalesce(json_extract(r.payload_json,'$.delegatedTaskId'),?)=?
+             ORDER BY m.created_at DESC, m.message_id DESC LIMIT 1
+            """, (json.dumps(handoffs), child, parent, origin, task_id)).fetchone()
+        if latest:
+            packet = latest[0]
+    issued = set()
+    for line in (packet or "").splitlines():
+        match = re.fullmatch(r"Applicable workflow: (?:read (.+) \(SHA-256 [0-9a-f]{64}\) before acting and follow it\."
+                             r"|(.+) \(SHA-256 [0-9a-f]{64}\))", line)
+        if match:
+            issued.add(match[1] or match[2])
+    result = []
+    for name in paths:
+        if name not in issued:
+            continue
+        path = Path(name)
+        if not path.is_absolute():
+            raise ValueError(f"workflow source must be absolute: {path}")
+        try:
+            result.append(f"Applicable workflow: {path} (SHA-256 {hashlib.sha256(path.read_bytes()).hexdigest()})")
+        except OSError:
+            result.append(f"Workflow source unavailable: {path}. Recover its current location before using it.")
+    if issued and not result:
+        return ["The previously issued workflow files are no longer bound to this assignment."]
+    return result
+
+
+def steer_receipts(db, parent, child, request=None):
+    """Recover stock MCP delivery from T3's own parent, task, message and input intent."""
+    if not parent or not child:
+        raise ValueError("steers requires the parent thread and --recipient CHILD")
+    # Stable request IDs are percent-encoded inside the stock MCP message ID.
+    suffix = ":thread-send:" + quote(request, safe="~()*!.'-") if request else None
+    rows = db.execute("""
+        SELECT m.message_id, m.run_id, json_extract(r.payload_json,'$.delegatedTaskId')
+          FROM orchestration_v2_projection_turn_items i
+          JOIN orchestration_v2_projection_messages m ON m.message_id=json_extract(i.payload_json,'$.messageId')
+               AND m.thread_id=i.thread_id AND m.run_id=i.run_id
+          JOIN orchestration_v2_projection_runs r ON r.thread_id=i.thread_id AND r.run_id=i.run_id
+          JOIN orchestration_v2_projection_threads t ON t.thread_id=i.thread_id
+          JOIN orchestration_v2_projection_subagents a ON a.thread_id=? AND a.child_thread_id=i.thread_id
+               AND a.origin='app_owned' AND a.subagent_id=coalesce(json_extract(r.payload_json,'$.delegatedTaskId'),
+                                                                   json_extract(t.payload_json,'$.forkedFrom.nodeId'))
+         WHERE i.thread_id=? AND i.type='user_message' AND json_extract(i.payload_json,'$.inputIntent')='steer'
+           AND m.role='user' AND json_extract(m.payload_json,'$.createdBy')='agent'
+           AND json_extract(m.payload_json,'$.creationSource')='mcp' AND json_extract(m.payload_json,'$.senderThreadId')=?
+           AND m.message_id GLOB 'message:mcp:*:thread-send:*'
+           AND (? IS NULL OR substr(m.message_id,-length(?))=?)
+         ORDER BY i.ordinal DESC LIMIT ?""", (parent, child, parent, suffix, suffix, suffix, 2 if request else 20))
+    receipts = []
+    for message, run, task in rows:
+        parts = message.split(":")
+        if len(parts) == 5 and parts[2] and parts[4]:
+            receipt = dict(messageId=message, threadId=child, runId=run, delivery="steered",
+                           clientRequestId=unquote(parts[4]))
+            if task:
+                receipt["taskId"] = task
+            receipts.append(receipt)
+    if request and len(receipts) > 1:
+        raise ValueError("multiple T3 messages match this request across caller namespaces")
+    return receipts
+
+
 def render(home, thread=None, session=None, inbox_summary=False, recipient=None):
     config = registry(home)
     if not config or not (thread or session):
@@ -172,6 +291,11 @@ def render(home, thread=None, session=None, inbox_summary=False, recipient=None)
                 parts.append(passage(source))
             except (ValueError, OSError) as exc:
                 parts.append(f"Standing decision unavailable for {source['scope']}. Recover the source before relying on this decision. {exc}")
+        if inbox_summary and not recipient and thread not in config["seats"]:
+            methods = {line.removeprefix("Method: ") for part in parts for line in part.splitlines()
+                       if line.startswith("Method: ")}
+            parts.extend(pin for pin in worker_pins(home, db, thread, session)
+                         if pin.removeprefix("Applicable workflow: ") not in methods)
         inbox = config["inbox"]
         if inbox_summary and thread == inbox["threadId"] and config["environmentId"] == inbox["environmentId"]:
             pending = [key for key, _, done in inbox_rows(home, config, db) if not done]
@@ -293,8 +417,9 @@ def close_case(home, config, db, args, finding):
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("operation", choices=["hook", "context", "route", "cases", "close"])
+    p.add_argument("operation", choices=["hook", "context", "route", "cases", "close", "steers"])
     p.add_argument("--thread", default=os.getenv("T3CODE_THREAD_ID"))
+    p.add_argument("--request", help="look up one stock steer by its clientRequestId")
     p.add_argument("--case")
     p.add_argument("--outcome", choices=["adopted", "supplementary", "duplicate", "non-method"])
     p.add_argument("--related-case")
@@ -315,6 +440,9 @@ def main():
         if context:
             print(json.dumps({"hookSpecificOutput": {"hookEventName": event["hook_event_name"],
                                                     "additionalContext": context}}))
+    elif args.operation == "steers":
+        with database(home) as db:
+            print(json.dumps(steer_receipts(db, args.thread, args.recipient, args.request)))
     elif args.operation == "context":
         print(render(home, args.thread, recipient=args.recipient, inbox_summary=args.lifecycle))
     else:

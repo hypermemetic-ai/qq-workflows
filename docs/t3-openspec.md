@@ -30,14 +30,9 @@ questions and short acknowledgments, the parent pipes its draft to the skill’s
 [reply helper](../skills/t3-openspec-architect/scripts/astra_reply.py).
 The helper runs the configured Codex executable with `gpt-6.2-astra` at medium
 reasoning effort. Each parent conversation gets its own saved Codex session.
-The first reply gets the latest 30 conversation messages. Later replies append
-new messages and the draft, including any preceding owner feedback.
-Codex resumes the session across process restarts. A gap in the saved history
-starts a fresh session with recent context.
+The helper reads the owner's mobile and web messages from the parent’s T3 history. It supplies recent originals, recalls earlier excerpts relevant to the draft and sends new words on subsequent calls. Heavy worker traffic does not displace that history. A changed history or a long accumulation of architect drafts starts a fresh owner-based context between decisions. If the history is temporarily unavailable the advisor gets that limitation explicitly.
 
-Opus 5.5 is the initial selection. Opus and Fable share the same architect role, with extra-high effort by default. Before a consequential assignment or a completion claim, Astra reviews the request, decision and supplied evidence. It can return a private fact-check request. The architect performs the check and chooses the next authorized step. Astra alone writes the reply, including any remaining uncertainty. If delivery fails, the architect retains the draft for retry. Bounded implementation uses Astra at high effort.
-
-The [architect instructions](t3-architect-instructions.md) describe both paths.
+Opus and Fable share the same role, at extra-high effort by default. Use the same writer privately with `--consult` before a consequential assignment or another costly round. It can clear the direction, challenge its fit with the owner's intent, request a factual check, or write a focused question when only the owner can settle a consequential preference. The architect acts on the result and owns technical decisions. Independent work continues during an owner decision. Routine work needs no extra advisor turn. See the [architect instructions](t3-architect-instructions.md).
 
 ## Start a conversation
 
@@ -233,8 +228,7 @@ host's Python. Use `--codex-home` for each routed account and `--check` to
 verify installation. In Codex review and trust the two workflow hook definitions.
 A session start restores the relevant passages, including after compaction.
 Prompt submission also resolves sessions whose T3 identity arrived after
-startup. Unchanged passages add no text on subsequent prompt submissions. A delegated worker inherits its commissioning seat. The advisor
-receives current passages directly on each review. Test each rollout with
+startup. Unchanged passages add no text on subsequent prompt submissions. A delegated worker inherits its commissioning seat. Its lifecycle hook restores current versions of method files issued for that assignment. To correct a running worker within unchanged requirements, send the correction once with T3’s native steer. T3 stores the delivered message; `workflow_support.py steers --recipient CHILD --request ID` can recover its receipt after interruption. New assignments, changes to the method or scope, and result handoffs keep their full briefs or ledger entries. The advisor receives owner history and the architect’s short proposal. Test each rollout with
 two seats in one checkout, a fresh worker and a correction to an existing
 worker. A case is resolved when the relevant decision reaches the actor
 and the old failure is caught.

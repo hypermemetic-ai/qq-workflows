@@ -1,5 +1,6 @@
 """Regression coverage for private seat routing and recoverable case intake."""
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import importlib.util
 import json
 import os
@@ -149,6 +150,110 @@ class Support(unittest.TestCase):
         self.db.execute("UPDATE orchestration_v2_projection_threads SET project_id='art', provider_instance_id='codex' WHERE thread_id='parent'")
         self.db.commit()
         self.assertNotIn("Parent only", support.hook_context(self.home, None, event))
+
+    def commission(self):
+        self.db.executescript("""
+            ALTER TABLE orchestration_v2_projection_messages ADD COLUMN run_id;
+            CREATE TABLE orchestration_v2_projection_subagents
+                (thread_id,child_thread_id,subagent_id,origin,status,payload_json);
+            CREATE TABLE orchestration_v2_projection_runs (thread_id,run_id,ordinal,status,payload_json);
+            CREATE TABLE orchestration_v2_projection_turn_items (thread_id,run_id,ordinal,type,payload_json);
+            UPDATE orchestration_v2_projection_threads
+               SET payload_json=json_set(payload_json,'$.forkedFrom.nodeId','job') WHERE thread_id='child';
+            INSERT INTO orchestration_v2_projection_runs VALUES ('child','run',1,'running','{}');
+        """)
+        method = self.home / "method"
+        method.write_text("commissioned")
+        packet = f"Applicable workflow: read {method} (SHA-256 {'0'*64}) before acting and follow it."
+        self.db.execute("INSERT INTO orchestration_v2_projection_subagents VALUES ('a','child','job','app_owned','running',?)",
+                        (json.dumps({"prompt": packet}),))
+        self.db.commit()
+        ledger = self.home / "astra-planner/threads" / hashlib.sha256(b"a").hexdigest() / "outcomes.json"
+        ledger.parent.mkdir(parents=True)
+        ledger.write_text(json.dumps({"thread": "a", "workflows": {"paths": [str(method)]}, "sends": {},
+                                     "rows": {"drawing": {"handles": {"childThreadId": "child", "taskId": "job"}}}}))
+        return ledger, method
+
+    def test_commissioned_files_restore_on_lifecycle_only(self):
+        ledger, method = self.commission()
+        before = ledger.read_bytes()
+        event = {"hook_event_name": "UserPromptSubmit", "session_id": "native"}
+        expected = f"{method} (SHA-256 {hashlib.sha256(method.read_bytes()).hexdigest()})"
+        self.assertIn(expected, support.hook_context(self.home, None, event))
+        self.assertEqual("", support.hook_context(self.home, None, event))
+        self.assertNotIn(str(method), support.render(self.home, "a", recipient="child"))
+        self.assertNotIn(str(method), support.render(self.home, "other", inbox_summary=True))
+        method.write_text("changed contents")
+        changed = support.hook_context(self.home, None, event)
+        self.assertIn(str(method), changed)
+        self.assertNotIn(expected, changed)
+        for kind in ("resume", "compact"):
+            self.assertEqual(changed, support.hook_context(self.home, None,
+                             {**event, "hook_event_name": "SessionStart", "source": kind}))
+            self.assertEqual("", support.hook_context(self.home, None, event))
+        self.db.execute("""UPDATE orchestration_v2_projection_provider_threads SET
+                         payload_json=json_set(payload_json,'$.nativeThreadRef.nativeId','new-native')""")
+        self.db.commit()
+        self.assertEqual(changed, support.hook_context(self.home, None, {**event, "session_id": "new-native"}))
+        self.assertNotIn(str(method), support.render(self.home, "child", "native", inbox_summary=True))
+        method.unlink()
+        self.assertIn("Workflow source unavailable", support.hook_context(self.home, None,
+                      {**event, "session_id": "new-native"}))
+        self.assertEqual(before, ledger.read_bytes())
+
+    def test_workflow_rebind_requires_current_task_and_delivered_source(self):
+        ledger, old = self.commission()
+        state = json.loads(ledger.read_text())
+        new = self.home / "different-method"
+        new.write_text("new assignment method")
+        state["workflows"]["paths"] = [str(new)]
+        ledger.write_text(json.dumps(state))
+        context = support.render(self.home, "child", inbox_summary=True)
+        self.assertNotIn(str(old), context)
+        self.assertNotIn(str(new), context)
+        self.assertIn("no longer bound", context)
+        packet = f"Correction\n\nApplicable workflow: {new} (SHA-256 {'a'*64})"
+        state["sends"]["handoff"] = {"operation": "thread-send", "outcome": "drawing", "payload": {"message": packet},
+                                     "receipt": {"threadId": "child", "messageId": "actual"}}
+        ledger.write_text(json.dumps(state))
+        self.assertNotIn(str(new), support.render(self.home, "child", inbox_summary=True))
+        self.db.execute("INSERT INTO orchestration_v2_projection_messages VALUES ('child','actual','user',1,?,'run')",
+                        (json.dumps({"senderThreadId": "a", "text": packet}),))
+        self.db.commit()
+        self.assertIn(str(new), support.render(self.home, "child", inbox_summary=True))
+        self.db.execute("""INSERT INTO orchestration_v2_projection_runs VALUES
+            ('child','different',2,'running','{"delegatedTaskId":"new-job"}')""")
+        self.db.commit()
+        self.assertNotIn(str(new), support.render(self.home, "child", inbox_summary=True))
+
+    def test_read_only_stock_steer_receipts(self):
+        ledger, _ = self.commission()
+        before = ledger.read_bytes()
+        def message(key, intent, sender="a", caller="one"):
+            mid = f"message:mcp:{caller}:thread-send:{key}"
+            body = dict(senderThreadId=sender, createdBy="agent", creationSource="mcp", text="Correct the second step.")
+            self.db.execute("INSERT INTO orchestration_v2_projection_messages VALUES ('child',?,'user',1,?,'run')",
+                            (mid, json.dumps(body)))
+            self.db.execute("INSERT INTO orchestration_v2_projection_turn_items VALUES ('child','run',1,'user_message',?)",
+                            (json.dumps({"messageId": mid, "inputIntent": intent}),))
+            self.db.commit()
+            return mid
+        mid = message("fix%20%25", "steer")
+        message("restart", "turn_start")
+        message("queue", "queued_turn")
+        message("someone-else", "steer", sender="other")
+        exact = self.cli("steers", "--thread", "a", "--recipient", "child", "--request", "fix %")
+        self.assertEqual(exact.returncode, 0, exact.stderr)
+        self.assertEqual(json.loads(exact.stdout), [dict(threadId="child", runId="run", messageId=mid,
+                         delivery="steered", clientRequestId="fix %")])
+        self.assertEqual(json.loads(exact.stdout), support.steer_receipts(self.db, "a", "child"))
+        self.assertEqual([], support.steer_receipts(self.db, "other", "child"))
+        self.assertEqual([], support.steer_receipts(self.db, "a", "other"))
+        message("fix%20%25", "steer", caller="two")
+        with self.assertRaisesRegex(ValueError, "multiple T3 messages"):
+            support.steer_receipts(self.db, "a", "child", "fix %")
+        self.assertEqual(before, ledger.read_bytes())
+        self.assertEqual(["registry.json"], [p.name for p in (self.home / "workflow-support").iterdir()])
 
     def test_case_recovery(self):
         for i, txt in enumerate(("ordinary conversation","[workflow case] example")):

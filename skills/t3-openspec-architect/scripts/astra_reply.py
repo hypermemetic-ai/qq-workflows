@@ -3,13 +3,20 @@ import argparse
 import contextlib
 import hashlib
 import json
+import math
+import re
 import os
+import sqlite3
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
 from uuid import UUID
+
+# Refresh from the owner timeline after a long run of architect drafts. Finish
+# the current decision first, so a private challenge retains its context.
+DRAFT_REFRESH_CHARS = 32000
 
 BRIEF = Path(__file__).resolve().parents[1] / "references" / "astra-reply.md"
 
@@ -42,14 +49,107 @@ def codex_command(t3_home):
 
 
 def conversation(t3_home, thread):
-    executable = shutil.which("t3.cmd" if os.name == "nt" else "t3") or str(Path.home() / ".local/bin/t3")
-    proc = subprocess.run([executable, "thread", "show", "--base-dir", str(t3_home),
-                           "--json", "--messages", "30", thread], capture_output=True, timeout=45)
-    proc.check_returncode()
-    result = json.loads(proc.stdout)
-    if result["thread"]["threadId"] != thread:
-        raise ValueError("T3 returned a different conversation")
+    """Only first-party chat, from the current projection of this parent."""
+    uri = (t3_home / "userdata/statev2.sqlite").resolve().as_uri() + "?mode=ro"
+    with contextlib.closing(sqlite3.connect(uri, uri=True, timeout=5)) as db:
+        db.execute("BEGIN")
+        latest = db.execute("""
+            SELECT run_id FROM orchestration_v2_projection_runs
+            WHERE thread_id=? ORDER BY ordinal DESC LIMIT 1
+        """, (thread,)).fetchone()
+        rows = db.execute("""
+            SELECT m.message_id, m.created_at, json_extract(m.payload_json, '$.text')
+            FROM orchestration_v2_projection_messages m
+            LEFT JOIN orchestration_v2_projection_turn_items i
+              ON i.thread_id=m.thread_id AND i.turn_item_id='turn-item:message:' || m.message_id
+            WHERE m.thread_id=? AND m.role='user' AND (i.type IS NULL OR i.type='user_message')
+              AND json_extract(m.payload_json, '$.createdBy')='user'
+              AND json_extract(m.payload_json, '$.creationSource') IN ('mobile','web')
+              AND json_extract(m.payload_json, '$.senderThreadId') IS NULL
+              AND json_extract(i.payload_json, '$.senderThreadId') IS NULL
+              AND json_extract(i.payload_json, '$.scheduledTaskId') IS NULL
+              AND json_extract(m.payload_json, '$.scheduledTaskId') IS NULL
+            ORDER BY m.created_at, m.message_id
+        """, (thread,))
+        messages = []
+        for key, at, body in rows:
+            if not isinstance(body, str) or not body.strip():
+                continue
+            message = {"id": key, "at": at, "text": body}
+            if len(body) <= 120:
+                # A short "yes" can answer a concrete question. Inspect only the
+                # last published response since the previous owner message.
+                prior = db.execute("""
+                    SELECT json_extract(payload_json, '$.text')
+                    FROM orchestration_v2_projection_messages
+                    WHERE thread_id=? AND created_at>? AND created_at<? AND role='assistant'
+                      AND json_extract(payload_json, '$.creationSource')='provider'
+                      AND json_extract(payload_json, '$.createdBy')='agent'
+                    ORDER BY created_at DESC, message_id DESC LIMIT 1
+                """, (thread, messages[-1]["at"] if messages else "", at)).fetchone()
+                if prior and isinstance(prior[0], str) and "?" in prior[0][-900:]:
+                    message["preceding_assistant_text"] = prior[0][-900:]
+            messages.append(message)
+    return {"thread": {"latestRunId": latest[0] if latest else None}, "messages": messages}
+
+
+def excerpt(message, limit, focus=None):
+    text = message["text"]
+    if len(text) > limit:
+        if focus:
+            words = list(re.finditer(r"[^\W_]{3,}", text.casefold()))
+            match = max(words, key=lambda w: focus.get(w.group(), 0), default=None)
+        else:
+            match = None
+        if match and focus.get(match.group(), 0) > 0:
+            start = max(0, min(match.start() - limit // 3, len(text) - limit))
+            text = text[start:start + limit]
+        else:
+            half = (limit - 32) // 2
+            text = text[:half] + "\n[excerpt omitted]\n" + text[-half:]
+    result = {"at": message["at"], "text": text}
+    if "preceding_assistant_text" in message:
+        result["preceding_assistant_text"] = message["preceding_assistant_text"]
     return result
+
+
+def terms(text):
+    return set(re.findall(r"[^\W_]{3,}", text.casefold()))
+
+
+def owner_context(messages, start, draft, recent_recall):
+    # The whole owner timeline is searchable. A long idle interval, a busy worker
+    # or an old decision becoming relevant again must not be a 30-message cutoff.
+    recent = []
+    budget = 18000
+    first = len(messages)
+    for index in range(len(messages) - 1, max(start - 1, len(messages) - 33), -1):
+        item = excerpt(messages[index], min(budget, 10000))
+        recent.append(item)
+        first = index
+        budget -= len(item["text"])
+        if budget < 256:
+            break
+    recent.reverse()
+    # Recall from beyond both the incremental packet and the most recent owner
+    # exchanges. Prefer rare shared terms; keep the original substantive request.
+    older = messages[:min(first, max(0, len(messages) - 8))]
+    query = terms(draft) | terms(" ".join(m["text"] for m in messages[-2:]))
+    hits = [terms(m["text"] + " " + m.get("preceding_assistant_text", "")) & query for m in older]
+    counts = {}
+    for words in hits:
+        for word in words:
+            counts[word] = counts.get(word, 0) + 1
+    weights = {word: math.log((len(older) + 1) / count) for word, count in counts.items()}
+    ranked = sorted(range(len(older)), key=lambda i: (
+        sum(weights[w] for w in sorted(hits[i])), i), reverse=True)
+    chosen = {i for i in ranked[:6] if hits[i]}
+    opening = next((i for i, m in enumerate(older) if len(m["text"].strip()) >= 40), None)
+    if opening is not None:
+        chosen.add(opening)
+    selected = [older[i] for i in sorted(chosen)]
+    recall = [excerpt(m, 1800, weights) for m in selected if m["id"] not in recent_recall]
+    return recent, recall, [m["id"] for m in selected]
 
 
 @contextlib.contextmanager
@@ -117,7 +217,7 @@ def save_draft(folder, draft):
     return source
 
 
-def review(folder, snapshot, architect, draft, command, decisions="", *, saved_draft=None):
+def review(folder, snapshot, architect, draft, command, *, consult=False, saved_draft=None):
     source = saved_draft or save_draft(folder, draft)
     path = folder / "state.json"
     with exclusive(folder):
@@ -125,51 +225,55 @@ def review(folder, snapshot, architect, draft, command, decisions="", *, saved_d
         messages = snapshot["messages"] if snapshot else []
         hashes = [digest(json.dumps(m, sort_keys=True)) for m in messages]
         run = snapshot["thread"].get("latestRunId") if snapshot else None
-        key = digest(json.dumps([run, architect, draft, hashes, decisions, digest(BRIEF.read_text(encoding="utf-8"))]))
+        brief_hash = digest(BRIEF.read_text(encoding="utf-8"))
+        key = digest(json.dumps([run, architect, draft, hashes, consult, brief_hash, snapshot is not None]))
         if snapshot is not None and state.get("key") == key:
             return state["result"]
 
-        previous = state.get("history", [])
-        overlap = min(len(previous), len(hashes))
-        while overlap and previous[-overlap:] != hashes[:overlap]:
-            overlap -= 1
-        session = state.get("session")
-        # A rolled-back or divergent conversation gets a fresh, bounded seed.
-        if previous and hashes and not overlap:
+        previous = state.get("owner_history", [])
+        session = state.get("session") if "owner_history" in state else None
+        # Discard the mixed-message legacy context, or a session whose transcript
+        # was edited or rolled back. A temporary read failure cannot assert intent.
+        last_result = state.get("result", {})
+        settled = "reply" in last_result or "proceed" in last_result
+        if (snapshot is None or state.get("brief_hash") != brief_hash
+                or hashes[:len(previous)] != previous
+                or (settled and state.get("draft_chars", 0) >= DRAFT_REFRESH_CHARS)):
             session = None
-        new = messages[overlap:] if session else messages
-        additions = []
-        for message in new:
-            text = message["text"]
-            if session and message["role"] == "assistant" and state.get("result", {}).get("reply"):
-                prior_reply = state["result"]["reply"]
-                text = text.replace(prior_reply, "[Astra’s preceding reply]", 1)
-            additions.append({"role": message["role"], "text": text[:20000]})
-        payload = {"architect": architect, "new_messages": additions, "draft": draft}
-        payload["current_workflow_decisions"] = decisions
-        payload["response_format"] = 'Return a JSON object with exactly one string field: "check" or "reply".'
+        remembered = state.get("recall", []) if session else []
+        recent, older, recall = owner_context(messages, len(previous) if session else 0,
+                                              draft, remembered)
+        draft_chars = (state.get("draft_chars", 0) if session else 0) + len(draft)
+        payload = {"architect": architect, "owner_messages": recent, "earlier_owner_excerpts": older,
+                   "draft": draft, "mode": "private consultation" if consult else "write owner reply"}
         if snapshot is None:
-            payload["context_status"] = "Current conversation unavailable"
+            payload["context_status"] = "Owner history unavailable; use only attributed evidence in the draft."
+        allowed = {"check", "reconsider", "ask_owner", "proceed" if consult else "reply"}
+        payload["response_format"] = "Return one JSON string field: " + ", ".join(sorted(allowed))
         # After an interrupted append the session may already contain this draft.
         # Leave an unbound state so a retry can reconstruct it from the parent.
         write_state(path, {})
         session, reply, usage = invoke(command, folder, session, payload)
         answer = json.loads(reply)
-        if (not isinstance(answer, dict) or set(answer) not in ({"check"}, {"reply"})
+        if (not isinstance(answer, dict) or len(answer) != 1 or not set(answer) <= allowed
                 or not all(isinstance(v, str) and v.strip() for v in answer.values())):
-            raise ValueError("Expected one nonempty check or owner reply")
+            raise ValueError("Expected one nonempty advisor result for the requested mode")
         # exec reports cumulative usage on resume, including the earlier turns.
         baseline = state.get("usage", {}) if session == state.get("session") else {}
         turn_usage = {k: v - baseline.get(k, 0) for k, v in usage.items()}
         result = {**answer, "draft_path": str(source), "usage": turn_usage}
-        write_state(path, {"session": session, "history": hashes if snapshot else previous,
-                           "key": key, "result": result, "usage": usage})
+        write_state(path, {
+            "session": session if snapshot is not None else None,
+            "owner_history": hashes, "recall": recall, "brief_hash": brief_hash,
+            "key": key, "result": result, "usage": usage, "draft_chars": draft_chars,
+        })
         return result
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("architect", nargs="?", default="Architect", help="optional attribution for existing callers")
+    parser.add_argument("--consult", action="store_true", help="privately review a direction before acting")
     args = parser.parse_args()
     thread = os.environ.get("T3CODE_THREAD_ID")
     if not thread:
@@ -183,13 +287,10 @@ def main():
     try:
         try:
             snapshot = conversation(home, thread)
-        except (OSError, subprocess.SubprocessError, ValueError, KeyError):
+        except (OSError, sqlite3.Error, ValueError, KeyError):
             snapshot = None
-        helper = Path(__file__).with_name("workflow_support.py")
-        context = subprocess.run([sys.executable, "-I", str(helper), "context", "--thread", thread],
-                                 check=True, capture_output=True, timeout=15)
-        decisions = context.stdout.decode("utf-8").strip()
-        result = review(folder, snapshot, args.architect, draft, codex_command(home), decisions, saved_draft=source)
+        result = review(folder, snapshot, args.architect, draft, codex_command(home),
+                        consult=args.consult, saved_draft=source)
         print(json.dumps(result))
     except (OSError, RuntimeError, ValueError, KeyError, StopIteration, subprocess.SubprocessError) as error:
         raise RuntimeError(f"{error}\nDraft saved at {source}. Retry in this turn. "
