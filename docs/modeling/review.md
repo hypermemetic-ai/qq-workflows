@@ -14,7 +14,17 @@ Keep two decisions separate. A pair can tell you which version to carry forward.
 
 Use the reviewer’s words to locate the evidence. Check a reported defect against the frame before prescribing an edit. If three people prefer the old fist because the new palm has a sharp flap, keep the old fist even if the new fingers close more tightly. Record what was learned and work on the next visible defect. If the difference disappears at playing size, keeping the control is a valid outcome.
 
+### Assemble parallel garment changes
+
+When garments or their settings change in parallel, name one integrator and keep one versioned outfit record in the project notebook. For each part and pose, pin the editable source, settings and the exact version used to build it. Keep the last verified assembly available. When a part is accepted for a given pose, assign its integration in the same step. Mark it pending until the integrator has built and verified it in the outfit. A standing fit can be ready while its game pose is still missing.
+
+Give every maker the same outfit revision as a control. Label each trial with that revision and the change it isolates. If another part advances during the trial, carry the chosen change onto the current outfit and repeat any fit or collision check affected by the new neighbour. Keep experimental variants and superseded renders with the study.
+
+For an outfit update, render the whole character standing and in the intended gameplay pose, such as guard in the game camera, beside the reference. Use the same outfit revision for both. Have the build or render record the pose-specific inputs it actually loaded, including any packed mesh or cached drape. Before sending the board, compare those inputs with the current outfit revision. Check a visible feature that distinguishes each changed part, such as cuff height or the direction of the belt tails. A matching filename can still load an earlier tie. If a part is stale, a source is unverified or a required pose is missing, keep the board internal and give the integrator the discrepancy. A request for a particular old picture or part trial can be answered directly with its revision and scope.
+
 ### Before showing a worn outfit
+
+For work split between makers, start the visual review on the [verified assembly](#assemble-parallel-garment-changes).
 
 Give a fresh reviewer the assembled outfit and a properly worn reference, before the previous version, edit list or measurements. Start at the pixel size the owner will see. Ask “Would you show this? What draws your eye first, and where can I see the difference?” Keep that first answer. A pass on sleeve length can leave a crease at the shoulder as the most conspicuous thing in the picture.
 
