@@ -1,6 +1,6 @@
 # Workflow cases
 
-The project architect owns the technical method. When an established method fails, a useful tool is missed, or success depends on rediscovering a step, send the evidence and your proposed method to QQ Workflows. The installed skill’s `scripts/workflow_support.py route` returns its T3 destination. Use a thread message beginning with `[workflow case]` and check the delivery receipt. A few sentences and the original artifact are enough. Carry out the owner's immediate direction within its scope. QQ Workflows and the domain architect try a lasting change with a fresh worker before adopting it. Bring changes in the quality bar, deliverable or cost to the owner.
+The project architect owns the technical method. When an established method fails, a useful tool is missed, or success depends on rediscovering a step, send the evidence and your proposed method to QQ Workflows. The installed skill’s `scripts/workflow_support.py route` returns its T3 destination. Use a thread message beginning with `[workflow case]` and check the delivery receipt. A few sentences and the original artifact are enough. Carry out the owner's immediate direction within its scope. QQ Workflows and the domain architect try a lasting change with a fresh worker before adopting it. If a change affects what the owner sees, decides or pays for, or changes their quality bar, discuss it with them before rollout.
 
 QQ Workflows owns how technical methods are preserved, delivered and tested.
 The project architect owns the technical judgment. Investigate a reported

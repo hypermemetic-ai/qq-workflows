@@ -4,7 +4,7 @@ Start with the whole character. Open the owner's chosen reference, the last vers
 
 **What would someone see if this edit succeeded?** For “she looks tired,” inspect how the upper lid crosses the iris, the lower lid's thickness, the color under it, and the shadow from the brow. A modeler can distinguish these without asking the art director to translate “tired” into slider values. For “the jacket looks like a T-shirt,” compare the opening, silhouette and compression folds in a pose where the fabric has weight. A stronger wrinkle map alone cannot make a sleeve stand away from the arm.
 
-For garment work, brief the [construction and posed fit](form.md) and the [settle, transfer and motion checks](blender-tools.md) the change needs. When judging the result, use the [outfit review](review.md) on the assembled build. Reopen visible faults in their revealing views and isolate a suspect shading input on the actual packed garment.
+For garment work, brief the [construction and posed fit](form.md) and the [settle, transfer and motion checks](blender-tools.md) the change needs. Show a part trial when the owner can steer its direction. For a whole-outfit verdict, use the [outfit review](review.md) on the assembled build. Reopen visible faults in their revealing views and isolate a suspect shading input on the actual packed garment.
 
 | If the job is… | Start here |
 | --- | --- |
@@ -12,7 +12,7 @@ For garment work, brief the [construction and posed fit](form.md) and the [settl
 | Revise a haircut, body proportion, sleeve, fold or belt while keeping nearby work | [Groom, body and clothing](form.md) |
 | Run the purchased FaceBuilder, Hair Tool or Garment Tool in Blender | [Commands, editable examples and checks](blender-tools.md) |
 | Split work on an outfit between makers | [Assemble parallel garment changes](review.md#assemble-parallel-garment-changes) |
-| Decide whether a worn outfit is ready to show | [Review the whole outfit in its intended poses](review.md#before-showing-a-worn-outfit) |
+| Decide whether a worn outfit is ready to show | [Review the whole outfit in its intended poses](review.md#judging-the-assembled-outfit) |
 | Decide what to show, record a rejection or turn repeated work into a tool | [Review, memory and automation](review.md) |
 
 ## How a revision moves
