@@ -86,75 +86,35 @@ disabled as it found it and preserving unrelated T3 settings and providers.
 - **THEN** the settings remain valid and skill registrations do not duplicate
 
 ### Requirement: Astra writes every Fable and Opus architect reply
-When the parent architect is Fable or Opus, every reply to the engineer SHALL reach
-the engineer in Astra's words, followed by the architect's own short note. Astra SHALL
-work from the architect's draft and the conversation's messages, without the architect's
-reasoning or tool calls, and SHALL distinguish its advice from the architect’s claims and work.
+Opus and Fable SHALL share the same architect role. Astra at medium effort SHALL write the owner's messages and independently review consequential plans from the owner's perspective. The architect SHALL retain responsibility for execution, verification and technical decisions.
 
-#### Scenario: The parent architect replies to the engineer
-- **WHEN** Fable or Opus sends any reply, including a plan, question, status report, result or acknowledgment
-- **THEN** the reply shows Astra's version unaltered, marked as Astra's, with a link to the architect's saved draft
-- **AND** the architect adds its own note below, with room for a correction, caveat or observation about the wording, or says it has no corrections
+#### Scenario: A plan may pursue the wrong outcome
+- **WHEN** the architect is about to commit a consequential assignment or another costly iteration
+- **THEN** Astra reviews the proposed direction against the owner's own words, including earlier relevant messages in this parent thread
+- **AND** it can privately challenge the direction or request verification of a disputed factual premise before the architect acts
+
+#### Scenario: A choice belongs to the owner
+- **WHEN** a material preference remains open and guessing it risks meaningful rework or a different outcome
+- **THEN** Astra can write one owner-facing question clarifying the consequence
+- **AND** the architect can recover a missing answer or deliver the question and continue independent work
+- **AND** settled choices carry forward unless the owner reopens them
 
 #### Scenario: The architect continues a conversation
-- **WHEN** another Fable or Opus reply is ready in the same parent thread
-- **THEN** the helper resumes that thread’s Codex session with new messages and the current draft
-- **AND** a different parent thread gets a separate session
+- **WHEN** an owner-facing reply is needed, including a question, result or progress update
+- **THEN** the architect delivers Astra’s words verbatim, returning any needed correction privately
+- **AND** the helper retains thread-specific owner history across resumes and isolates the advisor from worker traffic and technical workflow packets
 
-#### Scenario: Astra translates Fable
-- **WHEN** Astra writes its version of a Fable reply
-- **THEN** it decides what leads, the order, the length and what to leave out
-- **AND** it keeps what helps the engineer understand or act on the reply, preserves its meaning and adds no design of its own
-
-#### Scenario: Astra reviews Opus
-- **WHEN** Opus sends a reply
-- **THEN** Astra reviews the reasoning as it rewrites and may recommend any improvement, including replacing a proposed plan
-- **AND** Astra identifies its own advice and accurately reports what Opus proposed, observed or did
-- **AND** Opus addresses substantive advice in its closing note and retains responsibility for decisions, execution, verification and oversight
-
-#### Scenario: The advisor acts only through its reply
-- **WHEN** Astra prepares either kind of reply
-- **THEN** the workflow helper supplies messages from the parent thread and Astra contributes text only
-
-#### Scenario: Astra leaves out something the engineer needs
-- **WHEN** Astra's version omits part of the architect's text that the engineer needs to understand or act on the reply
-- **THEN** the architect's note restores it and leaves Astra's words unchanged
-
-#### Scenario: Astra cannot tell what a phrase means
-- **WHEN** Astra cannot tell what part of the architect's text means, and the meaning would change the engineer's understanding or next step
-- **THEN** Astra says in its message what is unclear rather than guessing
-- **AND** the architect's note says what was meant
-
-#### Scenario: The reply leaves out something the conversation settled
-- **WHEN** the engineer asked for something, or it was agreed in the conversation, and the architect's text leaves it out or contradicts it in a way that would change the engineer's understanding or next step
-- **THEN** Astra says so in its message
-- **AND** the architect's note answers it: where the reply covers it, or what the architect meant
-
-#### Scenario: Astra cannot read the conversation
-- **WHEN** Astra cannot read the conversation's messages
-- **THEN** Astra says so briefly and works from the architect's text alone
-
-#### Scenario: Astra's version says something the architect did not mean
-- **WHEN** Astra's version misstates what the architect meant
-- **THEN** the architect states the difference in its note and leaves Astra's words unchanged
-
-#### Scenario: The brief needs changing
-- **WHEN** the brief Astra receives is to be changed
-- **THEN** Astra is asked to write the new brief
-- **AND** no rule about order, length or layout is added to it
-
-#### Scenario: The engineer asks for a translation
-- **WHEN** the engineer says "translate" after a Fable or Opus reply that was not translated
-- **THEN** that reply is translated and presented the same way
-
-#### Scenario: Other models and delegated tasks
-- **WHEN** the session runs a model other than Fable or Opus, or is a delegated child task
-- **THEN** no translation step runs
+#### Scenario: A technical check remains inconclusive
+- **WHEN** the architect has checked the disputed fact and chooses an authorized reversible step
+- **THEN** Astra describes the decision and any uncertainty that affects the owner
 
 #### Scenario: Astra is unavailable
-- **WHEN** the Codex provider or Astra cannot run the translation
-- **THEN** the architect says so and sends its own text
-- **AND** no other model is substituted
+- **WHEN** delivery fails
+- **THEN** the architect retains the draft, retries the helper and routes any persistent repair privately
+
+#### Scenario: An ordinary steer goes to a worker
+- **WHEN** a worker receives routine direction within the agreed task
+- **THEN** neither the worker nor the architect needs an additional advisor review for that steer
 
 ### Requirement: Autonomous workers with architect review
 The architect SHALL assign research agents factual prerequisites and implementation

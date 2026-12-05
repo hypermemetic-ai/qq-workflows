@@ -1,5 +1,7 @@
-"""Checks for appending only new owner-visible context to the right Codex session."""
+"""Owner provenance, memory across turns, and the two advisor entry points."""
 import importlib.util
+import json
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -12,67 +14,127 @@ astra = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(astra)
 
 
+def message(n, text):
+    return {"id": str(n), "at": f"{n:05}", "text": text}
+
+
 class ReplyTest(unittest.TestCase):
-    def test_window_slide_note_retry_and_gap(self):
-        rows = [{"role": "user", "text": str(n)} for n in range(30)]
-        snapshot = {"thread": {"latestRunId": "first"}, "messages": rows}
-        with tempfile.TemporaryDirectory() as tmp, patch.object(astra, "invoke") as invoke:
-            folder = Path(tmp) / "parent"
-            invoke.return_value = ("session-1", '{"reply":"Astra’s text"}', {"input_tokens": 100})
-            first = astra.review(folder, snapshot, "Fable", "original", [])
-            self.assertEqual(Path(first["draft_path"]).read_text(), "original")
-            self.assertIsNone(invoke.call_args.args[2])
-            self.assertEqual(len(invoke.call_args.args[3]["new_messages"]), 30)
-            rows[:] = rows[2:] + [{"role": "assistant", "text": first["reply"] + "\nA caveat"},
-                                 {"role": "user", "text": "Next question"}]
-            snapshot["thread"]["latestRunId"] = "second"
-            invoke.return_value = ("session-1", '{"reply":"Next reply"}', {"input_tokens": 215})
-            second = astra.review(folder, snapshot, "Opus", "next", [])
-            session, payload = invoke.call_args.args[2:]
-            self.assertEqual(session, "session-1")
-            self.assertEqual(payload["architect"], "Opus")
-            self.assertEqual([m["text"] for m in payload["new_messages"]],
-                             ["[Astra’s preceding reply]\nA caveat", "Next question"])
-            self.assertEqual(second["usage"]["input_tokens"], 115)
-            self.assertEqual(astra.review(folder, snapshot, "Opus", "next", []), second)
-            self.assertEqual(invoke.call_count, 2)
-            rows[:] = [{"role": "user", "text": "A different history"}]
-            astra.review(folder, snapshot, "Opus", "next", [])
-            self.assertIsNone(invoke.call_args.args[2])
+    def test_only_direct_owner_input_in_this_parent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / "userdata").mkdir()
+            db = sqlite3.connect(home / "userdata/statev2.sqlite")
+            db.executescript("""
+                CREATE TABLE orchestration_v2_projection_runs (thread_id, run_id, ordinal);
+                CREATE TABLE orchestration_v2_projection_messages
+                    (message_id, thread_id, created_at, role, payload_json);
+                CREATE TABLE orchestration_v2_projection_turn_items
+                    (turn_item_id, thread_id, type, payload_json);
+                INSERT INTO orchestration_v2_projection_runs VALUES ('parent','run',5);
+            """)
+            def put(n, text, source="mobile", author="user", thread="parent", role="user",
+                    item=None, **extra):
+                row = message(n, text)
+                body = {"text": text, "creationSource": source, "createdBy": author, **extra}
+                db.execute("INSERT INTO orchestration_v2_projection_messages VALUES(?,?,?,?,?)",
+                           (row["id"], thread, row["at"], role, json.dumps(body)))
+                if item is not None:
+                    db.execute("INSERT INTO orchestration_v2_projection_turn_items VALUES(?,?,?,?)",
+                               ("turn-item:message:" + row["id"], thread, "user_message", json.dumps(item)))
+            put(1, "keep the cuffs still", item={})
+            put(2, "Can I use the saved picture?", "provider", "agent", role="assistant")
+            put(3, "Yes", "web")
+            for n in range(4, 200):
+                put(n, "the maker says the owner wants a cape", "mcp", "agent")
+            put(200, "synthetic feedback", senderThreadId="child")
+            put(201, "scheduled poll", item={"scheduledTaskId": "monitor"})
+            put(202, "other parent", thread="other")
+            put(203, "build files", "server", "agent")
+            put(204, "now send me the guard", item={})
+            db.commit()
+            db.close()
+            snapshot = astra.conversation(home, "parent")
+            self.assertEqual(snapshot["thread"]["latestRunId"], "run")
+            self.assertEqual([m["id"] for m in snapshot["messages"]], ["1", "3", "204"])
+            self.assertIn("saved picture?", snapshot["messages"][1]["preceding_assistant_text"])
+            self.assertNotIn("preceding_assistant_text", snapshot["messages"][2])
 
-    def test_private_check_then_inconclusive_answer(self):
-        snapshot = {"thread": {"latestRunId": "one"}, "messages": []}
-        with tempfile.TemporaryDirectory() as tmp, patch.object(astra, "invoke") as invoke:
-            folder = Path(tmp)
-            invoke.side_effect = [
-                ("session-1", '{"check":"Reopen the kick pose."}', {}),
-                ("session-1", '{"reply":"The kick is still unverified. Opus will retry."}', {}),
-            ]
-            check = astra.review(folder, snapshot, "Fable", "Every pose works.", [])
-            self.assertNotIn("reply", check)
-            self.assertEqual(check["check"], "Reopen the kick pose.")
-            snapshot["messages"].append({"role": "assistant", "text": "Earlier status"})
-            final = astra.review(folder, snapshot, "Opus", "Reopen failed. Retry from original.", [])
-            self.assertIn("unverified", final["reply"])
-            self.assertEqual(invoke.call_args.args[2], "session-1")
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+        mock = patch.object(astra, "invoke")
+        self.invoke = mock.start()
+        self.addCleanup(mock.stop)
+        self.snap = {"thread": {"latestRunId": "first"}, "messages": [message(1, "First request")]}
 
-    def test_interrupted_append_reseeds_from_parent(self):
-        snapshot = {"thread": {"latestRunId": "one"},
-                    "messages": [{"role": "user", "text": "First question"}]}
-        with tempfile.TemporaryDirectory() as tmp, patch.object(astra, "invoke") as invoke:
-            folder = Path(tmp) / "parent"
-            invoke.return_value = ("session-1", '{"reply":"First reply"}', {})
-            astra.review(folder, snapshot, "Fable", "draft", [])
-            invoke.side_effect = RuntimeError("Lost connection")
-            with self.assertRaises(RuntimeError):
-                astra.review(folder, snapshot, "Fable", "changed draft", [])
-            saved = folder / (astra.digest("changed draft") + ".txt")
-            self.assertEqual(saved.read_text(), "changed draft")
-            invoke.side_effect = None
-            invoke.return_value = ("session-2", '{"reply":"Second reply"}', {})
-            astra.review(folder, snapshot, "Fable", "changed draft", [])
-            self.assertIsNone(invoke.call_args.args[2])
-            self.assertEqual(invoke.call_args.args[3]["new_messages"], snapshot["messages"])
+    def review(self, draft="draft", *, consult=False, answer=None, snapshot=True):
+        if answer is not None:
+            self.invoke.return_value = ("session-1", json.dumps(answer), {"input_tokens": 10})
+        return astra.review(self.folder, self.snap if snapshot else None, "Fable", draft, [],
+                            consult=consult)
+
+    @property
+    def payload(self):
+        return self.invoke.call_args.args[3]
+
+    def test_old_decision_and_incremental_replay(self):
+        rows = self.snap["messages"]
+        rows.append(message(2, "other text " * 220 + "Never simulate the jacket in idle." + " filler" * 400))
+        rows.extend(message(n, "continue other work") for n in range(3, 145))
+        self.review("jacket idle simulation", consult=True, answer={"reconsider": "Owner ruled on idle."})
+        self.assertIn("Never simulate the jacket in idle.", str(self.payload["earlier_owner_excerpts"]))
+        self.assertLessEqual(len(self.payload["owner_messages"]), 32)
+        self.assertNotIn("workflow", self.payload)
+        self.assertNotIn("scope", self.payload)
+        rows.append(message(145, "Return the saved clip."))
+        answer = self.review("here is the clip", answer={"reply": "The clip"})
+        self.assertEqual(self.invoke.call_args.args[2], "session-1")
+        self.assertEqual(self.payload["owner_messages"], [{"at": "00145", "text": "Return the saved clip."}])
+        self.assertEqual(Path(answer["draft_path"]).read_text(), "here is the clip")
+        self.assertEqual(self.review("here is the clip"), answer)
+        self.assertEqual(self.invoke.call_count, 2)
+        rows.pop(0)
+        self.review("here is the clip")
+        self.assertIsNone(self.invoke.call_args.args[2])
+
+    def test_different_entry_points_and_pending_owner_choice(self):
+        self.review(consult=True, answer={"ask_owner": "Which outcome matters for Monday?"})
+        self.snap["messages"].append(message(2, "The offline gallery for Monday."))
+        self.review(consult=True, answer={"proceed": "Fits the deadline."})
+        self.assertEqual(self.invoke.call_args.args[2], "session-1")
+        self.review(answer={"reply": "The offline build will be ready Monday."})
+        self.assertEqual(self.payload["mode"], "write owner reply")
+        with self.assertRaises(ValueError):
+            self.review("wrong mode", answer={"proceed": "ok"})
+        with self.assertRaises(ValueError):
+            self.review("two keys", answer={"ask_owner": "which?", "reply": "done"})
+
+    def test_migration_ingested_chatter_and_recovery_after_failure(self):
+        (self.folder / "state.json").write_text(json.dumps({"session": "mixed", "history": ["old"]}))
+        self.review(answer={"reply": "Ready"})
+        self.assertIsNone(self.invoke.call_args.args[2])
+        self.invoke.side_effect = RuntimeError("lost connection")
+        with self.assertRaises(RuntimeError):
+            self.review("retry me")
+        self.assertEqual((self.folder / (astra.digest("retry me") + ".txt")).read_text(), "retry me")
+        self.invoke.side_effect = None
+        self.review("retry me", answer={"reply": "Ready"})
+        self.assertIsNone(self.invoke.call_args.args[2])
+        self.review("without projection", snapshot=False, answer={"check": "Recover the owner decision"})
+        self.assertIn("unavailable", self.payload["context_status"])
+        self.review("recovered", answer={"reply": "It was verified."})
+        self.assertIsNone(self.invoke.call_args.args[2])
+
+    def test_refresh_after_draft_traffic_finishes_a_decision(self):
+        with patch.object(astra, "DRAFT_REFRESH_CHARS", 4):
+            self.review("long draft", consult=True, answer={"check": "Inspect the source."})
+            self.review("checked", consult=True, answer={"reconsider": "It changes the scope."})
+            self.assertEqual(self.invoke.call_args.args[2], "session-1")
+            self.review("correction", answer={"reply": "We kept the agreed scope."})
+            self.assertEqual(self.invoke.call_args.args[2], "session-1")
+            self.review("new plan", consult=True, answer={"proceed": "Fits the scope."})
+            self.assertIsNone(self.invoke.call_args.args[2])
 
 
 if __name__ == "__main__":
