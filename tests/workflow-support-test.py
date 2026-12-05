@@ -1,4 +1,5 @@
 """Regression coverage for private seat routing and recoverable case intake."""
+from concurrent.futures import ThreadPoolExecutor
 import importlib.util
 import json
 import os
@@ -35,14 +36,17 @@ class Support(unittest.TestCase):
         self.db = sqlite3.connect(data / "statev2.sqlite")
         self.addCleanup(self.db.close)
         self.db.executescript("""
-            CREATE TABLE orchestration_v2_projection_threads(thread_id,deleted_at,payload_json);
-            CREATE TABLE orchestration_v2_projection_provider_threads(thread_id,payload_json);
+            CREATE TABLE orchestration_v2_projection_threads(thread_id,deleted_at,payload_json,active_provider_thread_id,
+                                                              archived_at,provider_instance_id,project_id);
+            CREATE TABLE orchestration_v2_projection_provider_threads(thread_id,payload_json,provider_thread_id,
+                                                                       provider_instance_id);
             CREATE TABLE orchestration_v2_projection_messages(thread_id,message_id,role,created_at,payload_json);
         """)
         for child, rel in (("child","subagent"), ("other","fork")):
-            self.db.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,NULL,?)",
+            self.db.execute("""INSERT INTO orchestration_v2_projection_threads(thread_id,payload_json,active_provider_thread_id)
+                               VALUES (?,?,'provider')""",
                             (child,json.dumps({"lineage":{"parentThreadId":"a","relationshipToParent":rel}})))
-        self.db.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES ('child',?)",
+        self.db.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES ('child',?,'provider',NULL)",
                         (json.dumps({"nativeThreadRef":{"nativeId":"native","strength":"strong"}}),))
         self.db.commit()
 
@@ -95,6 +99,55 @@ class Support(unittest.TestCase):
                           {**event, "hook_event_name": "SessionStart", "source": source}))
             self.assertEqual("", support.hook_context(self.home, None, event))
 
+    def test_changed_method_refreshes_short_route(self):
+        method = self.home / "maker.md"
+        method.write_text("original detailed procedure")
+        self.config["seats"]["a"][0]["methods"] = [str(method)]
+        (self.home / "workflow-support/registry.json").write_text(json.dumps(self.config))
+        event = {"session_id": "native", "hook_event_name": "UserPromptSubmit"}
+        first = support.hook_context(self.home, None, event)
+        method.write_text("revised detailed procedure")
+        updated = support.hook_context(self.home, None, event)
+        self.assertIn(str(method), updated)
+        self.assertNotEqual(first, updated)
+        self.assertNotIn(method.read_text(), updated)
+        self.assertEqual("", support.hook_context(self.home, None, event))
+        self.assertEqual("", support.render(self.home, "b"))
+        method.unlink()
+        self.assertIn("unavailable", support.hook_context(self.home, None, event))
+
+    def test_architect_profile_follows_active_parent_only(self):
+        self.db.executescript("""
+            UPDATE orchestration_v2_projection_threads SET provider_instance_id='direct', project_id='art';
+            UPDATE orchestration_v2_projection_provider_threads SET provider_instance_id='direct';
+        """)
+        native = {"nativeThreadRef": {"nativeId": "parent-session", "strength": "strong"}}
+        self.db.execute("""INSERT INTO orchestration_v2_projection_threads
+            VALUES ('parent',NULL,'{}','parent-native',NULL,'direct','art')""")
+        self.db.execute("""INSERT INTO orchestration_v2_projection_provider_threads
+            VALUES ('parent',?,'parent-native','direct')""", (json.dumps(native),))
+        self.db.commit()
+        settings = {"providerInstances": {"direct": {"driver": "claudeAgent", "config": {
+            "launchArgs": f'--append-system-prompt-file "{self.doc.as_posix()}"'}}}}
+        (self.home / "userdata/settings.json").write_text(json.dumps(settings))
+        parent = dict(self.config["seats"]["a"][0], scope="Parent only")
+        self.config["architectProfile"] = {"path": str(self.doc), "passages": [parent],
+                                           "excludedProjects": ["excluded"]}
+        (self.home / "workflow-support/registry.json").write_text(json.dumps(self.config))
+        event = {"session_id": "parent-session", "hook_event_name": "UserPromptSubmit"}
+        self.assertIn("Parent only", support.hook_context(self.home, None, event))
+        self.assertEqual("", support.hook_context(self.home, None, event))
+        self.assertIn("Parent only", support.hook_context(self.home, None,
+                      {**event, "hook_event_name": "SessionStart", "source": "compact"}))
+        self.assertNotIn("Parent only", support.render(self.home, "parent"))
+        self.assertNotIn("Parent only", support.render(self.home, "child", inbox_summary=True))
+        self.db.execute("UPDATE orchestration_v2_projection_threads SET project_id='excluded' WHERE thread_id='parent'")
+        self.db.commit()
+        self.assertEqual("", support.render(self.home, "parent", inbox_summary=True))
+        self.db.execute("UPDATE orchestration_v2_projection_threads SET project_id='art', provider_instance_id='codex' WHERE thread_id='parent'")
+        self.db.commit()
+        self.assertNotIn("Parent only", support.hook_context(self.home, None, event))
+
     def test_case_recovery(self):
         for i, txt in enumerate(("ordinary conversation","[workflow case] example")):
             self.db.execute("INSERT INTO orchestration_v2_projection_messages VALUES ('qq',?,'user',1,?)",
@@ -103,6 +156,148 @@ class Support(unittest.TestCase):
         self.assertEqual(support.inbox_rows(self.home,self.config,self.db),
                          [("1","[workflow case] example",None)])
         self.assertIn("1 open", support.render(self.home, "qq", inbox_summary=True))
+
+    def add_case(self, key):
+        self.db.execute("INSERT INTO orchestration_v2_projection_messages VALUES ('qq',?,'user',1,?)",
+                        (key, json.dumps({"text": "[workflow case] " + key})))
+        self.db.commit()
+
+    def cli(self, *args):
+        return subprocess.run([sys.executable, "-I", str(path), *args], input="Finding on the reported case",
+                              env={**os.environ, "T3CODE_HOME": str(self.home), "T3CODE_THREAD_ID": "qq"},
+                              text=True, capture_output=True)
+
+    def test_adoption_checks_all_current_receipts_and_source(self):
+        self.add_case("example")
+        close = ["close", "--case", "example", "--outcome", "adopted"]
+        trial = ["--trial", "original take", "worker caught the dropped frame"]
+        hook = ["--hook", "child", str(self.doc), "current rule"]
+        cache = self.home / "workflow-support/delivered.sqlite"
+        self.assertNotEqual(self.cli(*close, *trial, *hook).returncode, 0)
+        self.assertFalse(cache.exists())
+        event = {"hook_event_name": "UserPromptSubmit", "session_id": "native"}
+        support.hook_context(self.home, None, event)
+        for flags in [trial, hook, trial + hook[:-1] + ["unrelated method"],
+                      trial + hook[:2] + [str(self.home / "other"), "current rule"],
+                      trial + hook + ["--hook", "unregistered", str(self.doc), "current rule"]]:
+            with self.subTest(flags=flags):
+                self.assertNotEqual(self.cli(*close, *flags).returncode, 0)
+        self.doc.write_text("start\ncurrent rule revised\nend")
+        self.assertIn("no current hook receipt", self.cli(*close, *trial, *hook).stderr)
+        support.hook_context(self.home, None, event)
+        result = self.cli(*close, *trial, *hook)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        record = json.loads(self.cli("cases").stdout)[0]["disposition"]
+        for field in ["Local hook verified: child", "session native", "SHA-256", "current rule",
+                      str(self.doc), "original take", "worker caught the dropped frame"]:
+            self.assertIn(field, record)
+
+    def test_unavailable_sources_and_superseded_native_session(self):
+        self.add_case("example")
+        args = ["close", "--case", "example", "--outcome", "adopted", "--trial", "take", "caught",
+                "--hook", "child", str(self.doc), "current rule"]
+        event = {"hook_event_name": "SessionStart", "session_id": "native"}
+        support.hook_context(self.home, None, event)
+        self.db.execute("UPDATE orchestration_v2_projection_threads SET active_provider_thread_id='next'")
+        self.db.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES ('child',?,'next',NULL)",
+                        (json.dumps({"nativeThreadRef": {"strength": "strong", "nativeId": "new"}}),))
+        self.db.commit()
+        self.assertIn("no current hook receipt", self.cli(*args).stderr)
+        missing = {**self.config["seats"]["a"][0], "path": str(self.home / "missing.md")}
+        self.config["seats"]["a"].append(missing)
+        (self.home / "workflow-support/registry.json").write_text(json.dumps(self.config))
+        self.assertIn("unavailable", support.hook_context(self.home, None, {**event, "session_id": "new"}))
+        self.assertNotEqual(self.cli(*args).returncode, 0)
+        self.assertIsNone(json.loads(self.cli("cases").stdout)[0]["disposition"])
+
+    def test_adoption_through_architect_profile_only(self):
+        self.add_case("profile")
+        profile = self.home / "architect.md"
+        self.config["architectProfile"] = {"path": str(profile), "passages": self.config["seats"]["a"]}
+        (self.home / "workflow-support/registry.json").write_text(json.dumps(self.config))
+        settings = {"providerInstances": {"architect": {"driver": "claudeAgent", "config": {
+            "launchArgs": f'--append-system-prompt-file "{profile}"'}}}}
+        (self.home / "userdata/settings.json").write_text(json.dumps(settings))
+        self.db.execute("""INSERT INTO orchestration_v2_projection_threads
+                           (thread_id,payload_json,active_provider_thread_id,provider_instance_id,project_id)
+                           VALUES ('parent','{}','p','architect','project')""")
+        self.db.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES ('parent',?,'p','architect')",
+                        (json.dumps({"nativeThreadRef": {"strength": "strong", "nativeId": "parent-session"}}),))
+        self.db.commit()
+        event = {"hook_event_name": "SessionStart", "session_id": "parent-session"}
+        self.assertIn("current rule", support.hook_context(self.home, None, event))
+        result = self.cli("close", "--case", "profile", "--outcome", "adopted", "--trial", "replay", "caught",
+                          "--hook", "parent", str(self.doc), "current rule")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_workflow_seat_checks_preclosure_summary(self):
+        self.add_case("inbox")
+        self.db.execute("""INSERT INTO orchestration_v2_projection_threads(thread_id,payload_json,active_provider_thread_id)
+                           VALUES ('qq','{}','inbox')""")
+        self.db.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES ('qq',?,'inbox',NULL)",
+                        (json.dumps({"nativeThreadRef": {"strength": "strong", "nativeId": "local"}}),))
+        self.db.commit()
+        event = {"hook_event_name": "UserPromptSubmit", "session_id": "local"}
+        close = ["close", "--case", "inbox", "--outcome", "adopted", "--trial", "replay", "caught"]
+        self.assertIn("1 open", support.hook_context(self.home, None, event))
+        self.assertNotEqual(self.cli(*close, "--hook", "qq", str(self.doc), "1 open").returncode, 0)
+        self.add_case("second")
+        self.config["seats"]["qq"] = self.config["seats"]["a"]
+        (self.home / "workflow-support/registry.json").write_text(json.dumps(self.config))
+        self.assertIn("2 open", support.hook_context(self.home, None, event))
+        hook = ["--hook", "qq", str(self.doc), "current rule"]
+        second = ["close", "--case", "second", *close[3:]]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            runs = [pool.submit(self.cli, *args, *hook) for args in (close, second)]
+            results = [run.result() for run in runs]
+        self.assertEqual(sum(result.returncode == 0 for result in results), 1)
+        failed = next(index for index, result in enumerate(results) if result.returncode)
+        self.assertIn("no current hook receipt", results[failed].stderr)
+        self.assertIn("1 open", support.hook_context(self.home, None, event))
+        result = self.cli(*(close, second)[failed], *hook)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        updated = support.hook_context(self.home, None, event)
+        self.assertIn("current rule", updated)
+        self.assertNotIn("1 open", updated)
+
+    def test_operator_adoption_requires_referenced_evidence(self):
+        for mechanism in ["non-hook", "other-host"]:
+            self.add_case(mechanism)
+            args = ["close", "--case", mechanism, "--outcome", "adopted", "--trial", "file A", "caught",
+                    "--operator", mechanism, "worker on laptop", "render rule"]
+            self.assertNotEqual(self.cli(*args, "missing.md", "checked brief", "rule present").returncode, 0)
+            self.assertNotEqual(self.cli(*args, str(self.doc), " ", "rule present").returncode, 0)
+            result = self.cli(*args, str(self.doc), "worker receives a direct brief", "rule present")
+            self.assertEqual(result.returncode, 0, result.stderr)
+        for row in json.loads(self.cli("cases").stdout):
+            self.assertIn("Operator-verified " + row["id"], row["disposition"])
+            self.assertIn("worker receives a direct brief", row["disposition"])
+            self.assertIn("rule present", row["disposition"])
+
+    def test_linked_non_method_and_historical_dispositions(self):
+        self.add_case("old")
+        journal = sqlite3.connect(self.home / "workflow-support/cases.sqlite")
+        self.addCleanup(journal.close)
+        journal.execute("CREATE TABLE dispositions(id TEXT PRIMARY KEY, finding TEXT NOT NULL)")
+        journal.execute("INSERT INTO dispositions VALUES ('old','Historical finding')")
+        journal.commit()
+        for outcome in ["duplicate", "supplementary"]:
+            self.add_case(outcome)
+            args = ["close", "--case", outcome, "--outcome", outcome]
+            for related in [outcome, "missing"]:
+                self.assertNotEqual(self.cli(*args, "--related-case", related).returncode, 0)
+            result = self.cli(*args, "--related-case", "old")
+            self.assertEqual(result.returncode, 0, result.stderr)
+        self.add_case("new")
+        self.assertNotEqual(self.cli("close", "--case", "new").returncode, 0)
+        self.assertEqual(self.cli("close", "--case", "new", "--outcome", "non-method").returncode, 0)
+        self.assertNotEqual(self.cli("close", "--case", "old", "--outcome", "non-method").returncode, 0)
+        records = {row["id"]: row["disposition"] for row in json.loads(self.cli("cases").stdout)}
+        self.assertEqual(records["old"], "Historical finding")
+        self.assertIn("Outcome: non-method", records["new"])
+        for outcome in ["supplementary", "duplicate"]:
+            self.assertIn(f"Outcome: {outcome}", records[outcome])
+            self.assertIn("Related case: old", records[outcome])
 
 
 if __name__ == "__main__":

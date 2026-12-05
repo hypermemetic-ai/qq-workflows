@@ -5,8 +5,10 @@ from contextlib import closing
 import json
 import os
 from pathlib import Path
+import shlex
 import sqlite3
 import sys
+from urllib.parse import urlparse
 
 
 def registry(home):
@@ -22,9 +24,13 @@ def registry(home):
     return data
 
 
-def database(home):
-    uri = (home / "userdata/statev2.sqlite").resolve().as_uri() + "?mode=ro"
+def readonly_database(path):
+    uri = path.resolve().as_uri() + "?mode=ro"
     return closing(sqlite3.connect(uri, uri=True, timeout=2))
+
+
+def database(home):
+    return readonly_database(home / "userdata/statev2.sqlite")
 
 
 def native_thread(db, session):
@@ -68,7 +74,15 @@ def passage(source):
     last = next((i for i in range(first, len(lines)) if source["end"] in lines[i]), None)
     if last is None:
         raise ValueError(f"missing end anchor {source['end']!r} after line {first+1} in {path}")
-    return f"{source['scope']} ({path}, line {first+1})\n" + "\n".join(lines[first:last+1])
+    text = f"{source['scope']} ({path}, line {first+1})\n" + "\n".join(lines[first:last+1])
+    # A short route must change when its underlying method changes too.
+    for name in source.get("methods", []):
+        method = Path(name).expanduser()
+        if not method.is_absolute():
+            raise ValueError(f"method path must be absolute: {method}")
+        digest = hashlib.sha256(method.read_bytes()).hexdigest()
+        text += f"\nMethod: {method} (SHA-256 {digest})"
+    return text
 
 
 def cases(home, config, db):
@@ -94,10 +108,48 @@ def inbox_rows(home, config, db):
     path = home / "workflow-support/cases.sqlite"
     closed = {}
     if path.exists():
-        with closing(dispositions(home)) as journal:
+        with readonly_database(path) as journal:
             if journal.execute("SELECT 1 FROM sqlite_master WHERE name='dispositions'").fetchone():
                 closed = dict(journal.execute("SELECT id, finding FROM dispositions"))
     return [(key, body, closed.get(key)) for key, body in rows]
+
+
+def architect_passages(home, db, thread, session, profile):
+    """Only a parent running the configured T3 architect profile gets its reminders."""
+    row = db.execute("""
+        SELECT t.provider_instance_id, p.provider_instance_id, t.project_id,
+               json_extract(p.payload_json, '$.nativeThreadRef.nativeId')
+          FROM orchestration_v2_projection_threads t JOIN orchestration_v2_projection_provider_threads p
+            ON p.provider_thread_id=t.active_provider_thread_id AND p.thread_id=t.thread_id
+         WHERE t.thread_id=? AND t.deleted_at IS NULL AND t.archived_at IS NULL
+           AND coalesce(json_extract(t.payload_json, '$.lineage.relationshipToParent'), '') != 'subagent'
+        """, (thread,)).fetchone()
+    if not row or row[0] != row[1] or row[2] in profile.get('excludedProjects', []):
+        return []
+    if session and row[3] and row[3] != session:
+        return []
+    settings = json.loads((home / "userdata/settings.json").read_text(encoding="utf-8-sig"))
+    instance = settings.get("providerInstances", {}).get(row[0], {})
+    if instance.get("driver") != "claudeAgent":
+        return []
+    args = shlex.split(instance.get("config", {}).get("launchArgs", ""))
+    selected = ""
+    for i, arg in enumerate(args):
+        if arg == "--append-system-prompt-file" and i + 1 < len(args):
+            selected = args[i + 1]
+        elif arg.startswith("--append-system-prompt-file="):
+            selected = arg.split("=", 1)[1]
+    if not selected or Path(selected).resolve() != Path(profile["path"]).resolve():
+        return []
+    return profile["passages"]
+
+
+def actor_sources(home, db, config, bound, thread, session, lifecycle):
+    sources = [source for source in config["seats"].get(bound, [])
+               if not source.get("seatOnly") or (lifecycle and thread == bound)]
+    if lifecycle and config.get("architectProfile"):
+        sources.extend(architect_passages(home, db, thread, session, config["architectProfile"]))
+    return sources
 
 
 def render(home, thread=None, session=None, inbox_summary=False, recipient=None):
@@ -111,10 +163,11 @@ def render(home, thread=None, session=None, inbox_summary=False, recipient=None)
                 raise ValueError("hook thread and provider session identify different T3 threads")
             thread = mapped or thread
         bound = seat(db, thread, config["seats"])
-        if not bound or (recipient and seat(db, recipient, config["seats"]) != bound):
+        if recipient and (not bound or seat(db, recipient, config["seats"]) != bound):
             return ""
+        sources = actor_sources(home, db, config, bound, thread, session, inbox_summary and not recipient)
         parts = []
-        for source in config["seats"][bound]:
+        for source in sources:
             try:
                 parts.append(passage(source))
             except (ValueError, OSError) as exc:
@@ -153,12 +206,102 @@ def hook_context(home, thread, event):
         db.execute("INSERT OR REPLACE INTO delivered VALUES (?,?)", (session, fingerprint))
     return text
 
+
+def hook_evidence(home, config, db, thread, source_path, marker):
+    row = db.execute("""
+        SELECT json_extract(p.payload_json, '$.nativeThreadRef.nativeId')
+          FROM orchestration_v2_projection_threads t
+          JOIN orchestration_v2_projection_provider_threads p
+            ON p.provider_thread_id=t.active_provider_thread_id AND p.thread_id=t.thread_id
+         WHERE t.thread_id=? AND t.deleted_at IS NULL AND t.archived_at IS NULL
+           AND json_extract(p.payload_json, '$.nativeThreadRef.strength')='strong'
+        """, (thread,)).fetchone()
+    if not row or not row[0] or native_thread(db, row[0]) != thread:
+        raise ValueError(f"no unique active native session for {thread}")
+    session = row[0]
+    bound = seat(db, thread, config["seats"])
+    text = render(home, thread, session, inbox_summary=True)
+    # Check real passages. An inbox count or an unavailable-source notice can also have a receipt.
+    matched = False
+    sources = actor_sources(home, db, config, bound, thread, session, True)
+    for source in sources:
+        part = passage(source)
+        if part not in text:
+            raise ValueError(f"registered passage missing from hook text for {thread}")
+        if Path(source["path"]).expanduser() == Path(source_path) and marker in part.partition("\n")[2]:
+            matched = True
+    if not matched:
+        raise ValueError(f"no delivered passage for {thread} contains the specified source and marker")
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    with readonly_database(home / "workflow-support/delivered.sqlite") as cache:
+        received = cache.execute("SELECT digest FROM delivered WHERE session=?", (session,)).fetchone()
+    if received != (digest,):
+        raise ValueError(f"no current hook receipt for {thread}")
+    return f"Local hook verified: {thread}, session {session}, SHA-256 {digest}\nSource: {source_path}\nMarker: {marker}"
+
+
+def operator_evidence(mechanism, actor, method, artifact, rationale, result):
+    if mechanism not in ("other-host", "non-hook"):
+        raise ValueError("--operator mechanism must be other-host or non-hook")
+    parsed = urlparse(artifact)
+    if not (parsed.scheme and parsed.netloc):
+        path = Path(artifact)
+        if not path.is_absolute() or not path.is_file() or not path.stat().st_size:
+            raise ValueError("supply a verification artifact URL or a nonempty file at an absolute path")
+    return (f"Operator-verified {mechanism}: {actor}\nMethod: {method}\nVerification artifact: {artifact}"
+            f"\nRationale: {rationale}\nVerification result: {result}")
+
+
+def closure_finding(home, config, db, args, finding):
+    if not finding or not args.outcome:
+        raise ValueError("close requires --outcome and a finding on stdin")
+    case_ids = {key for key, _ in cases(home, config, db)}
+    if args.case not in case_ids:
+        raise ValueError("supply a delivered case ID")
+    evidence = [f"Outcome: {args.outcome}", finding]
+    if args.outcome == "adopted":
+        if args.related_case or not args.trial or not (args.hook or args.operator):
+            raise ValueError("adopted requires --trial and evidence from --hook or --operator")
+        for fields in [args.trial, *args.hook, *args.operator]:
+            if not all(field.strip() for field in fields):
+                raise ValueError("evidence fields must be nonempty")
+        evidence.append(f"Failure case or artifact: {args.trial[0]}\nTrial result: {args.trial[1]}")
+        evidence.extend(hook_evidence(home, config, db, *fields) for fields in args.hook)
+        evidence.extend(operator_evidence(*fields) for fields in args.operator)
+    else:
+        if args.trial or args.hook or args.operator:
+            raise ValueError("trial and delivery evidence flags belong to an adopted outcome")
+        if args.outcome in ("duplicate", "supplementary"):
+            if args.related_case == args.case or args.related_case not in case_ids:
+                raise ValueError("supply a different delivered --related-case")
+            evidence.append(f"Related case: {args.related_case}")
+        elif args.related_case:
+            raise ValueError("--related-case belongs to a duplicate or supplementary outcome")
+    return "\n".join(evidence)
+
+
+def close_case(home, config, db, args, finding):
+    with closing(dispositions(home)) as journal, journal:
+        # The receiving seat's delivered text includes the count before this closure.
+        # Serialize closures so another close cannot change that count during verification.
+        journal.execute("BEGIN IMMEDIATE")
+        record = closure_finding(home, config, db, args, finding)
+        journal.execute("CREATE TABLE IF NOT EXISTS dispositions(id TEXT PRIMARY KEY, finding TEXT NOT NULL)")
+        journal.execute("INSERT INTO dispositions(id, finding) VALUES (?,?)", (args.case, record))
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("operation", choices=["hook", "context", "route", "cases", "close"])
     p.add_argument("--thread", default=os.getenv("T3CODE_THREAD_ID"))
     p.add_argument("--case")
+    p.add_argument("--outcome", choices=["adopted", "supplementary", "duplicate", "non-method"])
+    p.add_argument("--related-case")
+    p.add_argument("--trial", nargs=2, metavar=("ARTIFACT", "RESULT"))
+    p.add_argument("--hook", nargs=3, action="append", default=[], metavar=("THREAD", "SOURCE", "MARKER"))
+    p.add_argument("--operator", nargs=6, action="append", default=[],
+                   metavar=("MECHANISM", "ACTOR", "METHOD", "ARTIFACT", "RATIONALE", "RESULT"))
     p.add_argument("--recipient", help="only disclose to a worker of the same seat")
     args = p.parse_args()
     home = Path(os.getenv("T3CODE_HOME") or Path.home() / ".t3")
@@ -182,16 +325,12 @@ def main():
         if args.thread != inbox["threadId"]:
             raise ValueError("case review belongs to the receiving workflow seat")
         with database(home) as db:
-            rows = inbox_rows(home, config, db)
-        if args.operation == "cases":
-            print(json.dumps([dict(id=k, report=v, disposition=d) for k, v, d in rows]))
-            return
-        finding = sys.stdin.buffer.read().decode("utf-8-sig").strip()
-        if not finding or args.case not in {k for k, _, _ in rows}:
-            raise ValueError("supply a delivered case ID and its evidenced disposition on stdin")
-        with closing(dispositions(home)) as journal, journal:
-            journal.execute("CREATE TABLE IF NOT EXISTS dispositions(id TEXT PRIMARY KEY, finding TEXT NOT NULL)")
-            journal.execute("INSERT OR REPLACE INTO dispositions VALUES (?,?)", (args.case, finding))
+            if args.operation == "cases":
+                rows = inbox_rows(home, config, db)
+                print(json.dumps([dict(id=k, report=v, disposition=d) for k, v, d in rows]))
+            else:
+                finding = sys.stdin.buffer.read().decode("utf-8-sig").strip()
+                close_case(home, config, db, args, finding)
 
 
 if __name__ == "__main__":
