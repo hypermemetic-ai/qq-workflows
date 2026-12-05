@@ -4,7 +4,7 @@
 
 Put the reference and the assembled character beside each other at the same usable scale. State the camera, light and version in the image. Supply a full-size crop when the material or anatomy occupies a few pixels in a sheet. Include at least the view that motivated the change. Choose the other views and movement to reveal its likely cost. Compare before and after on the same renderer and card. A light sweep reveals painted or misplaced highlights. A short turn reveals depth that a contact sheet can hide.
 
-Before involving the owner, look at the *whole* at ordinary size. Describe what your eye goes to first. Ask whether a person seeing the picture cold could tell what it is, who it is, and what expression it carries. Then inspect the overlay, measurements and technical checks. Record an internal preference as an agent judgment. A visually rejected result can still yield an excellent camera match or a reliable edit operation.
+When judging the finished character, look at the *whole* at ordinary size. Describe what your eye goes to first. Ask whether a person seeing the picture cold could tell what it is, who it is, and what expression it carries. Then inspect the overlay, measurements and technical checks. Record an internal preference as an agent judgment. A visually rejected result can still yield an excellent camera match or a reliable edit operation.
 
 ## Running an independent review
 
@@ -20,11 +20,13 @@ When garments or their settings change in parallel, name one integrator and keep
 
 Give every maker the same outfit revision as a control. Label each trial with that revision and the change it isolates. If another part advances during the trial, carry the chosen change onto the current outfit and repeat any fit or collision check affected by the new neighbour. Keep experimental variants and superseded renders with the study.
 
-For an outfit update, render the whole character standing and in the intended gameplay pose, such as guard in the game camera, beside the reference. Use the same outfit revision for both. Have the build or render record the pose-specific inputs it actually loaded, including any packed mesh or cached drape. Before sending the board, compare those inputs with the current outfit revision. Check a visible feature that distinguishes each changed part, such as cuff height or the direction of the belt tails. A matching filename can still load an earlier tie. If a part is stale, a source is unverified or a required pose is missing, keep the board internal and give the integrator the discrepancy. A request for a particular old picture or part trial can be answered directly with its revision and scope.
+For a whole-outfit verdict, render the whole character standing and in the intended gameplay pose, such as guard in the game camera, beside the reference. Use the same outfit revision for both. Have the build or render record the pose-specific inputs it actually loaded, including any packed mesh or cached drape. Before sending the board, compare those inputs with the current outfit revision. Check a visible feature that distinguishes each changed part, such as cuff height or the direction of the belt tails. A matching filename can still load an earlier tie. A useful part trial can go straight to the owner. Say what to look at and flag anything in view that could be mistaken for the current outfit. Give assembly discrepancies to the integrator.
 
-### Before showing a worn outfit
+<a id="before-showing-a-worn-outfit"></a>
 
-For work split between makers, start the visual review on the [verified assembly](#assemble-parallel-garment-changes).
+### Judging the assembled outfit
+
+For a readiness decision on work split between makers, start the visual review on the [verified assembly](#assemble-parallel-garment-changes).
 
 Give a fresh reviewer the assembled outfit and a properly worn reference, before the previous version, edit list or measurements. Start at the pixel size the owner will see. Ask “Would you show this? What draws your eye first, and where can I see the difference?” Keep that first answer. A pass on sleeve length can leave a crease at the shoulder as the most conspicuous thing in the picture.
 
@@ -38,7 +40,7 @@ Close a visible fault when the matched view shows the correction at the owner's 
 
 ### Reviewing cotton in motion
 
-For a decision about showing the assembled garment, start with the [whole outfit](#before-showing-a-worn-outfit).
+For a decision about showing the assembled garment, start with the [whole outfit](#judging-the-assembled-outfit).
 
 Play the complete move at normal speed and native pixel size, with the control beside it in both the play and reverse cameras. For each camera, make a strip of the hems and waistband across **every frame** (for a jacket, follow the cuffs and lower hem). Keep the frame numbers and open any suspect crop in the full view. This caught a ragged inner hem and a sawtooth gather between the maker's chosen frames.
 
