@@ -18,6 +18,14 @@ When fitting a garment to another body from one view, measure the original on it
 
 Judge belts and folds at torso size as well as in detail. Separate belt path, cross-section and knot construction. Show the same motion under garment material and plain light to distinguish a deformation fault from a baked fold. Record where any pose corrective starts, peaks and releases. Geometric clearance and screen-space silhouette answer different questions.
 
+### Before fitting a sewn garment
+
+Lay the flat pattern beside the maker's or governing body's construction drawing. Trace which panels are cut in one piece, where the seams cross the body, where the sleeve joins and which regions are reinforced. A set-in sleeve and a T-cut with continuous cloth over the shoulder can look similar while held in place. In a released jacket, the tailored pattern sprang back into a diagonal fold across the back and the collar lifted off the neck. Cutting the upper panel over the shoulder and joining the sleeve farther down removed the diagonal and seated the collar at rest. When a correction lasts only as long as a grip holds it, recheck the pattern's rest shape before fitting again.
+
+For the fit at rest, choose front, side and back studio photos of the garment properly worn. Match the wearer's pose before judging the back and shoulders. Hands on hips draw cloth across the shoulder blades differently from arms hanging loose. Reserve competition and action photos for questions about movement or how a grip pulls the garment open.
+
+Dress the model at rest as a wearer would. For a belted jacket, hold the ends, square the fronts, draw the belt and release the dressing grips. Track the same cloth points at the collar, shoulder or hem before and after release to measure what slips. Carry that released state into the next pose by moving the body inside the running cloth simulation. Dressing the model afresh in the action pose would erase the displacement the pose change is meant to reveal.
+
 ### Heavy cotton in motion
 
 Look for soft turns where fabric gathers or bears weight, and for sag where it hangs free. Use references to size the cut and check whether the finished drape is plausible. Let the posed body and fabric determine where each fold falls. A quiet, smooth panel is preferable to a field of sharp crinkles. Heavy-fabric settings and a doubled hem helped the edge keep its weight in motion.
