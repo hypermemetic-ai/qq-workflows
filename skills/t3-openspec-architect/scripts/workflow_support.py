@@ -303,7 +303,10 @@ def main():
     p.add_argument("--operator", nargs=6, action="append", default=[],
                    metavar=("MECHANISM", "ACTOR", "METHOD", "ARTIFACT", "RATIONALE", "RESULT"))
     p.add_argument("--recipient", help="only disclose to a worker of the same seat")
+    p.add_argument("--lifecycle", action="store_true", help="inspect session hook context without recording delivery")
     args = p.parse_args()
+    if args.lifecycle and (args.operation != "context" or args.recipient):
+        p.error("--lifecycle is for inspecting context for the session itself")
     home = Path(os.getenv("T3CODE_HOME") or Path.home() / ".t3")
     if args.operation == "hook":
         event = json.load(sys.stdin.buffer)
@@ -313,7 +316,7 @@ def main():
             print(json.dumps({"hookSpecificOutput": {"hookEventName": event["hook_event_name"],
                                                     "additionalContext": context}}))
     elif args.operation == "context":
-        print(render(home, args.thread, recipient=args.recipient))
+        print(render(home, args.thread, recipient=args.recipient, inbox_summary=args.lifecycle))
     else:
         config = registry(home)
         if not config:
