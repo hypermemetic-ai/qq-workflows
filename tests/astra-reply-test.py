@@ -12,6 +12,7 @@ module_path = (Path(__file__).resolve().parents[1] / "skills/t3-openspec-archite
 spec = importlib.util.spec_from_file_location("astra_reply", module_path)
 astra = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(astra)
+invoke = astra.invoke
 
 
 def message(n, text):
@@ -161,6 +162,30 @@ class ReplyTest(unittest.TestCase):
         self.assertIn("unavailable", self.payload["context_status"])
         self.review("recovered", answer={"reply": "It was verified."})
         self.assertIsNone(self.invoke.call_args.args[2])
+
+    def test_runs_as_the_account_the_provider_names(self):
+        settings = self.folder / "userdata/settings.json"
+        settings.parent.mkdir()
+        for config, home in (({}, "unchanged"), ({"homePath": " /direct "}, "/direct"),
+                             ({"homePath": "/direct", "shadowHomePath": "/overlay"}, "/overlay")):
+            settings.write_text(json.dumps({"providerInstances": {"codex": {
+                "config": {"binaryPath": "/bin/codex", **config}}}}))
+            with patch.dict(astra.os.environ, {"CODEX_HOME": "unchanged"}):
+                self.assertEqual(astra.codex_command(self.folder), ["/bin/codex"])
+                self.assertEqual(astra.os.environ["CODEX_HOME"], str(Path(home)))
+
+    def test_a_refused_turn_gives_the_provider_reason(self):
+        limit = "You've hit your usage limit. Try again on the 12th."
+        events = [{"type": "thread.started", "thread_id": "x"}, {"type": "error", "message": limit},
+                  {"type": "turn.failed", "error": {"message": limit}}]
+        refused = Mock(returncode=1, stderr=b"", stdout="\n".join(map(json.dumps, events)).encode() + b"\nnot json\n")
+        silent = Mock(returncode=3, stderr=b" ", stdout=b"")
+        with patch.object(astra.subprocess, "run", side_effect=[refused, silent]):
+            with self.assertRaises(RuntimeError) as raised:
+                invoke(["codex"], self.folder, None, {})
+            self.assertEqual(str(raised.exception), "Codex failed: " + limit)
+            with self.assertRaisesRegex(RuntimeError, "exit status 3 with no message"):
+                invoke(["codex"], self.folder, None, {})
 
     def test_refresh_after_draft_traffic_finishes_a_decision(self):
         with patch.object(astra, "DRAFT_REFRESH_CHARS", 4):
