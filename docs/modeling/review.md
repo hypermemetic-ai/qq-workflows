@@ -20,7 +20,7 @@ When garments or their settings change in parallel, name one integrator and keep
 
 <a id="an-estimate-names-its-scope"></a>
 
-When asking for or reporting what it takes to put clothing into the game, say whether the figure covers a part or the outfit. For a part estimate, name the part. For an outfit estimate, open the outfit record, link it in the hand-off, and include any accepted motion the game cannot yet play, even on parts nobody is changing. A film from a player that lacks such a motion says in the picture what to judge and what is missing.
+When asking for or reporting what it takes to put clothing into the game, say whether the figure covers a part or the outfit. For a part estimate, name the part. For an outfit estimate, open the outfit record, link it in the hand-off, and include any accepted motion the game cannot yet play, even on parts nobody is changing. A picture or film for the owner shows the character's accepted body and gameplay pose. Before sending, check it against the last accepted picture of the same view. A build's defaults can be older than either. A picture or film from a player that lacks such a motion, or the accepted body or pose, says in the picture what to judge and what is missing.
 
 Give every maker the same outfit revision as a control. Label each trial with that revision and the change it isolates. If another part advances during the trial, carry the chosen change onto the current outfit and repeat any fit or collision check affected by the new neighbour. Keep experimental variants and superseded renders with the study.
 
