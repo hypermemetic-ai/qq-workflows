@@ -85,6 +85,23 @@ class Delivery(unittest.TestCase):
                          [f"Incident {n}" for n in reversed(range(2, 26))])
         self.assertEqual(reports.recent(self.home, "other"), [self.topic])
 
+    def test_same_topic_after_delivery_is_a_new_occurrence(self):
+        first = self.enqueue(run="run-1")
+        with patch.object(reports.subprocess, "run", side_effect=self.send):
+            reports.drain(self.home, False)
+            # The advisor names a later incident after the delivered one.
+            second = self.enqueue(run="run-2", topic="  tool MISSED on input")
+            self.assertNotEqual(second, first)
+            self.assertEqual(self.enqueue(run="run-3"), second)  # collapses until delivered
+            self.assertEqual(self.pending(self.home), 1)
+            reports.drain(self.home, False)
+        self.assertEqual((self.pending(self.home), len(self.calls)), (0, 2))
+        self.assertNotIn("Occurrence:", self.calls[0])
+        self.assertIn(f"Astra advisor {second}", self.calls[1])
+        self.assertIn("Occurrence: 2 (earlier reports under this topic were delivered)", self.calls[1])
+        self.assertIn("Run: run-2", self.calls[1])
+        self.assertEqual(reports.recent(self.home, "architect"), ["tool MISSED on input"])
+
     def test_no_receipt_after_projection_retries_once_and_closes_stable_id(self):
         case = self.enqueue(self.peer, run=None)
         def transport(host, request):

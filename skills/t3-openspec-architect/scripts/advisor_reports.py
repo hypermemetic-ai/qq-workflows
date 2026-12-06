@@ -49,10 +49,20 @@ def limited(value, size):
     return value.strip()
 
 
-def identity(environment, thread, topic):
-    incident = " ".join(topic.casefold().split())
-    key = json.dumps([environment, thread, incident]).encode()
-    return "advisor-" + hashlib.sha256(key).hexdigest()
+def incident(topic):
+    return " ".join(topic.casefold().split())
+
+
+def identity(environment, thread, topic, occurrence=1):
+    parts = [environment, thread, incident(topic)] + ([occurrence] if occurrence > 1 else [])
+    return "advisor-" + hashlib.sha256(json.dumps(parts).encode()).hexdigest()
+
+
+def occurrence_of(packet):
+    value = packet.get("occurrence", 1)
+    if type(value) is not int or value < 1:
+        raise ValueError("invalid advisor report occurrence")
+    return value
 
 
 def enqueue(home, thread, run, draft_path, topic, finding):
@@ -61,8 +71,16 @@ def enqueue(home, thread, run, draft_path, topic, finding):
     packet = dict(environment=limited(environment, 256), thread=limited(thread, 512),
                   run=limited(run, 512) if run is not None else None,
                   draft=limited(str(draft_path), 4096), topic=topic, finding=limited(finding, 1600))
-    key = identity(packet["environment"], packet["thread"], topic)
     with closing(outbox(home)) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        # Reports of one incident collapse until it is delivered. The same name
+        # after delivery is a new occurrence, and the inbox must receive it.
+        handed = sum(1 for (name,) in db.execute(
+            "SELECT topic FROM reports WHERE thread=? AND delivered=1", (packet["thread"],))
+            if incident(name) == incident(topic))
+        if handed:
+            packet["occurrence"] = handed + 1
+        key = identity(packet["environment"], packet["thread"], topic, handed + 1)
         db.execute("""INSERT INTO reports(id, thread, topic, packet) VALUES (?, ?, ?, ?)
                       ON CONFLICT(id) DO NOTHING""", (key, packet["thread"], topic, json.dumps(packet)))
     return key
@@ -72,8 +90,12 @@ def recent(home, thread):
     if not (home / "advisor-reports/outbox.sqlite").exists():
         return []
     with closing(outbox(home)) as db:
-        return [topic for topic, in db.execute(
+        topics = [topic for topic, in db.execute(
             "SELECT topic FROM reports WHERE thread=? ORDER BY rowid DESC LIMIT 24", (thread,))]
+    latest = {}
+    for topic in topics:
+        latest.setdefault(incident(topic), topic)
+    return list(latest.values())
 
 
 def source_exchange(home, request):
@@ -106,7 +128,8 @@ def deliver(home, support, inbox, packet, source):
     key = packet["id"]
     thread = limited(packet["thread"], 512)
     topic = limited(packet["topic"], 120)
-    if packet["environment"] != source or identity(source, thread, topic) != key:
+    occurrence = occurrence_of(packet)
+    if packet["environment"] != source or identity(source, thread, topic, occurrence) != key:
         raise ValueError("advisor report identity differs from its source")
     if source == inbox["environmentId"] and thread == inbox["threadId"]:
         return  # A report about handling this inbox must never wake itself.
@@ -114,7 +137,10 @@ def deliver(home, support, inbox, packet, source):
     report = (f"{header}\nReporter: Astra advisor for thread {thread} in environment {source}"
               f"\nRun: {limited(packet['run'], 512) if packet['run'] is not None else 'unavailable'}"
               f"\nSource draft (on reporting host): {limited(packet['draft'], 4096)}"
-              f"\nTopic: {topic}\nFinding: {limited(packet['finding'], 1600)}")
+              f"\nTopic: {topic}"
+              + (f"\nOccurrence: {occurrence} (earlier reports under this topic were delivered)"
+                 if occurrence > 1 else "")
+              + f"\nFinding: {limited(packet['finding'], 1600)}")
     # A queued message is projected before the CLI acknowledges the send. Recover
     # the original delivery if this process or SSH died before the source got its ACK.
     with support.database(home) as db:
