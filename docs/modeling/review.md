@@ -18,6 +18,10 @@ Use the reviewer’s words to locate the evidence. Check a reported defect again
 
 When garments or their settings change in parallel, name one integrator and keep one versioned outfit record in the project notebook. For each part and pose, pin the editable source, settings and the exact version used to build it. Keep the last verified assembly available. When a part is accepted for a given pose, assign its integration in the same step. Mark it pending until the integrator has built and verified it in the outfit. A standing fit can be ready while its game pose is still missing.
 
+<a id="an-estimate-names-its-scope"></a>
+
+When asking for or reporting what it takes to put clothing into the game, say whether the figure covers a part or the outfit. For a part estimate, name the part. For an outfit estimate, open the outfit record, link it in the hand-off, and include any accepted motion the game cannot yet play, even on parts nobody is changing. A film from a player that lacks such a motion says in the picture what to judge and what is missing.
+
 Give every maker the same outfit revision as a control. Label each trial with that revision and the change it isolates. If another part advances during the trial, carry the chosen change onto the current outfit and repeat any fit or collision check affected by the new neighbour. Keep experimental variants and superseded renders with the study.
 
 For a whole-outfit verdict, render the whole character standing and in the intended gameplay pose, such as guard in the game camera, beside the reference. Use the same outfit revision for both. Have the build or render record the pose-specific inputs it actually loaded, including any packed mesh or cached drape. Before sending the board, compare those inputs with the current outfit revision. Check a visible feature that distinguishes each changed part, such as cuff height or the direction of the belt tails. A matching filename can still load an earlier tie. A useful part trial can go straight to the owner. Say what to look at and flag anything in view that could be mistaken for the current outfit. Give assembly discrepancies to the integrator.
