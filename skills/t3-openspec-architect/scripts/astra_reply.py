@@ -198,6 +198,9 @@ def failure(proc):
     return text[-1200:] or f"exit status {proc.returncode} with no message"
 
 
+INVISIBLE = dict.fromkeys(map(ord, "\u200b\u2060\ufeff"))
+
+
 def invoke(command, cwd, session, payload):
     output = cwd / "last-reply.txt"
     output.unlink(missing_ok=True)
@@ -222,7 +225,8 @@ def invoke(command, cwd, session, payload):
     completed = next(e for e in reversed(events) if e["type"] == "turn.completed")
     if session and session != session_id:
         raise RuntimeError("Codex resumed a different session")
-    reply = output.read_text(encoding="utf-8").strip()
+    # A zero-width space inside a link target breaks the link without showing.
+    reply = output.read_text(encoding="utf-8").translate(INVISIBLE).strip()
     if not reply:
         raise RuntimeError("Codex returned an empty reply")
     return session_id, reply, completed.get("usage", {})

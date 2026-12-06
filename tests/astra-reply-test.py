@@ -187,6 +187,17 @@ class ReplyTest(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "exit status 3 with no message"):
                 invoke(["codex"], self.folder, None, {})
 
+    def test_invisible_characters_do_not_reach_the_owner(self):
+        thread = "00000000-0000-4000-8000-000000000001"
+        events = [{"type": "thread.started", "thread_id": thread}, {"type": "turn.completed", "usage": {}}]
+
+        def run(args, **kwargs):
+            (kwargs["cwd"] / "last-reply.txt").write_text("\ufeff[film](\u200b/home/a\u2060b.mp4) \u200d\n", encoding="utf-8")
+            return Mock(returncode=0, stderr=b"", stdout="\n".join(map(json.dumps, events)).encode())
+
+        with patch.object(astra.subprocess, "run", side_effect=run):
+            self.assertEqual(invoke(["codex"], self.folder, None, {}), (thread, "[film](/home/ab.mp4) \u200d", {}))
+
     def test_refresh_after_draft_traffic_finishes_a_decision(self):
         with patch.object(astra, "DRAFT_REFRESH_CHARS", 4):
             self.review("long draft", consult=True, answer={"check": "Inspect the source."})
