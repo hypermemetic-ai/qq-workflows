@@ -27,6 +27,15 @@ def digest(value):
 
 
 def codex_command(t3_home):
+    # An owner-local replacement for Codex, e.g. a bridge to an API grant when the
+    # subscriptions are spent: a JSON list naming a program that accepts the same
+    # `exec` arguments and prints the same events.
+    override = t3_home / "astra-reply/command.json"
+    if override.exists():
+        command = json.loads(override.read_text(encoding="utf-8"))
+        if not (isinstance(command, list) and command and all(isinstance(x, str) and x for x in command)):
+            raise ValueError("astra-reply/command.json must be a nonempty list of strings")
+        return command
     settings = json.loads((t3_home / "userdata/settings.json").read_text(encoding="utf-8-sig"))
     instance = settings["providerInstances"]["codex"]
     if instance.get("enabled") is False:

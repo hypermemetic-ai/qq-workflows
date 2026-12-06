@@ -29,7 +29,9 @@ Opus is the default architect. On every turn with Opus or Fable, including
 questions and short acknowledgments, the parent pipes its draft to the skill’s
 [reply helper](../skills/t3-openspec-architect/scripts/astra_reply.py).
 The helper runs the configured Codex executable with `gpt-6.2-astra` at medium
-reasoning effort. Each parent conversation gets its own saved Codex session.
+reasoning effort. A JSON list in `<T3 home>/astra-reply/command.json` replaces
+that executable with an owner-local program taking the same `exec` arguments,
+such as a bridge to an API grant. Each parent conversation gets its own saved Codex session.
 The helper reads the owner's mobile and web messages from the parent’s T3 history. It supplies recent originals, recalls earlier excerpts relevant to the draft and sends new words on subsequent calls. Heavy worker traffic does not displace that history. A changed history or a long accumulation of architect drafts starts a fresh owner-based context between decisions. If the history is temporarily unavailable the advisor gets that limitation explicitly.
 
 Opus and Fable share the same role, at extra-high effort by default. Use the same writer privately with `--consult` before a consequential assignment or another costly round. It can clear the direction, challenge its fit with the owner's intent, request a factual check, or write a focused question when only the owner can settle a consequential preference. The architect acts on the result and owns technical decisions. Independent work continues during an owner decision. Routine work needs no extra advisor turn. In either mode Astra can attach a private workflow finding. The helper queues it locally, a separate delivery job routes it to the configured Workflows inbox, and the architect receives the ordinary answer. Workflows verifies what happened before proposing a change. See the [architect instructions](t3-architect-instructions.md).

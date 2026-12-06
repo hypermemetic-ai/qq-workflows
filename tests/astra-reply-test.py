@@ -174,6 +174,17 @@ class ReplyTest(unittest.TestCase):
                 self.assertEqual(astra.codex_command(self.folder), ["/bin/codex"])
                 self.assertEqual(astra.os.environ["CODEX_HOME"], str(Path(home)))
 
+    def test_an_owner_command_replaces_codex(self):
+        override = self.folder / "astra-reply/command.json"
+        override.parent.mkdir()
+        override.write_text(json.dumps(["/usr/bin/python3", "-I", "/opt/bridge.py"]))
+        with patch.dict(astra.os.environ, {"CODEX_HOME": "unchanged"}):
+            self.assertEqual(astra.codex_command(self.folder), ["/usr/bin/python3", "-I", "/opt/bridge.py"])
+            self.assertEqual(astra.os.environ["CODEX_HOME"], "unchanged")
+        override.write_text("[]")
+        with self.assertRaises(ValueError):
+            astra.codex_command(self.folder)
+
     def test_a_refused_turn_gives_the_provider_reason(self):
         limit = "You've hit your usage limit. Try again on the 12th."
         events = [{"type": "thread.started", "thread_id": "x"}, {"type": "error", "message": limit},
