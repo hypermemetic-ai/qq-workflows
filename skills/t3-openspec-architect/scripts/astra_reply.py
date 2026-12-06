@@ -1,6 +1,7 @@
 """Return Astra's reply as JSON. One local Codex conversation per T3 parent thread."""
 import argparse
 import contextlib
+from datetime import datetime, timezone
 import hashlib
 import importlib.util
 import json
@@ -348,7 +349,9 @@ def review(folder, snapshot, architect, draft, command, *, consult=False, saved_
                                               draft, remembered)
         draft_chars = (state.get("draft_chars", 0) if session else 0) + len(draft)
         payload = {"architect": architect, "owner_messages": recent, "earlier_owner_excerpts": older,
-                   "draft": draft, "mode": "private consultation" if consult else "write owner reply"}
+                   "draft": draft, "mode": "private consultation" if consult else "write owner reply",
+                   # Without the present, the owner's last message reads as current however old it is.
+                   "now": datetime.now(timezone.utc).isoformat(timespec="seconds")}
         if snapshot is None:
             payload["context_status"] = "Owner history unavailable; use only attributed evidence in the draft."
         allowed = {"check", "reconsider", "ask_owner", "proceed" if consult else "reply"}
