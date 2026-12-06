@@ -32,8 +32,10 @@ def codex_command(t3_home):
     if instance.get("enabled") is False:
         raise ValueError("The Codex provider is disabled")
     # Sign in as the account T3 runs this provider on: an account-specific home
-    # keeps its own auth.json and links the rest to the shared Codex home.
-    account_home = (instance["config"].get("shadowHomePath") or "").strip()
+    # keeps its own auth.json and links the rest to the shared Codex home. A
+    # provider without one can name its Codex home directly.
+    config = instance["config"]
+    account_home = (config.get("shadowHomePath") or config.get("homePath") or "").strip()
     if account_home:
         os.environ["CODEX_HOME"] = str(Path(account_home).expanduser())
     binary = instance["config"].get("binaryPath") or shutil.which("codex")
@@ -178,6 +180,24 @@ def write_state(path, state):
     temp.replace(path)
 
 
+def failure(proc):
+    """Codex reports a refused turn, such as a spent account, as a JSON event on stdout."""
+    reasons = []
+    for line in proc.stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(event, dict):
+            continue
+        error = event if event.get("type") == "error" else event.get("error")
+        if isinstance(error, dict) and isinstance(error.get("message"), str):
+            reasons.append(error["message"].strip())
+    reasons.append(proc.stderr.decode(errors="replace").strip())
+    text = "\n".join(dict.fromkeys(reason for reason in reasons if reason))
+    return text[-1200:] or f"exit status {proc.returncode} with no message"
+
+
 def invoke(command, cwd, session, payload):
     output = cwd / "last-reply.txt"
     output.unlink(missing_ok=True)
@@ -195,7 +215,7 @@ def invoke(command, cwd, session, payload):
     proc = subprocess.run([*args, "-"], input=json.dumps(payload, ensure_ascii=False).encode(),
                           cwd=cwd, capture_output=True, timeout=180)
     if proc.returncode:
-        raise RuntimeError("Codex failed: " + proc.stderr.decode(errors="replace").strip()[-1200:])
+        raise RuntimeError("Codex failed: " + failure(proc))
     events = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
     started = next(e for e in events if e["type"] == "thread.started")
     session_id = str(UUID(started["thread_id"]))
