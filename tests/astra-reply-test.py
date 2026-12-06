@@ -142,6 +142,7 @@ class ReplyTest(unittest.TestCase):
         self.assertEqual(self.invoke.call_args.args[2], "session-1")
         self.review(answer={"reply": "The offline build will be ready Monday."})
         self.assertEqual(self.payload["mode"], "write owner reply")
+        self.assertRegex(self.payload["now"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00$")
         with self.assertRaises(ValueError):
             self.review("wrong mode", answer={"proceed": "ok"})
         with self.assertRaises(ValueError):
