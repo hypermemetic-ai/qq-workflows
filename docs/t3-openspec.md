@@ -219,7 +219,7 @@ match. A passage can also list absolute paths under `methods`. The hook includes
 the message prefix, list its original message ID in `existingCases` on the
 receiving host. Keep bindings and case evidence private.
 
-Private advisor cases enter this same inbox with an advisor incident ID and a pointer to the source draft on the reporting host. The advisor can report from either the writing or consultation path. Local recommendations, technical disagreements and routine fixes can stay within their project.
+Private advisor cases enter this same inbox with an advisor incident ID and a pointer to the source draft on the reporting host. Reports with the same topic from one seat collapse into one case until it is delivered. A later report under a delivered topic arrives as a new case marked with its occurrence number, so a repeat is never dropped. The advisor can report from either the writing or consultation path. Local recommendations, technical disagreements and routine fixes can stay within their project.
 
 On the Linux inbox host, install the service and timer templates from `config/advisor-reports/` in the user's systemd directory and enable `advisor-reports@local.timer`. For a Windows source install the same architect scripts there. Set `ADVISOR_REPORTS_SSH_HOST` and `ADVISOR_REPORTS_SOURCE_ENVIRONMENT` in the inbox host's private `~/.t3/workflow-support/advisor-pull.env`, using the operator's SSH destination and the Windows T3 environment ID. Enable `advisor-reports@pull.timer` after verifying the pinned SSH connection. Both registries must name the same Workflows inbox. The inbox host retries delivery while the source keeps unacknowledged cases. Check the receiving timer's journal if a report is delayed.
 
