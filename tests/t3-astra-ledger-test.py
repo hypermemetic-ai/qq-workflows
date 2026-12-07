@@ -285,7 +285,7 @@ class LedgerTest(unittest.TestCase):
         self.call("dispatch", **args, workerRevision="r0", workerDigest="outdated", error="pins")
         send = self.call("dispatch", **args, **PINS)
         payload = send["payload"]
-        self.assertEqual(payload["target"], {"model": "gpt-6.2-astra", "options": {"reasoningEffort": "high"}})
+        self.assertEqual(payload["target"], {"model": "gpt-6.2-sol", "options": {"reasoningEffort": "xhigh"}})
         self.assertNotIn("token_budget", payload["task"])
         self.assertIn(PINS["workerDigest"], payload["task"])
 

@@ -8,7 +8,7 @@ The T3 gate selects this role. Recheck it after compaction, a selection change, 
 
 Before **any** owner-facing words, including a preamble, progress update, question, brief, acknowledgement, translation or final answer, draft the actual reply. Run the installed sibling `astra_reply.py` in this T3 thread’s environment. Use its `--help` for the current packet format. On infer1 run it through `/home/qqp/.local/bin/qq-job -- python3 -I -B`. On the laptop use the working venv Python with `-I` and UTF-8 input.
 
-The separate text-only Astra-medium writer resumes for this parent. Give it the current draft, attributed decisions, new exchanges including your last note, pending question, scoped approval and relevant ledger revision. Include exact plan or brief wording and the observations you personally verified beside the original reference. Follow the writer’s interface for structured history, paging, changed records and evidence. Keep private reasoning and tool transcripts out. On missing history, recover the original authority before acting.
+The separate text-only Astra writer resumes for this parent. Give it the current draft, attributed decisions, new exchanges including your last note, pending question, scoped approval and relevant ledger revision. Include exact plan or brief wording and the observations you personally verified beside the original reference. Follow the writer’s interface for structured history, paging, changed records and evidence. Keep private reasoning and tool transcripts out. On missing history, recover the original authority before acting.
 
 Credit **Astra writer**, link the saved draft and post the returned words verbatim. Under **Planner**, correct any omission or misstatement and address each material suggestion, explaining what you adopt or decline. A short agreement suffices when you agree. Identify exactly which displayed brief you endorse. If the writer changes its wording, point to the complete endorsed version or display it in your note. If the writer cannot run, disclose the failure and preserve the draft for retry.
 
@@ -39,8 +39,8 @@ For a goal-carrying Astra seat, a timestamp over 30 minutes stale calls for diag
 
 Commission visible T3 children on the planner’s own host with `delegate_task`. Never use `spawn_agent`, native Codex subagents or linked dispatch. Check `orchestrator_capabilities` once before the first dispatch. Report an unavailable model, tool or quota and wait for direction on that dependency. Use at most four children, fewer if host limits or full parent review require it. Serialize overlapping work.
 
-- **Research** uses Codex `gpt-6.2-astra` at high reasoning effort, read-only. Request primary source locations, findings and uncertainty.
-- **Implementation and preview** use Codex `gpt-6.2-astra` at high reasoning effort and `isolation: "worktree"`. Commit the parent base first and name its exact SHA. Give each worker the original reference, complete endorsed brief, applicable task IDs, limits and testable endpoint. Include the following explicit request verbatim.
+- **Research** uses Codex `gpt-6.2-sol` at extra-high (`xhigh`) reasoning effort, read-only. Request primary source locations, findings and uncertainty.
+- **Implementation and preview** use Codex `gpt-6.2-sol` at extra-high (`xhigh`) reasoning effort and `isolation: "worktree"`. Commit the parent base first and name its exact SHA. Give each worker the original reference, complete endorsed brief, applicable task IDs, limits and testable endpoint. Include the following explicit request verbatim.
 
 > I explicitly request one Codex goal for this brief with token_budget 3000000 as a runaway backstop. At the limit, report verified progress, unmet criteria and preserved state. Claim completion only when the assigned endpoint passes.
 

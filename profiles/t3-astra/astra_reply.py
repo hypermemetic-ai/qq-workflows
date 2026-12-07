@@ -1,4 +1,4 @@
-"""Write one owner-facing reply in the parent thread's separate Astra-medium session."""
+"""Write one owner-facing reply in the parent thread's separate Astra writer session."""
 import argparse
 import contextlib
 import hashlib
@@ -13,7 +13,8 @@ import time
 from uuid import UUID
 
 BRIEF = Path(__file__).resolve().with_name("astra-reply.md")
-MODEL = "gpt-6.2-astra"
+MODEL = "gpt-6.2-sol"  # owner, 7 Dec 2026: Astra traffic runs on Sol at extra-high effort
+EFFORT = "xhigh"
 MAX_MESSAGES = 12
 MAX_CHARS = 24_000
 SCOPE = ("pending_question", "approval", "revision")
@@ -145,7 +146,7 @@ def invoke(command, env, folder, session, data, before_input):
     output.unlink(missing_ok=True)
     args = [*command, "-a", "never", "exec", "--ignore-user-config", "--skip-git-repo-check",
             "--sandbox", "read-only", "--json", "--model", MODEL, "-o", str(output),
-            "-c", 'model_reasoning_effort="medium"', "-c", 'web_search="disabled"',
+            "-c", f'model_reasoning_effort="{EFFORT}"', "-c", 'web_search="disabled"',
             "-c", "project_doc_max_bytes=0", "-c", "include_environment_context=false",
             "-c", "include_collaboration_mode_instructions=false",
             "-c", "model_instructions_file=" + json.dumps(str(BRIEF), ensure_ascii=False)]

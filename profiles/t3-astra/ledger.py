@@ -19,6 +19,10 @@ GOAL_REQUEST = ("I explicitly request one Codex goal for this brief with token_b
                 "At the limit, report verified progress, unmet criteria and preserved state. "
                 "Claim completion only when the assigned endpoint passes.")
 
+# Owner, 7 Dec 2026: every delegate runs Sol at extra-high effort on the Codex provider.
+WORKER_MODEL = "gpt-6.2-sol"
+WORKER_EFFORT = "xhigh"
+
 
 def digest(text):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
@@ -258,13 +262,14 @@ def dispatch(state, row, version, base, workerRevision, workerDigest, payload, c
         task.append(decisions)
     payload = payload.copy()
     target = dict(payload.get("target", {}))
-    require(target.setdefault("model", "gpt-6.2-astra") == "gpt-6.2-astra", "this brief requires Astra")
-    options = target.setdefault("options", {"reasoningEffort": "high"})
+    require(target.setdefault("model", WORKER_MODEL) == WORKER_MODEL, f"this brief requires {WORKER_MODEL}")
+    options = target.setdefault("options", {"reasoningEffort": WORKER_EFFORT})
     if isinstance(options, list):
         efforts = [option["value"] for option in options if option["id"] == "reasoningEffort"]
-        require(efforts == ["high"], "use high reasoning effort")
+        require(efforts == [WORKER_EFFORT], f"use {WORKER_EFFORT} reasoning effort")
     else:
-        require(isinstance(options, dict) and options.get("reasoningEffort") == "high", "use high reasoning effort")
+        require(isinstance(options, dict) and options.get("reasoningEffort") == WORKER_EFFORT,
+                f"use {WORKER_EFFORT} reasoning effort")
     payload["target"] = target
     if role == "implementation":
         require(payload.setdefault("isolation", "worktree") == "worktree", "use an isolated worktree")

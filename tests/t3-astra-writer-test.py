@@ -20,7 +20,7 @@ args = sys.argv
 home = Path(os.environ["T3CODE_HOME"])
 assert args[1:4] == ["-a", "never", "exec"]
 assert "--ignore-user-config" in args and args[args.index("--sandbox")+1] == "read-only"
-assert args[args.index("--model")+1] == "gpt-6.2-astra" and 'model_reasoning_effort="medium"' in args
+assert args[args.index("--model")+1] == "gpt-6.2-sol" and 'model_reasoning_effort="xhigh"' in args
 assert args[-1] == "-" and not any("planner gate" in arg for arg in args)
 brief = next(s for s in args if s.startswith("model_instructions_file="))
 assert Path(json.loads(brief.split("=", 1)[1])).read_text().startswith("Write the reply the owner")
