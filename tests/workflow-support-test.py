@@ -51,6 +51,14 @@ class Support(unittest.TestCase):
                         (json.dumps({"nativeThreadRef":{"nativeId":"native","strength":"strong"}}),))
         self.db.commit()
 
+    def test_a_long_disclosure_is_delivered_and_flagged_on_inspection(self):
+        self.doc.write_text("start\n" + "x" * 9000 + "\nend")
+        delivered = support.hook_context(self.home, "a", {"session_id": "", "hook_event_name": "UserPromptSubmit"})
+        self.assertIn("x" * 9000, delivered)
+        self.assertIn("x" * 9000, support.render(self.home, "a"))
+        with self.assertRaisesRegex(ValueError, "over 8000"):
+            support.render(self.home, "a", strict=True)
+
     def test_installed_registry_access_check(self):
         script = self.home / "claude-architect/.claude/skills/t3-openspec-architect/scripts/workflow_support.py"
         script.parent.mkdir(parents=True)

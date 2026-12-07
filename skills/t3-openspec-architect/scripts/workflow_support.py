@@ -12,6 +12,9 @@ import sys
 from urllib.parse import quote, unquote, urlparse
 
 
+CAP = 8000  # characters a seat's disclosure should stay under; checked on inspection, never at delivery
+
+
 def registry(home):
     path = home / "workflow-support/registry.json"
     try:
@@ -284,7 +287,8 @@ def steer_receipts(db, parent, child, request=None):
     return receipts
 
 
-def render(home, thread=None, session=None, inbox_summary=False, recipient=None):
+def render(home, thread=None, session=None, inbox_summary=False, recipient=None, strict=False):
+    """The seat's disclosure. Past CAP characters it is still delivered; only an inspection (strict) refuses it."""
     config = registry(home)
     if not config or not (thread or session):
         return ""
@@ -314,8 +318,8 @@ def render(home, thread=None, session=None, inbox_summary=False, recipient=None)
             pending = [key for key, _, done in inbox_rows(home, config, db) if not done]
             if pending:
                 parts.append(f"{len(pending)} open workflow case(s). Use workflow_support.py cases in this seat to recover the reports.")
-        if sum(map(len, parts)) > 8000:
-            raise ValueError(f"workflow disclosure for {bound} exceeds 8000 characters; narrow the registered passages")
+        if strict and sum(map(len, parts)) > CAP:
+            raise ValueError(f"workflow disclosure for {bound} is {sum(map(len, parts))} characters, over {CAP}; narrow the registered passages")
         return "\n\n".join(parts)
 
 
@@ -457,7 +461,10 @@ def main():
         with database(home) as db:
             print(json.dumps(steer_receipts(db, args.thread, args.recipient, args.request)))
     elif args.operation == "context":
-        print(render(home, args.thread, recipient=args.recipient, inbox_summary=args.lifecycle))
+        text = render(home, args.thread, recipient=args.recipient, inbox_summary=args.lifecycle)
+        print(text)
+        if args.lifecycle:
+            render(home, args.thread, inbox_summary=True, strict=True)
     else:
         config = registry(home)
         if not config:
