@@ -18,6 +18,8 @@ On the played take, follow each actor's joints on consecutive ticks through the 
 
 ## Revise a passage
 
+Brief each pass from what the reference does with the whole body in each phase: feet, hips, trunk, head, both arms and the other actor. Place named faults inside that account, not as a separate list. If a review returns the same whole-body difference twice, stop editing the existing keys. Key the move fresh from the reference, phase by phase, keeping only the timing and contacts the owner accepted.
+
 Pick the first passage where the motion stops making sense. Read what both actors are doing before, during and after it. In a turning step, the chest can face the camera while the pelvis and planted shoe still face across the stage. A facing check on the chest alone can pass the wrong drawing. For a handoff, an artist may need to change both actors if the receiver never comes within reach on the agreed clock.
 
 Use the tool that can distinguish the plausible causes. A fixed wide view and a visible floor mark distinguish a planted sole from a camera pan. A view along the travel line shows motion in depth. Playing the rig with and without the garment separates a folded panel from a twisted arm. Check marks against the unannotated picture. Use strips with stable frame labels for fast passages, then give the edit its lead-in and follow-through again.
