@@ -230,6 +230,11 @@ def plan_launch(settings, old, new, gate, rollback):
             settings.setdefault("providerInstances", instances)[name] = instance
         if rollback and (not isinstance(instance, dict) or instance.get("driver") != "codex"):
             continue
+        if instance is None and name != "codex" and old and new is not None:
+            # Removed from T3 outside the installer: its launch arguments went with it.
+            new["instances"].remove(name)
+            print(f"{name}: removed from T3 settings; the gate no longer covers it", file=sys.stderr)
+            continue
         require(isinstance(instance, dict) and instance.get("driver") == "codex",
                 f"missing existing Codex instance {name}")
         config = instance.get("config", {})
@@ -650,7 +655,7 @@ def install(args, home, private):
         new = {"owner": "t3-astra", "version": 1, "revision": revision,
                "files": {name: digest(value) for name, value in files.items()}, "executables": executables,
                "createdDirectories": created,
-               "instances": ["codex"] if os.name == "nt" else ["codex", "codexComp"],
+               "instances": list(old["instances"]) if old else ["codex"] if os.name == "nt" else ["codex", "codexComp"],
                "environmentId": env, "scope": scope, "boundary": boundary, "plannerDefault": (OPUS_DEFAULT if args.opus or (old and old.get("plannerDefault") == OPUS_DEFAULT) else DEFAULT),
                "projects": copy.deepcopy(old["projects"]) if old else {}, "launch": {},
                "instancesAbsent": old["instancesAbsent"] if old else "providerInstances" not in before,

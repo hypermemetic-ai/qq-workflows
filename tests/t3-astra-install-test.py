@@ -371,6 +371,23 @@ class InstallTest(unittest.TestCase):
         self.invoke("--rollback")
         self.assertEqual(read(self.settings), initial)
 
+    def test_restage_drops_an_instance_removed_from_t3(self):
+        self.release()
+        settings = read(self.settings)
+        del settings["providerInstances"]["codexComp"]
+        write(self.settings, settings)
+        (self.profile / "extra").write_text("worker on a new model")
+        self.commit()
+        out = self.invoke()
+        self.assertIn("codexComp: removed from T3 settings", out)
+        manifest = read(self.manifest)
+        self.assertEqual(manifest["instances"], ["codex"])
+        self.assertNotIn("codexComp", manifest["launch"])
+        self.assertEqual(sorted(manifest["projects"]), [WF])
+        self.assertEqual((self.private / "profile/extra").read_text(), "worker on a new model")
+        self.assertNotIn("codexComp", read(self.settings)["providerInstances"])
+        self.invoke("--check")
+
     @unittest.skipIf(os.name == "nt", "codex-route uses flock on infer1")
     def test_route_switch_races_install_and_rollback(self):
         import fcntl
