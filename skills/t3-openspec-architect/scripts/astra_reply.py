@@ -22,6 +22,10 @@ DRAFT_REFRESH_CHARS = 32000
 
 BRIEF = Path(__file__).resolve().parents[1] / "references" / "astra-reply.md"
 
+# Owner, 7 Dec 2026: all traffic meant for Astra runs on Sol at extra-high effort.
+MODEL = "gpt-6.2-sol"
+EFFORT = "xhigh"
+
 
 def digest(value):
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
@@ -215,8 +219,8 @@ def invoke(command, cwd, session, payload):
     output = cwd / "last-reply.txt"
     output.unlink(missing_ok=True)
     args = [*command, "-a", "never", "exec", "--ignore-user-config", "--skip-git-repo-check",
-            "--sandbox", "read-only", "--json", "--model", "gpt-6.2-astra", "-o", str(output),
-            "-c", 'model_reasoning_effort="medium"', "-c", 'web_search="disabled"',
+            "--sandbox", "read-only", "--json", "--model", MODEL, "-o", str(output),
+            "-c", f'model_reasoning_effort="{EFFORT}"', "-c", 'web_search="disabled"',
             "-c", "project_doc_max_bytes=0", "-c", "include_environment_context=false",
             "-c", "include_collaboration_mode_instructions=false",
             "-c", "model_instructions_file=" + json.dumps(str(BRIEF), ensure_ascii=False)]
