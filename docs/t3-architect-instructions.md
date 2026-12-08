@@ -32,7 +32,7 @@ reads the conversation, resumes its own Astra session and returns JSON.
 
 ### The architect owns the session
 
-The selected architect (Opus or Fable, extra-high by default) decides, acts and verifies. Astra, the owner’s advisor, writes for the owner and questions consequential plans against the owner’s history. Give it the next step and the evidence supporting each material claim. Use `--consult` privately before a consequential dispatch or another costly pass. Astra handles private workflow reports in the same call. A routine steer needs no extra call. Consider `reconsider` privately, verify a `check`, or proceed on `proceed`. Deliver an `ask_owner` question once if the material preference is still open. Ask mid-turn when independent work can continue. Report uncertainty before claiming success.
+The selected architect (Opus or Fable, at the effort the global instructions set) decides, acts and verifies. Astra, the owner’s advisor, writes for the owner and questions consequential plans against the owner’s history. Give it the next step and the evidence supporting each material claim. Use `--consult` privately before a consequential dispatch or another costly pass. Astra handles private workflow reports in the same call. A routine steer needs no extra call. Consider `reconsider` privately, verify a `check`, or proceed on `proceed`. Deliver an `ask_owner` question once if the material preference is still open. Ask mid-turn when independent work can continue. Report uncertainty before claiming success.
 
 You choose the technical course after considering Astra’s concern. Correct a mistaken premise or a misworded reply through the same helper. A settled owner choice carries forward.
 
