@@ -333,7 +333,16 @@ def recover_findings(home):
             print(f"Deferred advisor finding recovery for {path.parent.name}: {exc}", file=sys.stderr)
 
 
-def review(folder, snapshot, architect, draft, command, *, consult=False, saved_draft=None, reporter=None):
+def owner_notes(home, thread):
+    """The seat's open owner notes for this thread, or None. A read failure adds nothing."""
+    try:
+        return sibling("owner_notes").advisor_notes(home, thread)
+    except Exception:  # noqa: BLE001 - an unreadable list must never fail the reply
+        return None
+
+
+def review(folder, snapshot, architect, draft, command, *, consult=False, saved_draft=None, reporter=None,
+           notes=None):
     source = saved_draft or save_draft(folder, draft)
     path = folder / "state.json"
     with exclusive(folder):
@@ -343,7 +352,10 @@ def review(folder, snapshot, architect, draft, command, *, consult=False, saved_
         hashes = [digest(json.dumps(m, sort_keys=True)) for m in messages]
         run = snapshot["thread"].get("latestRunId") if snapshot else None
         brief_hash = digest(BRIEF.read_text(encoding="utf-8"))
-        key = digest(json.dumps([run, architect, draft, hashes, consult, brief_hash, snapshot is not None, reporter is not None]))
+        if snapshot is None:
+            notes = None
+        key = digest(json.dumps([run, architect, draft, hashes, consult, brief_hash, snapshot is not None,
+                                 reporter is not None, notes]))
         if snapshot is not None and state.get("key") == key:
             return state["result"]
 
@@ -376,6 +388,10 @@ def review(folder, snapshot, architect, draft, command, *, consult=False, saved_
                 "complete_from": messages[history_from]["at"] if history_from < len(messages) else None,
                 "earlier_messages": len(earlier),
                 "earlier_excerpts_given": len({m["id"] for m in earlier} & set(recall))}
+            if notes is not None:
+                payload["open_owner_notes"] = notes["notes"]
+                if notes["left_out"]:
+                    payload["open_owner_notes_left_out"] = notes["left_out"]
         else:
             payload["context_status"] = "Owner history unavailable; use only attributed evidence in the draft."
         allowed = {"check", "reconsider", "ask_owner", "proceed" if consult else "reply"}
@@ -449,8 +465,9 @@ def main():
             reporter = CaseReporter.for_parent(home, thread)
         except (ImportError, OSError, ValueError, KeyError, sqlite3.Error):
             reporter = None
+        notes = owner_notes(home, thread) if snapshot is not None else None
         result = review(folder, snapshot, args.architect, draft, codex_command(home),
-                        consult=args.consult, saved_draft=source, reporter=reporter)
+                        consult=args.consult, saved_draft=source, reporter=reporter, notes=notes)
         print(json.dumps(result))
     except (OSError, RuntimeError, ValueError, KeyError, StopIteration, subprocess.SubprocessError) as error:
         raise RuntimeError(f"{error}\nDraft saved at {source}. Retry in this turn. "

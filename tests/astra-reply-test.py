@@ -297,6 +297,37 @@ class ReplyTest(unittest.TestCase):
             self.review("new plan", consult=True, answer={"proceed": "Fits the scope."})
             self.assertIsNone(self.invoke.call_args.args[2])
 
+    def test_open_owner_notes_reach_the_advisor(self):
+        folder = self.folder / "home/workflow-support/owner-notes"
+        folder.mkdir(parents=True)
+        def note(i, thread="example-parent", state="open"):
+            return {"id": i, "part": "collar", "thread": thread, "message": f"m{i}",
+                    "at": f"2026-12-08T{i:02}:00:00.000Z", "text": f"note {i} " + "x" * 400, "point": None,
+                    "reference": None, "state": state, "closed_by": None, "answers": []}
+        notes = [note(i) for i in range(1, 40)] + [note(40, state="accepted"), note(41, thread="elsewhere")]
+        (folder / "jacket.json").write_text(json.dumps({"subject": "jacket", "notes": notes}))
+        field = astra.owner_notes(self.folder / "home", "example-parent")
+        self.assertEqual(field["notes"][0]["id"], 39)
+        self.assertNotIn(40, [n["id"] for n in field["notes"]])
+        self.assertNotIn(41, [n["id"] for n in field["notes"]])
+        self.assertTrue(all(len(n["text"]) == 300 and n["state"] == "open" and n["subject"] == "jacket"
+                            for n in field["notes"]))
+        self.assertLessEqual(len(json.dumps(field["notes"])), 6000)
+        self.assertEqual(field["left_out"] + len(field["notes"]), 39)
+        self.assertGreater(field["left_out"], 0)
+        self.invoke.return_value = ("session-1", json.dumps({"reply": "Sent."}), {})
+        astra.review(self.folder, self.snap, "Opus", "draft", [], notes=field)
+        self.assertEqual(self.payload["open_owner_notes"], field["notes"])
+        self.assertEqual(self.payload["open_owner_notes_left_out"], field["left_out"])
+        # A thread without notes, an unreadable list, or no owner history adds nothing.
+        self.assertIsNone(astra.owner_notes(self.folder / "home", "no-notes"))
+        (folder / "jacket.json").write_text("{broken")
+        self.assertIsNone(astra.owner_notes(self.folder / "home", "example-parent"))
+        astra.review(self.folder, self.snap, "Opus", "draft 2", [], notes=None)
+        self.assertNotIn("open_owner_notes", self.payload)
+        astra.review(self.folder, None, "Opus", "draft 3", [], notes=field)
+        self.assertNotIn("open_owner_notes", self.payload)
+
 
 if __name__ == "__main__":
     unittest.main()
