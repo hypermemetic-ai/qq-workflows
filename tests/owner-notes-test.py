@@ -48,6 +48,10 @@ class OwnerNotes(unittest.TestCase):
                    (json.dumps({"nativeThreadRef": {"nativeId": "native-1", "strength": "strong"}}),))
         db.commit()
         db.close()
+        (self.home / "userdata/environment-id").write_text("env-1")
+        (self.home / "workflow-support").mkdir()
+        (self.home / "workflow-support/registry.json").write_text(json.dumps(
+            {"environmentId": "env-1", "seats": {"parent": []}}))
 
     def run_cli(self, *args, stdin=None, thread="parent", ok=True):
         env = {**os.environ, "T3CODE_HOME": str(self.home)}
@@ -187,7 +191,8 @@ class OwnerNotes(unittest.TestCase):
         text = self.hook("compact", thread=None, session="native-1")
         self.assertIn("Open owner notes (whole text: owner_notes.py brief --subject S).", text)
         self.assertIn("jacket #1 2026-12-08 09:00 [collar]: collar high", text)
-        self.assertNotIn("Open owner notes", self.hook("compact", thread="other"))
+        # A thread that is no registered seat and keeps no notes hears nothing.
+        self.assertEqual(self.hook("compact", thread="other"), "")
         self.assertEqual(self.hook("compact", thread="worker-without-owner"), "")
 
     def test_hook_caps_its_list(self):
@@ -195,7 +200,7 @@ class OwnerNotes(unittest.TestCase):
                   "at": "2026-12-08T09:00:00.000Z", "text": f"note {i} " + "x" * 300, "point": None,
                   "reference": None, "state": "open", "closed_by": None, "answers": []} for i in range(1, 80)]
         folder = self.home / "workflow-support/owner-notes"
-        folder.mkdir(parents=True)
+        folder.mkdir(parents=True, exist_ok=True)
         (folder / "jacket.json").write_text(json.dumps({"subject": "jacket", "notes": notes}))
         text = self.hook("compact")
         self.assertLessEqual(len(text), 3000)
@@ -203,7 +208,7 @@ class OwnerNotes(unittest.TestCase):
 
     def test_hook_is_silent_on_a_broken_store(self):
         folder = self.home / "workflow-support/owner-notes"
-        folder.mkdir(parents=True)
+        folder.mkdir(parents=True, exist_ok=True)
         (folder / "jacket.json").write_text("{not json")
         proc = self.run_cli("hook", stdin=json.dumps({"session_id": "", "source": "compact"}))
         self.assertEqual((proc.stdout, proc.returncode), ("", 0))

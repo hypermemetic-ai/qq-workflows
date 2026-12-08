@@ -105,7 +105,8 @@ def when(at):
 
 def line(text, limit):
     flat = " ".join(text.split())
-    return flat if len(flat) <= limit else flat[:limit] + "..."
+    # Marked as cut in words, so a shortened line is never mistaken for a quote with an ellipsis.
+    return flat if len(flat) <= limit else flat[:limit] + " (cut)"
 
 
 def one_message(messages, prefix):
@@ -312,8 +313,15 @@ def cmd_hook(args, home):
     if event.get("source") != "compact":
         return
     support = sibling("workflow_support")
+    config = support.registry(home)
     with support.database(home) as db:
         thread = support.resolve_thread(db, args.thread, event.get("session_id"))
+        # Only a registered seat, an architect, or a thread that already keeps notes hears about this.
+        known = thread in config.get("seats", {}) or open_notes(home, thread)[1]
+        if not known and config.get("architectProfile"):
+            known = bool(support.architect_passages(home, db, thread, None, config["architectProfile"]))
+    if not known:
+        return
     text = hook_text(home, thread)
     if text:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": event.get("hook_event_name", "SessionStart"),
