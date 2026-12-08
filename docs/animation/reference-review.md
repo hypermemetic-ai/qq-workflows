@@ -18,7 +18,7 @@ On the played take, follow each actor's joints on consecutive ticks through the 
 
 ## Revise a passage
 
-Brief each pass from what the reference does with the whole body in each phase: feet, hips, trunk, head, both arms and the other actor. Place named faults inside that account, not as a separate list. If a review returns the same whole-body difference twice, stop editing the existing keys. Key the move fresh from the reference, phase by phase, keeping only the timing and contacts the owner accepted.
+Brief each pass from what the reference does with the whole body in each phase: feet, hips, trunk, head, both arms and the other actor. Place named faults inside that account, not as a separate list. Draw from the reference rebuilt in 3D from every view it has, put in words and checked before drawing: retarget the rebuild onto our skeleton and hand-edit only where the 3D can't see, naming each edit. With a single view, depth is something the 3D can't see, so name what the drawing infers there. Review notes and measured targets refine that drawing; they never drive keying on their own. If a review returns the same whole-body difference twice, stop editing the existing keys and redraw from the rebuild, phase by phase, keeping only the timing and contacts the owner accepted.
 
 Pick the first passage where the motion stops making sense. Read what both actors are doing before, during and after it. In a turning step, the chest can face the camera while the pelvis and planted shoe still face across the stage. A facing check on the chest alone can pass the wrong drawing. For a handoff, an artist may need to change both actors if the receiver never comes within reach on the agreed clock.
 
