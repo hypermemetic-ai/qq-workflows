@@ -24,6 +24,10 @@ FINDING_LIMIT = 4000
 # the current decision first, so a private challenge retains its context.
 DRAFT_REFRESH_CHARS = 32000
 
+# The most recent owner messages sent whole when an advisor session starts;
+# anything earlier arrives only as word-matched excerpts.
+OWNER_WINDOW_CHARS = 120000
+
 BRIEF = Path(__file__).resolve().parents[1] / "references" / "astra-reply.md"
 
 # Owner, 7 Dec 2026: all traffic meant for Astra runs on Sol at extra-high effort.
@@ -147,9 +151,9 @@ def owner_context(messages, start, draft, recent_recall):
     # The whole owner timeline is searchable. A long idle interval, a busy worker
     # or an old decision becoming relevant again must not be a 30-message cutoff.
     recent = []
-    budget = 18000
+    budget = OWNER_WINDOW_CHARS
     first = len(messages)
-    for index in range(len(messages) - 1, max(start - 1, len(messages) - 33), -1):
+    for index in range(len(messages) - 1, start - 1, -1):
         item = excerpt(messages[index], min(budget, 10000))
         recent.append(item)
         first = index
@@ -175,7 +179,7 @@ def owner_context(messages, start, draft, recent_recall):
         chosen.add(opening)
     selected = [older[i] for i in sorted(chosen)]
     recall = [excerpt(m, 1800, weights) for m in selected if m["id"] not in recent_recall]
-    return recent, recall, [m["id"] for m in selected]
+    return recent, recall, [m["id"] for m in selected], first
 
 
 @contextlib.contextmanager
@@ -234,7 +238,7 @@ def invoke(command, cwd, session, payload):
         args.extend(["resume", str(UUID(session))])
     # User text goes through stdin even on Windows.
     proc = subprocess.run([*args, "-"], input=json.dumps(payload, ensure_ascii=False).encode(),
-                          cwd=cwd, capture_output=True, timeout=180)
+                          cwd=cwd, capture_output=True, timeout=420)
     if proc.returncode:
         raise RuntimeError("Codex failed: " + failure(proc))
     events = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
@@ -353,14 +357,24 @@ def review(folder, snapshot, architect, draft, command, *, consult=False, saved_
                 or (settled and state.get("draft_chars", 0) >= DRAFT_REFRESH_CHARS)):
             session = None
         remembered = state.get("recall", []) if session else []
-        recent, older, recall = owner_context(messages, len(previous) if session else 0,
-                                              draft, remembered)
+        start = len(previous) if session else 0
+        recent, older, recall, first = owner_context(messages, start, draft, remembered)
+        # The session holds every owner message from history_from on. A resumed
+        # packet cut short by the budget leaves a gap, so the point moves forward.
+        history_from = state.get("history_from", first) if session and first <= start else first
+        recall = remembered + [i for i in recall if i not in remembered]
         draft_chars = (state.get("draft_chars", 0) if session else 0) + len(draft)
         payload = {"architect": architect, "owner_messages": recent, "earlier_owner_excerpts": older,
                    "draft": draft, "mode": "private consultation" if consult else "write owner reply",
                    # Without the present, the owner's last message reads as current however old it is.
                    "now": datetime.now(timezone.utc).isoformat(timespec="seconds")}
-        if snapshot is None:
+        if snapshot is not None:
+            earlier = messages[:history_from]
+            payload["owner_history"] = {
+                "complete_from": messages[history_from]["at"] if history_from < len(messages) else None,
+                "earlier_messages": len(earlier),
+                "earlier_excerpts_given": len({m["id"] for m in earlier} & set(recall))}
+        else:
             payload["context_status"] = "Owner history unavailable; use only attributed evidence in the draft."
         allowed = {"check", "reconsider", "ask_owner", "proceed" if consult else "reply"}
         payload["response_format"] = "Return one JSON string field: " + ", ".join(sorted(allowed))
@@ -402,7 +416,7 @@ def review(folder, snapshot, architect, draft, command, *, consult=False, saved_
         state = {
             "pending_findings": pending, "source_thread": origin, "report_topics": topics,
             "session": session if snapshot is not None else None,
-            "owner_history": hashes, "recall": recall, "brief_hash": brief_hash,
+            "owner_history": hashes, "recall": recall, "history_from": history_from, "brief_hash": brief_hash,
             "key": key, "result": result, "usage": usage, "draft_chars": draft_chars,
         }
         write_state(path, state)
