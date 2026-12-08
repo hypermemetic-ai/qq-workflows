@@ -46,6 +46,16 @@ def native_thread(db, session):
     return rows[0][0] if len(rows) == 1 else None
 
 
+def resolve_thread(db, thread, session):
+    """A hook's T3 thread: its provider session's thread, else the one it was given."""
+    if session:
+        mapped = native_thread(db, session)
+        if mapped and thread and mapped != thread:
+            raise ValueError("hook thread and provider session identify different T3 threads")
+        thread = mapped or thread
+    return thread
+
+
 def seat(db, thread, seats):
     seen = set()
     while thread and thread not in seen:
@@ -293,11 +303,7 @@ def render(home, thread=None, session=None, inbox_summary=False, recipient=None,
     if not config or not (thread or session):
         return ""
     with database(home) as db:
-        if session:
-            mapped = native_thread(db, session)
-            if mapped and thread and mapped != thread:
-                raise ValueError("hook thread and provider session identify different T3 threads")
-            thread = mapped or thread
+        thread = resolve_thread(db, thread, session)
         bound = seat(db, thread, config["seats"])
         if recipient and (not bound or seat(db, recipient, config["seats"]) != bound):
             return ""

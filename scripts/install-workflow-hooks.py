@@ -1,4 +1,5 @@
-"""Add workflow disclosure hooks to this user's Claude and Codex settings."""
+"""Add workflow disclosure hooks to this user's Claude and Codex settings, and the owner-notes
+reminder after a Claude compaction."""
 import argparse
 import json
 import os
@@ -32,20 +33,27 @@ def check_access(home, script):
     print("Verified workflow route, registered context and cache directory access.")
 
 
-def install(path, command, check):
+def install(path, command, check, notes_command=None):
     path = path.resolve()  # Account-specific Codex homes may share a hooks.json symlink.
     old = path.read_bytes() if path.exists() else None
     config = json.loads(old.decode("utf-8-sig")) if old is not None else {}
     changed = False
+    wanted = []
     for event in ("SessionStart", "UserPromptSubmit"):
         group = {"hooks": [{"type": "command", "command": command, "timeout": 5}]}
         if event == "SessionStart":
             group["matcher"] = "^(startup|resume|compact|fork|clear)$"
+        wanted.append((event, group, "workflow_support.py"))
+    if notes_command:
+        # Its own entry, so its output after compaction stays separate from the passages.
+        wanted.append(("SessionStart", {"matcher": "^compact$", "hooks": [
+            {"type": "command", "command": notes_command, "timeout": 5}]}, "owner_notes.py"))
+    for event, group, script in wanted:
         groups = config.setdefault("hooks", {}).setdefault(event, [])
         if group in groups:
             continue
-        if any("workflow_support.py" in h.get("command", "") for g in groups for h in g["hooks"]):
-            raise ValueError(f"review the existing {event} workflow hook in {path}")
+        if any(script in h.get("command", "") for g in groups for h in g["hooks"]):
+            raise ValueError(f"review the existing {event} {script} hook in {path}")
         changed = True
         groups.append(group)
     if not changed:
@@ -78,13 +86,20 @@ if __name__ == "__main__":
     script = home / "claude-architect/.claude/skills/t3-openspec-architect/scripts/workflow_support.py"
     if not script.is_file():
         parser.error(f"install the architect skill first: {script}")
-    words = [Path(sys.executable).as_posix(), "-I", script.as_posix(), "hook"]
-    command = subprocess.list2cmdline(words) if os.name == "nt" else shlex.join(words)
+    def hook_command(target):
+        words = [Path(sys.executable).as_posix(), "-I", target.as_posix(), "hook"]
+        return subprocess.list2cmdline(words) if os.name == "nt" else shlex.join(words)
+    command = hook_command(script)
+    notes = script.with_name("owner_notes.py")
     try:
         if args.check_access:
             check_access(home, script)
             sys.exit(0)
-        install(Path(os.getenv("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "settings.json", command, args.check)
+        if not notes.is_file():
+            raise ValueError(f"install the current architect skill first: {notes}")
+        # The owner-notes reminder follows a Claude compaction; Codex gets the passages only.
+        install(Path(os.getenv("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "settings.json", command,
+                args.check, hook_command(notes))
         for folder in args.codex_home or [Path(os.getenv("CODEX_HOME") or Path.home() / ".codex")]:
             install(folder / "hooks.json", command, args.check)
     except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as error:

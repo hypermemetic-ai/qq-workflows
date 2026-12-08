@@ -1,7 +1,9 @@
 """Regression coverage for private seat routing and recoverable case intake."""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import redirect_stdout
 import hashlib
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -85,6 +87,37 @@ class Support(unittest.TestCase):
         result = subprocess.run([sys.executable, "-I", str(script), "route"], env=env, capture_output=True, text=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("workflow registry missing", result.stderr)
+
+    def test_hook_installer_adds_the_owner_notes_entry_to_claude_only(self):
+        spec = importlib.util.spec_from_file_location("hooks", path.parents[3] / "scripts/install-workflow-hooks.py")
+        hooks = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(hooks)
+        claude, codex = self.home / "claude/settings.json", self.home / "codex/hooks.json"
+        claude.parent.mkdir()
+        claude.write_text(json.dumps({"model": "kept"}))
+        out = io.StringIO()
+        with redirect_stdout(out):
+            with self.assertRaisesRegex(ValueError, "absent"):
+                hooks.install(claude, "py workflow_support.py hook", True, "py owner_notes.py hook")
+            hooks.install(claude, "py workflow_support.py hook", False, "py owner_notes.py hook")
+            hooks.install(codex, "py workflow_support.py hook", False)
+            hooks.install(claude, "py workflow_support.py hook", True, "py owner_notes.py hook")
+        settings = json.loads(claude.read_text())
+        self.assertEqual(settings["model"], "kept")
+        self.assertEqual(settings["hooks"]["SessionStart"], [
+            {"matcher": "^(startup|resume|compact|fork|clear)$",
+             "hooks": [{"type": "command", "command": "py workflow_support.py hook", "timeout": 5}]},
+            {"matcher": "^compact$", "hooks": [{"type": "command", "command": "py owner_notes.py hook", "timeout": 5}]}])
+        self.assertEqual(len(settings["hooks"]["UserPromptSubmit"]), 1)
+        self.assertNotIn("owner_notes", codex.read_text())
+        # An older install gains the new entry; a different owner-notes hook is left for review.
+        settings["hooks"]["SessionStart"].pop()
+        claude.write_text(json.dumps(settings))
+        with redirect_stdout(out):
+            hooks.install(claude, "py workflow_support.py hook", False, "py owner_notes.py hook")
+        self.assertEqual(len(json.loads(claude.read_text())["hooks"]["SessionStart"]), 2)
+        with self.assertRaisesRegex(ValueError, "owner_notes.py"):
+            hooks.install(claude, "py workflow_support.py hook", False, "other owner_notes.py hook")
 
     def test_routing_refresh_and_loss(self):
         text = support.render(self.home, session="native")
