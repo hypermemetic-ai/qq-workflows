@@ -147,7 +147,7 @@ def terms(text):
     return set(re.findall(r"[^\W_]{3,}", text.casefold()))
 
 
-def owner_context(messages, start, draft, recent_recall):
+def owner_context(messages, start, draft, recent_recall, held=None):
     # The whole owner timeline is searchable. A long idle interval, a busy worker
     # or an old decision becoming relevant again must not be a 30-message cutoff.
     recent = []
@@ -163,7 +163,8 @@ def owner_context(messages, start, draft, recent_recall):
     recent.reverse()
     # Recall from beyond both the incremental packet and the most recent owner
     # exchanges. Prefer rare shared terms; keep the original substantive request.
-    older = messages[:min(first, max(0, len(messages) - 8))]
+    # A resumed session already holds everything from `held` on in full.
+    older = messages[:min(first, len(messages) if held is None else held, max(0, len(messages) - 8))]
     query = terms(draft) | terms(" ".join(m["text"] for m in messages[-2:]))
     hits = [terms(m["text"] + " " + m.get("preceding_assistant_text", "")) & query for m in older]
     counts = {}
@@ -358,7 +359,8 @@ def review(folder, snapshot, architect, draft, command, *, consult=False, saved_
             session = None
         remembered = state.get("recall", []) if session else []
         start = len(previous) if session else 0
-        recent, older, recall, first = owner_context(messages, start, draft, remembered)
+        recent, older, recall, first = owner_context(messages, start, draft, remembered,
+                                                     state.get("history_from") if session else None)
         # The session holds every owner message from history_from on. A resumed
         # packet cut short by the budget leaves a gap, so the point moves forward.
         history_from = state.get("history_from", first) if session and first <= start else first

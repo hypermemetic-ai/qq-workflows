@@ -163,6 +163,8 @@ class ReplyTest(unittest.TestCase):
         later = self.payload["earlier_owner_excerpts"]
         self.assertIn("Keep the cuffs still", str(later))
         self.assertNotIn("Never simulate", str(later))
+        # The session already holds the window; recall reaches only before it.
+        self.assertTrue(all(m["at"] < "00045" for m in later))
         sent |= {m["at"] for m in later if m["at"] < "00045"}
         self.assertEqual(self.payload["owner_history"], {
             "complete_from": "00045", "earlier_messages": 44, "earlier_excerpts_given": len(sent)})
