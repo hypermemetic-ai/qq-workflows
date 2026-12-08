@@ -35,6 +35,10 @@ phone. Give the worker enough detail to act independently. Write the worker brie
 Delegates follow their assignment, not the parent's interview or OpenSpec
 workflows.
 
+A delegate messages its parent for a decision it needs, a blocker, work ready
+to look at or its finished result. It sends no acknowledgments and no progress
+notes; its own thread shows its progress.
+
 - **Research:** investigate the assigned question without changing project
   files; return evidence with source locations and what remains uncertain.
 - **Implementation:** receive task IDs, base commit, artifact context,
