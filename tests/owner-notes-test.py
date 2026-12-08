@@ -1,4 +1,5 @@
 """The owner's words come back whole, and open notes are stored only as slices of them."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -133,6 +134,39 @@ class OwnerNotes(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in (self.home / "workflow-support/owner-notes").iterdir()),
                          ["jacket.json", "lock"])
 
+    def test_answer_cut_from_the_review_file(self):
+        self.add_collar()
+        review = self.home / "REVIEW.md"
+        body = "| 1 | RETURN | The collar is a thin strip set *onto* the neck;\nlower  doesn't change that. |\n| 2 | SHOW | ok |\n"
+        review.write_bytes(body.encode("utf-8"))
+        shown = self.run_cli("answer", "1", "--subject", "jacket", "--source", "review 13", "--file", str(review),
+                             "--from", "return", "--to", "change that").stdout
+        cut = "RETURN | The collar is a thin strip set *onto* the neck;\nlower  doesn't change that"
+        self.assertIn(f"a cut of {review.resolve()}:\n{cut}\n", shown)
+        answer = self.store()["notes"][0]["answers"][0]
+        self.assertEqual((answer["source"], answer["text"], answer["file"]), ("review 13", cut, str(review.resolve())))
+        self.assertEqual(answer["sha256"], hashlib.sha256(body.encode("utf-8")).hexdigest())
+        self.assertIn("| answered: review 13\n", self.run_cli("list").stdout)
+
+        for extra, said in ((["--from", "a thick band", "--to", "neck"], "is not in the file"),
+                            (["--from", "ok", "--to", "return"], "does not follow"),
+                            (["--from", "return"], "give --from and --to"),
+                            (["--from", "return", "--to", "neck", "--text", "mine"], "no --text"),
+                            ([], "give --from and --to")):
+            proc = self.run_cli("answer", "1", "--subject", "jacket", "--source", "review 13", "--file", str(review),
+                                *extra, ok=False)
+            self.assertIn(said, proc.stderr)
+        review.write_text("word " * 600, encoding="utf-8")
+        proc = self.run_cli("answer", "1", "--subject", "jacket", "--source", "r", "--file", str(review),
+                            "--from", "word", "--to", "word word word " * 150, ok=False)
+        self.assertIn("cut at most 2000", proc.stderr)
+        proc = self.run_cli("answer", "1", "--subject", "jacket", "--source", "r", "--from", "a", "--to", "b",
+                            "--text", "mine", ok=False)
+        self.assertIn("give --text, or --file", proc.stderr)
+        proc = self.run_cli("answer", "1", "--subject", "jacket", "--source", "r", ok=False)
+        self.assertIn("give --text, or --file", proc.stderr)
+        self.assertEqual(len(self.store()["notes"][0]["answers"]), 1)
+
     def test_brief_answer_close(self):
         self.add_collar()
         self.run_cli("add", "--subject", "jacket", "--part", "collar", "--at", "2026-12-08T10:30:00",
@@ -154,7 +188,8 @@ class OwnerNotes(unittest.TestCase):
         self.assertEqual([(a["source"], a["text"]) for a in answers], [("review 12", "Collar still low.")])
         self.assertTrue(answers[0]["at"].endswith("+00:00"))
         listed = self.run_cli("list").stdout
-        self.assertIn("jacket #1 2026-12-08 09:00 [collar] open: collar high | answered: review 12", listed)
+        self.assertIn("jacket #1 2026-12-08 09:00 [collar] open: collar high | answered: review 12 (seat's words)\n",
+                      listed)
         self.assertIn("jacket #3 2026-12-08 10:30 [hem] open: shorten it to the hip", listed)
 
         proc = self.run_cli("close", "2", "--subject", "jacket", "--at", "2026-12-08T09", ok=False)

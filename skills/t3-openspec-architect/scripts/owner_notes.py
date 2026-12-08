@@ -1,6 +1,7 @@
 """The owner's words from the T3 record, and one list per subject of the owner's open notes."""
 import argparse
 import contextlib
+import hashlib
 from datetime import datetime, timezone
 import importlib.util
 import json
@@ -12,6 +13,7 @@ import threading
 
 SUBJECT = re.compile(r"[A-Za-z0-9_-]{1,64}")
 CLOSING_CHARS = 2000
+ANSWER_CHARS = 2000
 HOOK_CHARS = 3000
 ADVISOR_NOTE_CHARS = 300
 ADVISOR_FIELD_CHARS = 6000
@@ -145,7 +147,7 @@ def occurrences(text, norm, places, words):
         at = norm.find(needle, at + 1)
 
 
-def passage(text, first, last, what="passage"):
+def passage(text, first, last, what="passage", where="the owner's message"):
     """One contiguous slice of text: from the first words through the last, both whole."""
     if first is None and last is None:
         return text
@@ -154,11 +156,11 @@ def passage(text, first, last, what="passage"):
     norm, places = normalized(text)
     begin = next(occurrences(text, norm, places, first), None)
     if begin is None:
-        raise ValueError(f"the {what} start {first!r} is not in the owner's message")
+        raise ValueError(f"the {what} start {first!r} is not in {where}")
     for at, stop, _, end in occurrences(text, norm, places, last):
         if at >= begin[0] and stop >= begin[1]:
             return text[begin[2]:end]
-    raise ValueError(f"the {what} end {last!r} does not follow {first!r} in the owner's message")
+    raise ValueError(f"the {what} end {last!r} does not follow {first!r} in {where}")
 
 
 def cmd_words(args, home):
@@ -212,7 +214,10 @@ def cmd_list(args, home):
     for data in groups:
         for n in data["notes"]:
             if (args.all or n["state"] == "open") and (not args.part or n["part"] == args.part):
-                latest = f" | answered: {n['answers'][-1]['source']}" if n["answers"] else ""
+                latest = ""
+                if n["answers"]:
+                    last = n["answers"][-1]
+                    latest = f" | answered: {last['source']}" + ("" if last.get("file") else " (seat's words)")
                 print(f"{data['subject']} #{n['id']} {when(n['at'])} [{n['part']}] {n['state']}: "
                       f"{line(n['point'] or n['text'], 80)}{latest}")
                 shown += 1
@@ -248,14 +253,31 @@ def find(data, ident):
 
 
 def cmd_answer(args, home):
-    if not args.source.strip() or not args.text.strip():
-        raise ValueError("--source and --text must say something")
+    source = args.source.strip()
+    if not source:
+        raise ValueError("--source must say something")
+    answer = {"at": now(), "source": source}
+    if args.file:
+        # A cut of the review's own file, so the answer is the reviewer's wording and can be found again.
+        if args.text is not None or not args.from_words or not args.to_words:
+            raise ValueError("with --file give --from and --to, and no --text")
+        path = Path(args.file).expanduser().resolve()
+        raw = path.read_bytes()
+        text = passage(raw.decode("utf-8"), args.from_words, args.to_words, "answer", "the file")
+        if len(text) > ANSWER_CHARS:
+            raise ValueError(f"the answer is {len(text)} characters; cut at most {ANSWER_CHARS}")
+        answer.update(text=text, file=str(path), sha256=hashlib.sha256(raw).hexdigest())
+    else:
+        if args.from_words or args.to_words or not (args.text or "").strip():
+            raise ValueError("give --text, or --file with --from and --to")
+        answer["text"] = args.text.strip()
     with exclusive(home):
         data = load(home, args.subject)
-        note = find(data, args.id)
-        note["answers"].append({"at": now(), "source": args.source.strip(), "text": args.text.strip()})
+        find(data, args.id)["answers"].append(answer)
         save(home, data)
-    print(f"Recorded {args.source.strip()!r} against {args.subject} note {args.id}.")
+    kind = f"a cut of {answer['file']}" if args.file else "in your words, not a reviewer's"
+    print(f"Recorded {source!r} against {args.subject} note {args.id}, {kind}:")
+    print(answer["text"])
 
 
 def cmd_close(args, home):
@@ -380,8 +402,11 @@ def main():
     p = sub.add_parser("answer", parents=[common], help="record what a review or check said to a note")
     p.add_argument("id", type=int)
     p.add_argument("--subject", required=True)
-    p.add_argument("--source", required=True)
-    p.add_argument("--text", required=True)
+    p.add_argument("--source", required=True, help="which review or check, e.g. 'review 12'")
+    p.add_argument("--file", help="the review's own file; the answer is a cut of it")
+    p.add_argument("--from", dest="from_words", help="first words of the cut")
+    p.add_argument("--to", dest="to_words", help="last words of the cut")
+    p.add_argument("--text", help="only for an answer that is in no file; stored as the seat's own words")
 
     p = sub.add_parser("close", parents=[common], help="close a note on a later owner message")
     p.add_argument("id", type=int)
