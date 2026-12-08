@@ -40,6 +40,8 @@ At contact, evaluate the actor making the movement and the actor reacting to it 
 
 ## Decide what to show
 
+Give the fresh reviewer each panel or film frame as its own image at native size, labelled (stage or frame, candidate or reference, view), not a multi-panel sheet; keep sheets as overview only, and never crop to a chosen region, which hints at the fault.
+
 When deciding whether a played action is ready, compare its defining moment with the same action in the recorded camera direction. At full speed, what does the played action look like? Point to the pose or passage in each take that decides it. If the drawing reads as a different action, return that comparison to the maker even when the timing and exit spacing pass.
 
 When the action changes the distance between characters, follow both against the floor in the same viewing. Where does each start, step, hold and finish across the whole sequence? Give the maker your judgment on what travel to keep or change and the visual cue for it. If the camera hides the answer, say which view would settle it. Use the recorded gap through each contact and recovery. Measure individual travel against the floor when visible. Two characters can finish the same distance apart after a deliberate travelling action or after two unnecessary slides.
