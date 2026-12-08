@@ -70,7 +70,7 @@ def enqueue(home, thread, run, draft_path, topic, finding):
     topic = " ".join(limited(topic, 120).split())
     packet = dict(environment=limited(environment, 256), thread=limited(thread, 512),
                   run=limited(run, 512) if run is not None else None,
-                  draft=limited(str(draft_path), 4096), topic=topic, finding=limited(finding, 1600))
+                  draft=limited(str(draft_path), 4096), topic=topic, finding=limited(finding, 4000))
     with closing(outbox(home)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         # Reports of one incident collapse until it is delivered. The same name
@@ -140,7 +140,7 @@ def deliver(home, support, inbox, packet, source):
               f"\nTopic: {topic}"
               + (f"\nOccurrence: {occurrence} (earlier reports under this topic were delivered)"
                  if occurrence > 1 else "")
-              + f"\nFinding: {limited(packet['finding'], 1600)}")
+              + f"\nFinding: {limited(packet['finding'], 4000)}")
     # A queued message is projected before the CLI acknowledges the send. Recover
     # the original delivery if this process or SSH died before the source got its ACK.
     with support.database(home) as db:

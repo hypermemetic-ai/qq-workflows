@@ -104,6 +104,17 @@ class ReplyTest(unittest.TestCase):
         self.assertEqual(self.invoke.call_count, 1)
         self.assertEqual(reporter.enqueue.call_count, 2)
 
+    def test_long_case_is_queued_not_dropped(self):
+        reporter = Mock()
+        reporter.thread = "example-parent"
+        reporter.recent.return_value = []
+        finding = "The board called a reversed owner decision deliberate. " * 36
+        self.invoke.return_value = ("session", json.dumps({"reply": "Sent.", "workflow_case": {
+            "topic": "board-departure", "finding": finding}}), {})
+        astra.review(self.folder, self.snap, "Opus", "draft", [], reporter=reporter)
+        self.assertGreater(len(finding), 1600)
+        self.assertEqual(reporter.enqueue.call_args.args[0]["finding"], finding)
+
     def test_optional_case_cannot_change_primary_answer(self):
         reporter = Mock()
         reporter.thread = "example-parent"

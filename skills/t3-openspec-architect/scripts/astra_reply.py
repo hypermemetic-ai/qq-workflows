@@ -16,6 +16,10 @@ import sys
 import tempfile
 from uuid import UUID
 
+# The advisor is asked for 1600 characters; some models run longer, and a
+# dropped case loses the incident, so the reporter accepts more than it asks.
+FINDING_LIMIT = 4000
+
 # Refresh from the owner timeline after a long run of architect drafts. Finish
 # the current decision first, so a private challenge retains its context.
 DRAFT_REFRESH_CHARS = 32000
@@ -390,7 +394,7 @@ def review(folder, snapshot, architect, draft, command, *, consult=False, saved_
         if reporter and finding is not None:
             if (isinstance(finding, dict) and set(finding) == {"topic", "finding"}
                     and all(isinstance(v, str) and v.strip() and "\x00" not in v for v in finding.values())
-                    and len(finding["topic"]) <= 120 and len(finding["finding"]) <= 1600):
+                    and len(finding["topic"]) <= 120 and len(finding["finding"]) <= FINDING_LIMIT):
                 pending.append({**finding, "run": snapshot["thread"].get("activeRunId") if snapshot else None,
                                 "draft_path": str(source)})
             else:
