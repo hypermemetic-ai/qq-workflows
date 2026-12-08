@@ -126,25 +126,90 @@ class ReplyTest(unittest.TestCase):
         self.assertNotIn("workflow_case", out)
         reporter.enqueue.assert_not_called()
 
+    def test_short_history_is_sent_whole(self):
+        self.snap["messages"].extend([message(2, "Keep the cuffs still."), message(3, "Send the film.")])
+        self.review(answer={"reply": "Sent."})
+        self.assertEqual([m["at"] for m in self.payload["owner_messages"]], ["00001", "00002", "00003"])
+        self.assertEqual(self.payload["earlier_owner_excerpts"], [])
+        self.assertEqual(self.payload["owner_history"], {
+            "complete_from": "00001", "earlier_messages": 0, "earlier_excerpts_given": 0})
+
     def test_old_decision_and_incremental_replay(self):
         rows = self.snap["messages"]
         rows.append(message(2, "other text " * 220 + "Never simulate the jacket in idle." + " filler" * 400))
-        rows.extend(message(n, "continue other work") for n in range(3, 145))
+        rows.append(message(3, "Keep the cuffs still in every take."))
+        filler = "continue other work " * 60
+        rows.extend(message(n, filler) for n in range(4, 145))
         self.review("jacket idle simulation", consult=True, answer={"reconsider": "Owner ruled on idle."})
-        self.assertIn("Never simulate the jacket in idle.", str(self.payload["earlier_owner_excerpts"]))
-        self.assertLessEqual(len(self.payload["owner_messages"]), 32)
-        self.assertNotIn("workflow", self.payload)
-        self.assertNotIn("scope", self.payload)
+        first = self.payload
+        self.assertIn("Never simulate the jacket in idle.", str(first["earlier_owner_excerpts"]))
+        # The budget holds the latest 100 of the 1200-character messages, so
+        # the window starts at the 45th message and 44 precede it.
+        self.assertEqual(len(first["owner_messages"]), astra.OWNER_WINDOW_CHARS // len(filler))
+        self.assertEqual(first["owner_messages"][0]["at"], "00045")
+        coverage = first["owner_history"]
+        self.assertEqual(coverage["complete_from"], "00045")
+        self.assertEqual(coverage["earlier_messages"], 44)
+        sent = {m["at"] for m in first["earlier_owner_excerpts"] if m["at"] < "00045"}
+        self.assertEqual(coverage["earlier_excerpts_given"], len(sent))
+        self.assertGreaterEqual(len(sent), 1)
+        self.assertNotIn("workflow", first)
+        self.assertNotIn("scope", first)
+
         rows.append(message(145, "Return the saved clip."))
-        answer = self.review("here is the clip", answer={"reply": "The clip"})
+        answer = self.review("cuffs take clip", answer={"reply": "The clip"})
         self.assertEqual(self.invoke.call_args.args[2], "session-1")
         self.assertEqual(self.payload["owner_messages"], [{"at": "00145", "text": "Return the saved clip."}])
-        self.assertEqual(Path(answer["draft_path"]).read_text(), "here is the clip")
-        self.assertEqual(self.review("here is the clip"), answer)
+        later = self.payload["earlier_owner_excerpts"]
+        self.assertIn("Keep the cuffs still", str(later))
+        self.assertNotIn("Never simulate", str(later))
+        # The session already holds the window; recall reaches only before it.
+        self.assertTrue(all(m["at"] < "00045" for m in later))
+        sent |= {m["at"] for m in later if m["at"] < "00045"}
+        self.assertEqual(self.payload["owner_history"], {
+            "complete_from": "00045", "earlier_messages": 44, "earlier_excerpts_given": len(sent)})
+        self.assertGreater(len(sent), len([m for m in later if m["at"] < "00045"]))
+        self.assertEqual(Path(answer["draft_path"]).read_text(), "cuffs take clip")
+        self.assertEqual(self.review("cuffs take clip"), answer)
         self.assertEqual(self.invoke.call_count, 2)
-        rows.pop(0)
-        self.review("here is the clip")
+
+        # A changed brief starts a new session with the window recomputed.
+        rows.extend(message(n, filler) for n in range(146, 176))
+        brief = self.folder / "brief.md"
+        brief.write_text(astra.BRIEF.read_text(encoding="utf-8") + "\nChanged.", encoding="utf-8")
+        with patch.object(astra, "BRIEF", brief):
+            self.review("cuffs take clip")
         self.assertIsNone(self.invoke.call_args.args[2])
+        fresh = self.payload
+        start = fresh["owner_messages"][0]["at"]
+        self.assertGreater(start, "00045")
+        self.assertEqual(fresh["owner_history"], {
+            "complete_from": start, "earlier_messages": sum(m["at"] < start for m in rows),
+            "earlier_excerpts_given": len([m for m in fresh["earlier_owner_excerpts"] if m["at"] < start])})
+
+        # So does a rewritten history.
+        rows.pop(0)
+        self.review("cuffs take clip")
+        self.assertIsNone(self.invoke.call_args.args[2])
+        start = self.payload["owner_messages"][0]["at"]
+        self.assertEqual(self.payload["owner_history"]["complete_from"], start)
+        self.assertEqual(self.payload["owner_history"]["earlier_messages"], sum(m["at"] < start for m in rows))
+
+    def test_a_resumed_packet_cut_short_moves_the_complete_point(self):
+        rows = self.snap["messages"]
+        rows[:] = [message(n, "x" * 300) for n in range(1, 6)]
+        with patch.object(astra, "OWNER_WINDOW_CHARS", 1000):
+            self.review(answer={"reply": "One"})
+            self.assertEqual(self.payload["owner_history"]["complete_from"], "00003")
+            rows.extend(message(n, "x" * 300) for n in range(6, 9))
+            self.review("two", answer={"reply": "Two"})
+            self.assertEqual(self.invoke.call_args.args[2], "session-1")
+            self.assertEqual(self.payload["owner_history"]["complete_from"], "00003")
+            rows.extend(message(n, "x" * 300) for n in range(9, 14))
+            self.review("three", answer={"reply": "Three"})
+            self.assertEqual(self.invoke.call_args.args[2], "session-1")
+            coverage = self.payload["owner_history"]
+            self.assertEqual((coverage["complete_from"], coverage["earlier_messages"]), ("00011", 10))
 
     def test_different_entry_points_and_pending_owner_choice(self):
         self.review(consult=True, answer={"ask_owner": "Which outcome matters for Monday?"})
@@ -172,6 +237,7 @@ class ReplyTest(unittest.TestCase):
         self.assertIsNone(self.invoke.call_args.args[2])
         self.review("without projection", snapshot=False, answer={"check": "Recover the owner decision"})
         self.assertIn("unavailable", self.payload["context_status"])
+        self.assertNotIn("owner_history", self.payload)
         self.review("recovered", answer={"reply": "It was verified."})
         self.assertIsNone(self.invoke.call_args.args[2])
 
