@@ -1,5 +1,6 @@
 """The owner's words come back whole, and open notes are stored only as slices of them."""
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -102,7 +103,7 @@ class OwnerNotes(unittest.TestCase):
         self.assertIn(note["text"], FIRST)
         self.assertEqual(note["point"], "collar high")
         self.assertEqual(set(note), {"id", "part", "thread", "message", "at", "text", "point", "reference",
-                                     "state", "closed_by", "answers"})
+                                     "about", "state", "closed_by", "answers"})
         self.assertEqual((note["thread"], note["message"], note["at"], note["state"], note["closed_by"],
                           note["answers"], note["reference"]),
                          ("parent", "m1", "2026-12-08T09:00:00.000Z", "open", None, [], "reference coat"))
@@ -133,6 +134,35 @@ class OwnerNotes(unittest.TestCase):
         self.assertEqual(len(self.store()["notes"]), 1)
         self.assertEqual(sorted(p.name for p in (self.home / "workflow-support/owner-notes").iterdir()),
                          ["jacket.json", "lock"])
+
+    def test_which_version_a_note_was_said_of(self):
+        self.add_collar()
+        self.assertIsNone(self.store()["notes"][0]["about"])
+        self.assertIn("\nSaid of: not recorded\n", self.run_cli("brief", "--subject", "jacket").stdout)
+        shown = self.run_cli("about", "1", "--subject", "jacket", "--text", " rough  3,  sent 09:00 ").stdout
+        self.assertEqual(shown, "jacket note 1. Said of: rough 3, sent 09:00 "
+                                "(taken from what was last shown to the owner)\n")
+        self.assertEqual(self.store()["notes"][0]["about"], {"text": "rough 3, sent 09:00", "named": False})
+        self.run_cli("add", "--subject", "jacket", "--part", "hem", "--at", "2026-12-08T10:30:00",
+                     "--from", "jacket hem", "--to", "hip", "--about", "the shipped build", "--named")
+        self.assertEqual(self.store()["notes"][1]["about"], {"text": "the shipped build", "named": True})
+        brief = self.run_cli("brief", "--subject", "jacket").stdout
+        self.assertIn("\nSaid of: rough 3, sent 09:00 (taken from what was last shown to the owner)\n", brief)
+        self.assertIn("\nSaid of: the shipped build (the owner named it)\n", brief)
+        for extra, said in ((["--text", " "], "one short line"), (["--text", "x" * 161], "one short line")):
+            proc = self.run_cli("about", "1", "--subject", "jacket", *extra, ok=False)
+            self.assertIn(said, proc.stderr)
+        proc = self.run_cli("add", "--subject", "jacket", "--part", "hem", "--at", "2026-12-08T10:30:00",
+                            "--from", "the collar", "--to", "floppy", "--named", ok=False)
+        self.assertIn("--named goes with --about", proc.stderr)
+        self.assertEqual(len(self.store()["notes"]), 2)
+        spec = importlib.util.spec_from_file_location("owner_notes_under_test", SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        notes = module.advisor_notes(self.home, "parent")["notes"]
+        self.assertEqual({n["id"]: n["said_of"] for n in notes},
+                         {1: "rough 3, sent 09:00 (taken from what was last shown to the owner)",
+                          2: "the shipped build (the owner named it)"})
 
     def test_answer_cut_from_the_review_file(self):
         self.add_collar()

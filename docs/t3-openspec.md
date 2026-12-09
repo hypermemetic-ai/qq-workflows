@@ -242,6 +242,8 @@ whole words and lists the thread's open owner notes.
 A review's answer to a note is recorded as a cut of the review's own file
 (`owner_notes.py answer --file`); one typed with `--text` is kept as the seat's
 own words.
+A note can record which version the owner said it of (`--about`, or the
+`about` command for a note already listed); briefs built from the list show it.
 A session start restores the relevant passages, including after compaction.
 Prompt submission also resolves sessions whose T3 identity arrived after
 startup. Unchanged passages add no text on subsequent prompt submissions. A delegated worker inherits its commissioning seat. Its lifecycle hook restores current versions of method files issued for that assignment. To correct a running worker within unchanged requirements, send the correction once with T3’s native steer. T3 stores the delivered message; `workflow_support.py steers --recipient CHILD --request ID` can recover its receipt after interruption. New assignments, changes to the method or scope, and result handoffs keep their full briefs or ledger entries. The advisor receives owner history and the architect’s short proposal. Test each rollout with
