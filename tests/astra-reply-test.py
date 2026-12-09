@@ -274,7 +274,8 @@ class ReplyTest(unittest.TestCase):
                 (subagent_id, thread_id, child_thread_id, status, started_at, completed_at);
         """)
         at = astra.datetime.now(astra.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-        for parent, child, status in (("seat", "fitter", "failed"), ("calm", "helper", "completed")):
+        for parent, child, status in (("seat", "fitter", "failed"), ("calm", "helper", "completed"),
+                                      ("seat", "builder", "running")):
             db.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,NULL,NULL,'{}')",
                        (child, "Worker " + child, at))
             db.execute("INSERT INTO orchestration_v2_projection_subagents VALUES (?,?,?,'running',?,NULL)",
@@ -287,10 +288,16 @@ class ReplyTest(unittest.TestCase):
         self.assertEqual(len(lines), 1)
         self.assertIn("Worker fitter", lines[0])
         self.invoke.return_value = ("session-1", json.dumps({"reply": "Sent."}), {})
-        astra.review(self.folder, self.snap, "Opus", "draft", [], workers=lines)
+        stopped, running = astra.seat_workers(home, "seat")
+        self.assertEqual(stopped, lines)
+        self.assertEqual(len(running), 1)
+        self.assertRegex(running[0], r"^Worker builder: running since .+ UTC, 0 h 0 min$")
+        astra.review(self.folder, self.snap, "Opus", "draft", [], workers=lines, running=running)
         self.assertEqual(self.payload["workers_the_record_shows_stopped_unknown_to_the_seat"], lines)
+        self.assertEqual(self.payload["workers_this_seat_has_running_now"], running)
         # A seat whose workers are fine, or an unreadable record, adds nothing.
         self.assertIsNone(astra.stopped_workers(home, "calm"))
+        self.assertEqual(astra.seat_workers(home, "calm"), (None, None))
         self.assertIsNone(astra.stopped_workers(self.folder / "missing", "seat"))
         with patch.object(astra, "sibling", side_effect=ImportError("gone")):
             self.assertIsNone(astra.stopped_workers(home, "seat"))
