@@ -118,6 +118,15 @@ class Support(unittest.TestCase):
         self.assertEqual(len(json.loads(claude.read_text())["hooks"]["SessionStart"]), 2)
         with self.assertRaisesRegex(ValueError, "owner_notes.py"):
             hooks.install(claude, "py workflow_support.py hook", False, "other owner_notes.py hook")
+        # The worker watch is added to both events, once.
+        with redirect_stdout(out):
+            for _ in range(2):
+                hooks.install(claude, "py workflow_support.py hook", False, "py owner_notes.py hook",
+                              "py worker_watch.py hook")
+        added = json.loads(claude.read_text())["hooks"]
+        watch = {"type": "command", "command": "py worker_watch.py hook", "timeout": 5}
+        self.assertEqual(added["SessionStart"][2], {"matcher": "^(startup|resume|compact|fork|clear)$", "hooks": [watch]})
+        self.assertEqual(added["UserPromptSubmit"][1:], [{"hooks": [watch]}])
 
     def test_routing_refresh_and_loss(self):
         text = support.render(self.home, session="native")
