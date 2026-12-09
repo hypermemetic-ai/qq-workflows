@@ -1,23 +1,60 @@
 # Cascadeur in the animation workflow
 
-## What 2026.3 changes for an artist
+A move is made and corrected in the editor. The project's code sits around it for two jobs. It measures what the editor can't judge, such as the game's timing, reach and contacts. It also gives an agent numbers where a person would look at the viewport. Neither replaces the other: work out what the editor solves, what it solves only for someone at the window, and what stays code.
 
-**A local correction can have its own track and weight.** The release adds Override alongside Additive and allows layer influence to be set per animation track. For a raised shoulder during a walk, keep the base take, try the smallest correction that changes the silhouette, and export the layer both enabled and muted. Compare the partner, the planted shoe and the neighboring steps in the game. Save the layered scene so the next artist can change the decision. [2026.3 release notes](https://cascadeur.com/help/category/327)
+## Driving the editor as an agent
 
-**Mocap Cleaning can be tried on a selected interval, on the artist's machine.** A useful first trial is a quiet planted foot with visible capture jitter. Save the raw take, clean a copy, then inspect the sole, the anticipation before lift, and the first frame on each side of the interval. An occluded limb can become smoother while still being on the wrong side of the body. The separate AI Cloud service uses credits and sends work to Cascadeur's servers. [Mocap Cleaning](https://cascadeur.com/help/category/203#mocap_cleaning) · [Release notes](https://cascadeur.com/help/category/327)
+- **Batch.** `cascadeur -c '...'` runs one script and exits; the round-trip example below uses it. Run it on a private display, never one a person is using.
+- **The editor's script server** (2026.3). Start the editor with `CASCADEUR_MCP_AUTOSTART=1`. It listens on `127.0.0.1:8765` (`CASCADEUR_MCP_PORT` changes it). Use MCP at `/mcp` or plain `POST /run`. A script that outlives its timeout keeps running and is fetched by job id. Read the agent guide shipped with it (`resources/scripts/python/scripts/mcp/script_server/docs/`: guide, operations, traps) before writing calls. `Scripts → MCP → Register MCP` rewrites the agent clients' user config, so on a shared machine talk to the port instead.
+- **Tools act on a selection.** Select one character's points and the frames, then `app.get_action_manager().call_action(KEY)`. `list_names('actions')` lists the keys of the running build. An unknown key does nothing and leaves only a log line, so read the log after the first call of each.
+- **Window-only controls.** A toolbar button without a key, a modal dialog or a Settings Window switch can be pressed from a script inside the editor, through its bundled PySide6: find the dialog by its texts and the button by its label. A modal dialog holds every later script until it is answered. Never grab the screen; render with `RenderToFile` when a person needs a picture.
 
-**Choose the solver explicitly for existing scenes.** For a baseline with an older control rig, use the legacy relaxation setting under Settings → Equilibrate. To evaluate the new IK chains, regenerate the control rig on a second copy. Compare the same planted step, hand path and exported deform skeleton. A control-rig migration deserves its own comparison even when the file opens normally. [Rig compatibility in the release notes](https://cascadeur.com/help/category/327)
+[Python API](https://cascadeur.com/python-api/) · [action keys](https://cascadeur.com/help/category/301). The installed stubs can disagree with the running binding. On 2026.3, `add_stacked_layer()` needed a boolean the stub omits. Record the call that worked.
+
+## When making or correcting a move
+
+| The change | Use | Check afterwards |
+| --- | --- | --- |
+| A pose sketch from one clip of one person | [Video Mocap](https://cascadeur.com/help/category/203). Local; the video goes in by drag and drop only. | Treat it as poses only. Its travel, timing and foot plants are weak. For several views or two performers, rebuild outside the editor and import the result onto the rig. |
+| Jitter, a wobbling body, a limb on the wrong side | [Mocap Cleaning](https://cascadeur.com/help/category/203#mocap_cleaning) (2026.3, local) on a selected interval. Keep the strike and the grip out of the interval: it smooths strikes. | The reach at contact, the contact frames, and a speed curve against the raw take. |
+| A planted foot that slides | [Fulcrum Motion Cleaning](https://cascadeur.com/help/category/206) on the planted span only | Where the plant sits now, the step into it, and the foot's height. Over a whole block it re-places plants and lowers the feet. |
+| A dense take to edit by hand | [Animation Unbaking](https://cascadeur.com/help/category/221), in spans that end on contact frames | The contact frames: unbaking drifts by centimetres where no key holds. |
+| A key pose | [AutoPosing](https://cascadeur.com/help/tools/animation_tools/autoposing). A script places and locks the controllers that matter. | Pin every orientation you care about. Whatever AutoPosing chooses it can choose differently on the next key: feet rolled on edge, a fist turned over, the hips spun. |
+| Spacing and timing | Interpolation per interval by script. [Inbetweening](https://cascadeur.com/help/category/278) on long gaps (base layer only). [Easing](https://cascadeur.com/help/category/317) and [Stretching Mode](https://cascadeur.com/help/tools/timeline_tools/track_stretching_mode) at the window. | A speed curve. The keys still on the game's ticks. |
+| Weight, follow-through, a body that stops dead | [AutoPhysics](https://cascadeur.com/help/tools/physics_tools/autophysics). Mark plants as fulcrum keys first. Switch it on, then set priority frames, which only take on keys. Set Keep global translation and rotation to 100 on a striking hand over the hit. Answer the Snap dialog "Only keys". | Every contact measured again: plants, grips, reach, the end pose. |
+| A hand on a partner or a prop | A constraint from the hand's main point to the target. Bind the main point only; binding the orientation points flips the fist. | The hand against its target on every bound frame. |
+| Bodies through the floor or each other | [Collision Penetration Cleaning](https://cascadeur.com/help/category/310). Lower Muscle Stiffness only on what may give. | Grips and plants unchanged; the overlap measured. |
+| A local correction to compare on and off | An [Animation Layer](https://cascadeur.com/help/category/318), one per decision, named for it. Whole-layer weight is scriptable. Per-track weights were found only in the window. | Export with the layer on and muted; play both. |
+| Two performers | One scene, each character in its own [namespace](https://cascadeur.com/help/getting_started/scenes/scenes_with_multiple_characters). Give the roots distinct names before export. Import animation onto one character's selected joints. Pin the other character when AutoPosing. | Actor identities and order after export. |
+
+On the Indie licence, three of these need more. [Retargeting](https://cascadeur.com/help/category/219) is Pro only. AutoPhysics there solves each character on its own and treats any collider as floor ([plans](https://cascadeur.com/plans)). Retarget outside the editor and import onto the rig, and run physics per character with the partner's contacts pinned.
+
+## What stays code
+
+The game decides contact ticks, active ticks and reach. Grips and reaches that answer a live opponent belong to the game too, as does the played comparison through the game's camera. The editor follows them and doesn't own them.
+
+The other code is the layer a model works through:
+
+- **From the scene to numbers.** Every joint's world matrix on every frame. Controllers, locks, fulcrums, keys and interpolation. Layer states. The editor's own collision and fulcrum readouts.
+- **From a decision to editor calls.** "This elbow nearer the body over these frames" becomes controller writes, locks, a constraint or a named layer.
+- **A receipt for each tool run.** Run the tool on a copy and dump before and after. Record what moved, where, and which contacts and key frames changed.
+
+A person judges a pose by its silhouette in the viewport. A model judges it from those tables against the reference's measures.
+
+## What runs on the vendor's servers
+
+[AI Cloud](https://cascadeur.com/help/category/329) covers Text to Motion, cloud Video Mocap, Mesh and Rigging. Each needs sign-in and subscription credits. Each sends the video, image, mesh, skeleton or keys it works from. Use it only when the project owner has decided to. Every other tool on this page runs on the artist's machine.
 
 ## Rehearse an editor upgrade
 
 Use a short neutral clip with two distinguishable actors, an asymmetric gesture and some root travel. A symmetric rest pose can hide a mirror, an actor swap or a lost animation track.
 
 1. Import the original FBX through the game's current importer and preserve the played control. Record the source frame range and rate, the game tick count, actor order, opening places and facing.
-2. Open a copy in the candidate editor and export with no artistic edits. The [round-trip probe](roundtrip.py) exercises the editor's FBX scene import and joint export. In an existing shell with the licensed editor available, run the example below. Use a fresh output directory for each take.
-3. Process the exported FBX with the same importer, bind data and settings as the control. Compare both actors at every game tick, including root translation, orientation and elapsed time. Record angles and distances in their units. The importer's own reconstruction error tells you how well it fits *that file*. Two files can each reconstruct perfectly and still contain different poses. Inspect helpers such as necks and toes separately if the runtime folds them into other joints.
+2. Open a copy in the candidate editor and export with no artistic edits. The [round-trip probe](roundtrip.py) exercises the editor's FBX scene import and joint export. Use a fresh output directory for each take.
+3. Process the exported FBX with the same importer, bind data and settings as the control. Compare both actors at every game tick, including root translation, orientation and elapsed time. The importer's own reconstruction error tells you how well it fits *that file*. Two files can each reconstruct perfectly and still contain different poses. Inspect helpers such as necks and toes separately if the runtime folds them into other joints.
 4. Open an existing native scene on a copy, verify the expected actors, and try the smallest edit the new feature should enable. Reopen the saved edit and play its export through the ordinary renderer before choosing a new production default.
 
-On Linux, check the candidate itself with `cascadeur --help` before debugging a Python hook. The official 2026.3 binary requested `GLIBC_2.43` on a Debian 13 host with 2.41. A side-by-side runtime let us test a licensed export without changing the system libraries. On that build the shipped Python stub showed a zero-argument `add_stacked_layer()`, while the live binding required a boolean. We confirmed a new layer persisted by saving a disposable copy of the old rig and opening it in a second editor process. [Linux release requirements](https://cascadeur.com/help/category/327)
+Choose the solver explicitly for existing scenes. 2026.3's relaxation doesn't work with older rigs. Keep a baseline with Settings → Equilibrate → Legacy Relaxation, and regenerate the control rig on a second copy to compare the same planted step and hand path. On Linux, check the binary with `cascadeur --help` before debugging a Python hook. The official 2026.3 build requested `GLIBC_2.43` on a Debian 13 host with 2.41. A side-by-side runtime let us test a licensed export without changing the system libraries. [2026.3 release notes](https://cascadeur.com/help/category/327)
 
 Example for a POSIX shell, from the workflow checkout:
 
@@ -30,4 +67,4 @@ test ! -e "$CASCADEUR_PROBE_DIR" &&
     test -s "$CASCADEUR_PROBE_DIR/result.json"
 ```
 
-The directory holds the editor export and a receipt with input and output hashes. Keep it beside the importer report. For automation, test a small script *inside* the installed editor. This release embeds Python 3.14. A registration in Scripts → MCP makes the editor reachable to a client. The game's replay, reference marks and camera checks still have to be run on the resulting take. Record the exact call that worked if the packaged Python type hints disagree with the running editor. [Cascadeur Python API](https://cascadeur.com/python-api/) · [Release notes](https://cascadeur.com/help/category/327)
+The directory holds the editor export and a receipt with input and output hashes. Keep it beside the importer report.
