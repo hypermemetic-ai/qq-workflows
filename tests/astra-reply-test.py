@@ -288,14 +288,14 @@ class ReplyTest(unittest.TestCase):
         self.assertIn("Worker fitter", lines[0])
         self.invoke.return_value = ("session-1", json.dumps({"reply": "Sent."}), {})
         astra.review(self.folder, self.snap, "Opus", "draft", [], workers=lines)
-        self.assertEqual(self.payload["workers"], lines)
+        self.assertEqual(self.payload["workers_the_record_shows_stopped_unknown_to_the_seat"], lines)
         # A seat whose workers are fine, or an unreadable record, adds nothing.
         self.assertIsNone(astra.stopped_workers(home, "calm"))
         self.assertIsNone(astra.stopped_workers(self.folder / "missing", "seat"))
         with patch.object(astra, "sibling", side_effect=ImportError("gone")):
             self.assertIsNone(astra.stopped_workers(home, "seat"))
         astra.review(self.folder, self.snap, "Opus", "draft 2", [], workers=None)
-        self.assertNotIn("workers", self.payload)
+        self.assertNotIn("workers", " ".join(self.payload))
 
     def test_different_entry_points_and_pending_owner_choice(self):
         self.review(consult=True, answer={"ask_owner": "Which outcome matters for Monday?"})

@@ -246,7 +246,7 @@ A note can record which version the owner said it of (`--about`, or the
 `about` command for a note already listed); briefs built from the list show it.
 Claude settings also get `worker_watch.py hook` on both events. It reads T3's
 record of the seat's workers and tells the seat, once per change, when one
-stopped on an error, was queued and never started, has an open run with nothing
+stopped on an error yet was handed back as finished, was queued and never started, has an open run with nothing
 happening in it, or has gone hours without running or handing back.
 `worker_watch.py list` prints every recent worker's last run.
 A session start restores the relevant passages, including after compaction.
