@@ -9,7 +9,7 @@ Time a move from how it should look, using the reference at native pace for each
 | When the work is… | Use |
 | --- | --- |
 | Reproducing a performance, diagnosing an awkward passage, or reviewing a take | [From first viewing to a played comparison](reference-review.md) |
-| Trying an editor release, cleaning capture or making a layered correction | [Cascadeur in the animation workflow](cascadeur.md) |
+| Making or correcting a move in the editor, or trying an editor release | [Cascadeur in the animation workflow](cascadeur.md) |
 | A cuff, shoulder or hem moves oddly while the joints look sound | Play the same pose with the costume and the rig visible. Then use [the modeling workflow for clothing](../modeling/form.md). |
 
 ## What to carry forward
