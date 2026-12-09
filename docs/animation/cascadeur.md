@@ -29,6 +29,8 @@ A move is made and corrected in the editor. The project's code sits around it fo
 
 On the Indie licence, three of these need more. [Retargeting](https://cascadeur.com/help/category/219) is Pro only. AutoPhysics there solves each character on its own and treats any collider as floor ([plans](https://cascadeur.com/plans)). Retarget outside the editor and import onto the rig, and run physics per character with the partner's contacts pinned.
 
+When this table was written, Mocap Cleaning, Collision Penetration Cleaning, a constraint straight to a partner's joint and per-track layer weights had been read in the vendor's pages and the 2026.3 build but not yet run in this workflow. Record the first run of each beside its take: the call that worked, the settings, and what the checks showed.
+
 ## What stays code
 
 The game decides contact ticks, active ticks and reach. Grips and reaches that answer a live opponent belong to the game too, as does the played comparison through the game's camera. The editor follows them and doesn't own them.
