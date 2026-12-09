@@ -111,6 +111,22 @@ def line(text, limit):
     return flat if len(flat) <= limit else flat[:limit] + " (cut)"
 
 
+def said_of(text, named):
+    """Which version a note was said of, and whether the owner named it or it is taken from what was shown."""
+    text = " ".join((text or "").split())
+    if not text or len(text) > 160:
+        raise ValueError("--about names the version on one short line")
+    return {"text": text, "named": bool(named)}
+
+
+def about_line(note):
+    about = note.get("about")
+    if not about:
+        return "Said of: not recorded"
+    how = "the owner named it" if about["named"] else "taken from what was last shown to the owner"
+    return f"Said of: {about['text']} ({how})"
+
+
 def one_message(messages, prefix):
     if not prefix:
         raise ValueError("--at needs a timestamp prefix")
@@ -191,6 +207,9 @@ def cmd_add(args, home):
     if args.point_from is not None or args.point_to is not None:
         point = passage(text, args.point_from, args.point_to, "point")
     reference = " ".join(args.reference.split()) if args.reference else None
+    about = said_of(args.about, args.named) if args.about else None
+    if args.named and not about:
+        raise ValueError("--named goes with --about")
     with exclusive(home):
         data = load(home, args.subject)
         for note in data["notes"]:
@@ -198,7 +217,8 @@ def cmd_add(args, home):
                 raise ValueError(f"note {note['id']} already holds this passage")
         note = {"id": max((n["id"] for n in data["notes"]), default=0) + 1, "part": part,
                 "thread": args.thread, "message": message["id"], "at": message["at"], "text": text,
-                "point": point, "reference": reference, "state": "open", "closed_by": None, "answers": []}
+                "point": point, "reference": reference, "about": about, "state": "open", "closed_by": None,
+                "answers": []}
         data["notes"].append(note)
         save(home, data)
     print(f"Added note {note['id']} to {args.subject}, part {part}, owner {message['at']}:")
@@ -243,6 +263,7 @@ def cmd_brief(args, home):
             print(n["text"])
             if n["reference"]:
                 print(f"Reference the owner named: {n['reference']}")
+            print(about_line(n))
 
 
 def find(data, ident):
@@ -278,6 +299,16 @@ def cmd_answer(args, home):
     kind = f"a cut of {answer['file']}" if args.file else "in your words, not a reviewer's"
     print(f"Recorded {source!r} against {args.subject} note {args.id}, {kind}:")
     print(answer["text"])
+
+
+def cmd_about(args, home):
+    about = said_of(args.text, args.named)
+    with exclusive(home):
+        data = load(home, args.subject)
+        note = find(data, args.id)
+        note["about"] = about
+        save(home, data)
+    print(f"{args.subject} note {args.id}. {about_line(note)}")
 
 
 def cmd_close(args, home):
@@ -358,7 +389,7 @@ def advisor_notes(home, thread):
     items, used = [], 2
     for subject, n in reversed(found):
         item = {"subject": subject, "id": n["id"], "at": n["at"], "part": n["part"], "state": "open",
-                "text": n["text"][:ADVISOR_NOTE_CHARS]}
+                "text": n["text"][:ADVISOR_NOTE_CHARS], "said_of": about_line(n)[len("Said of: "):]}
         size = len(json.dumps(item, ensure_ascii=False)) + 2
         if used + size > ADVISOR_FIELD_CHARS:
             break
@@ -389,6 +420,8 @@ def main():
     p.add_argument("--point-from")
     p.add_argument("--point-to")
     p.add_argument("--reference", help="what the owner named as the reference")
+    p.add_argument("--about", help="the version the owner said it of, e.g. the build last shown to them")
+    p.add_argument("--named", action="store_true", help="the owner named that version themselves")
 
     p = sub.add_parser("list", parents=[common], help="one line per note")
     p.add_argument("--subject")
@@ -407,6 +440,12 @@ def main():
     p.add_argument("--from", dest="from_words", help="first words of the cut")
     p.add_argument("--to", dest="to_words", help="last words of the cut")
     p.add_argument("--text", help="only for an answer that is in no file; stored as the seat's own words")
+
+    p = sub.add_parser("about", parents=[common], help="record which version a note was said of")
+    p.add_argument("id", type=int)
+    p.add_argument("--subject", required=True)
+    p.add_argument("--text", required=True, help="the version, e.g. the build last shown to the owner")
+    p.add_argument("--named", action="store_true", help="the owner named that version themselves")
 
     p = sub.add_parser("close", parents=[common], help="close a note on a later owner message")
     p.add_argument("id", type=int)
@@ -436,7 +475,7 @@ def main():
     if args.operation == "list" and not args.subject and not args.thread:
         parser.error("pass --subject, or run inside a T3 thread")
     commands = {"words": cmd_words, "add": cmd_add, "list": cmd_list, "brief": cmd_brief,
-                "answer": cmd_answer, "close": cmd_close}
+                "answer": cmd_answer, "about": cmd_about, "close": cmd_close}
     commands[args.operation](args, home)
 
 
