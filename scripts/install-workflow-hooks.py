@@ -1,5 +1,5 @@
-"""Add workflow disclosure hooks to this user's Claude and Codex settings, and the owner-notes
-reminder after a Claude compaction."""
+"""Add workflow disclosure hooks to this user's Claude and Codex settings, the owner-notes
+reminder after a Claude compaction, and the notice that a worker has stopped."""
 import argparse
 import json
 import os
@@ -33,7 +33,7 @@ def check_access(home, script):
     print("Verified workflow route, registered context and cache directory access.")
 
 
-def install(path, command, check, notes_command=None):
+def install(path, command, check, notes_command=None, watch_command=None):
     path = path.resolve()  # Account-specific Codex homes may share a hooks.json symlink.
     old = path.read_bytes() if path.exists() else None
     config = json.loads(old.decode("utf-8-sig")) if old is not None else {}
@@ -48,6 +48,13 @@ def install(path, command, check, notes_command=None):
         # Its own entry, so its output after compaction stays separate from the passages.
         wanted.append(("SessionStart", {"matcher": "^compact$", "hooks": [
             {"type": "command", "command": notes_command, "timeout": 5}]}, "owner_notes.py"))
+    if watch_command:
+        # Its own entries too: it speaks only when a worker has stopped, whatever the passages hold.
+        for event in ("SessionStart", "UserPromptSubmit"):
+            group = {"hooks": [{"type": "command", "command": watch_command, "timeout": 5}]}
+            if event == "SessionStart":
+                group["matcher"] = "^(startup|resume|compact|fork|clear)$"
+            wanted.append((event, group, "worker_watch.py"))
     for event, group, script in wanted:
         groups = config.setdefault("hooks", {}).setdefault(event, [])
         if group in groups:
@@ -91,15 +98,17 @@ if __name__ == "__main__":
         return subprocess.list2cmdline(words) if os.name == "nt" else shlex.join(words)
     command = hook_command(script)
     notes = script.with_name("owner_notes.py")
+    watch = script.with_name("worker_watch.py")
     try:
         if args.check_access:
             check_access(home, script)
             sys.exit(0)
-        if not notes.is_file():
-            raise ValueError(f"install the current architect skill first: {notes}")
+        for needed in (notes, watch):
+            if not needed.is_file():
+                raise ValueError(f"install the current architect skill first: {needed}")
         # The owner-notes reminder follows a Claude compaction; Codex gets the passages only.
         install(Path(os.getenv("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "settings.json", command,
-                args.check, hook_command(notes))
+                args.check, hook_command(notes), hook_command(watch))
         for folder in args.codex_home or [Path(os.getenv("CODEX_HOME") or Path.home() / ".codex")]:
             install(folder / "hooks.json", command, args.check)
     except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as error:
