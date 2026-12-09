@@ -352,19 +352,33 @@ def owner_notes(home, thread):
         return None
 
 
-def stopped_workers(home, thread):
-    """Notices for the seat's workers the record says have stopped, or None. A read failure adds nothing."""
+def seat_workers(home, thread):
+    """(notices for workers the record says have stopped, lines for those running now); None for an empty
+    side. A read failure adds nothing."""
     try:
         watch = sibling("worker_watch")
+        now = datetime.now(timezone.utc)
         with sibling("workflow_support").database(home) as db:
-            found = watch.workers(db, thread, datetime.now(timezone.utc), watch.RECENT_HOURS)
-        return [watch.notice(item) for item in found if item["trouble"]] or None
+            found = watch.workers(db, thread, now, watch.RECENT_HOURS)
+        stopped = [watch.notice(item) for item in found if item["trouble"]]
+        running = []
+        for item in found:
+            if item["trouble"] or item["run"] not in watch.LIVE or not item["task_started"]:
+                continue
+            minutes = int((now - watch.moment(item["task_started"])).total_seconds() // 60)
+            running.append(f"{item['title']}: running since {watch.stamp(item['task_started'])}, "
+                           f"{minutes // 60} h {minutes % 60} min")
+        return stopped or None, running or None
     except Exception:  # noqa: BLE001 - an unreadable record must never fail the reply
-        return None
+        return None, None
+
+
+def stopped_workers(home, thread):
+    return seat_workers(home, thread)[0]
 
 
 def review(folder, snapshot, architect, draft, command, *, consult=False, saved_draft=None, reporter=None,
-           notes=None, workers=None):
+           notes=None, workers=None, running=None):
     source = saved_draft or save_draft(folder, draft)
     path = folder / "state.json"
     with exclusive(folder):
@@ -421,6 +435,8 @@ def review(folder, snapshot, architect, draft, command, *, consult=False, saved_
         if workers:
             # Named for what it is: the writer has no brief sentence for it.
             payload["workers_the_record_shows_stopped_unknown_to_the_seat"] = workers
+        if running:
+            payload["workers_this_seat_has_running_now"] = running
         allowed = {"check", "reconsider", "ask_owner", "proceed" if consult else "reply"}
         payload["response_format"] = "Return one JSON string field: " + ", ".join(sorted(allowed))
         topics = state.get("report_topics", []) if session else []
@@ -493,9 +509,10 @@ def main():
         except (ImportError, OSError, ValueError, KeyError, sqlite3.Error):
             reporter = None
         notes = owner_notes(home, thread) if snapshot is not None else None
+        stopped, running = seat_workers(home, thread)
         result = review(folder, snapshot, args.architect, draft, codex_command(home),
                         consult=args.consult, saved_draft=source, reporter=reporter, notes=notes,
-                        workers=stopped_workers(home, thread))
+                        workers=stopped, running=running)
         print(json.dumps(result))
     except (OSError, RuntimeError, ValueError, KeyError, StopIteration, subprocess.SubprocessError) as error:
         raise RuntimeError(f"{error}\nDraft saved at {source}. Retry in this turn. "
