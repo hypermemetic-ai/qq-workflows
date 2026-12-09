@@ -42,7 +42,7 @@ Watch the actual outfit enter the stance, walk through a complete stride and com
 
 Rank visible faults by what most changes the whole outfit at the intended viewing size and how often it appears in ordinary play or standing. After the independent read, reopen the private list of outstanding faults and the owner's earlier material decisions. Give each open item its revealing view and carry it into the next pass even if the new reviewer missed it. A lower-ranked repair can be worth keeping while the outfit still needs work.
 
-Close a visible fault when the matched view shows the correction at the owner's viewing size, or record the owner's acceptance at that exact scope. If a measurement stands in for what the eye sees, check what it includes against that view. A belt knot's core can sit on the centreline while the turns where the tails emerge put its visible bulk to one side. In that case, record that the core is centred and carry the open knot finding forward with the frame that shows it. Requests for an existing picture can use the saved artifact directly.
+Close a visible fault when the matched view shows the correction at the owner's viewing size, or record the owner's acceptance at that exact scope. If a measurement stands in for what the eye sees, check what it includes against that view. Say what a comparison is lined up on or measured from. Never the part in dispute. A belt knot's core can sit on the centreline while the turns where the tails emerge put its visible bulk to one side. In that case, record that the core is centred and carry the open knot finding forward with the frame that shows it. Requests for an existing picture can use the saved artifact directly.
 
 ### Reviewing cotton in motion
 
