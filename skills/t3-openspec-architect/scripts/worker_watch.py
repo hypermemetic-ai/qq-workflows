@@ -13,7 +13,7 @@ import threading
 
 HOOK_SECONDS = 4
 HOOK_CHARS = 1500
-RECENT_HOURS = 24   # a stop older than this, on a task already handed back, is history
+RECENT_HOURS = 24   # a stop, a queued run or a quiet task older than this is history
 QUEUED_MINUTES = 15
 QUIET_HOURS = 3
 SILENT_MINUTES = 60
@@ -76,12 +76,14 @@ def trouble(task, run, requested, last, active, now):
     # have put another worker on the job. The notice is for a stop the seat was not told of.
     if run == "failed" and task not in TOLD and (task in OPEN or now - last <= timedelta(hours=RECENT_HOURS)):
         return "stopped"
-    if run == "queued" and now - requested >= timedelta(minutes=QUEUED_MINUTES):
+    # T3's record keeps a run queued for good even after its task is cancelled, so the seat
+    # hears of one for a day and then it is history too; list still shows it.
+    if run == "queued" and timedelta(minutes=QUEUED_MINUTES) <= now - requested <= timedelta(hours=RECENT_HOURS):
         return "queued"
     if run in LIVE and now - active >= timedelta(minutes=SILENT_MINUTES):
         return "silent"
     if task in OPEN and run not in LIVE and run not in ("failed", "queued") \
-            and now - last >= timedelta(hours=QUIET_HOURS):
+            and timedelta(hours=QUIET_HOURS) <= now - last <= timedelta(hours=RECENT_HOURS):
         return "quiet"
     return None
 
