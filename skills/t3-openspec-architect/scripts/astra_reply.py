@@ -377,6 +377,20 @@ def stopped_workers(home, thread):
     return seat_workers(home, thread)[0]
 
 
+def arrived_since(home, thread, snapshot):
+    """Owner messages that came in after the snapshot the writer worked from, or None. The seat sees
+    them beside the reply, which was written without them."""
+    if snapshot is None:
+        return None
+    try:
+        seen = {m["id"] for m in snapshot["messages"]}
+        late = [{"at": m["at"], "text": m["text"][:600]}
+                for m in conversation(home, thread)["messages"] if m["id"] not in seen]
+        return late or None
+    except Exception:  # noqa: BLE001 - an unreadable record must never fail the reply
+        return None
+
+
 def review(folder, snapshot, architect, draft, command, *, consult=False, saved_draft=None, reporter=None,
            notes=None, workers=None, running=None):
     source = saved_draft or save_draft(folder, draft)
@@ -513,6 +527,9 @@ def main():
         result = review(folder, snapshot, args.architect, draft, codex_command(home),
                         consult=args.consult, saved_draft=source, reporter=reporter, notes=notes,
                         workers=stopped, running=running)
+        late = arrived_since(home, thread, snapshot)
+        if late:
+            result = {**result, "owner_wrote_while_this_was_written": late}
         print(json.dumps(result))
     except (OSError, RuntimeError, ValueError, KeyError, StopIteration, subprocess.SubprocessError) as error:
         raise RuntimeError(f"{error}\nDraft saved at {source}. Retry in this turn. "
