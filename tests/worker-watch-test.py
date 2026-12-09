@@ -97,7 +97,10 @@ class WorkerWatch(unittest.TestCase):
         self.assertIn("Worker jab", self.hook())
 
     def test_other_stalls_and_what_is_left_alone(self):
-        self.worker("queued", "idle", [("failed", ago(days=2), ago(days=2)), ("queued", ago(days=2), None)])
+        self.worker("queued", "idle", [("failed", ago(days=2), ago(days=2)), ("queued", ago(hours=5), None)])
+        # A run left queued in the record for days, whatever was done about its task since.
+        self.worker("stale", "idle", [("queued", ago(days=2), None)])
+        self.worker("forgotten", "waiting", [("completed", ago(days=3), ago(days=2))])
         self.worker("quiet", "waiting", [("completed", ago(hours=5), ago(hours=4))])
         self.worker("silent", "running", [("running", ago(hours=6), None)], active=ago(hours=2))
         self.worker("waiting", "waiting", [("completed", ago(hours=1), ago(minutes=30))])
@@ -113,7 +116,7 @@ class WorkerWatch(unittest.TestCase):
         self.assertIn(" and has not handed back: Worker quiet. Check what it is waiting on.", text)
         self.assertIn("Worker's run is open but nothing has happened in it since ", text)
         self.assertIn(": Worker silent. Check it.", text)
-        for name in ("waiting", "old", "cut", "told", "dropped", "elsewhere"):
+        for name in ("waiting", "old", "cut", "told", "dropped", "stale", "forgotten", "elsewhere"):
             self.assertNotIn(f"Worker {name}", text)
         listed = self.run_cli("list")
         self.assertIn("Worker silent: last run running ", listed)
