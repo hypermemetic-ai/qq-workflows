@@ -25,7 +25,8 @@ FINDING_LIMIT = 4000
 DRAFT_REFRESH_CHARS = 32000
 
 # The most recent owner messages sent whole when an advisor session starts;
-# anything earlier arrives only as word-matched excerpts.
+# anything earlier arrives only as word-matched excerpts. Busy seats' last
+# three days of owner messages measured under 105000 characters together.
 OWNER_WINDOW_CHARS = 120000
 
 BRIEF = Path(__file__).resolve().parents[1] / "references" / "astra-reply.md"
@@ -150,21 +151,27 @@ def terms(text):
 def owner_context(messages, start, draft, recent_recall, held=None):
     # The whole owner timeline is searchable. A long idle interval, a busy worker
     # or an old decision becoming relevant again must not be a 30-message cutoff.
+    # The advisor is told it holds every owner message from `first` on, so each
+    # goes whole. One the remaining budget cannot hold starts the window after
+    # it and goes with the excerpts, which the advisor treats as partial.
     recent = []
     budget = OWNER_WINDOW_CHARS
     first = len(messages)
+    cut = None
     for index in range(len(messages) - 1, start - 1, -1):
-        item = excerpt(messages[index], min(budget, 10000))
-        recent.append(item)
+        if len(messages[index]["text"]) > budget:
+            cut = messages[index]
+            break
+        recent.append(excerpt(messages[index], budget))
         first = index
-        budget -= len(item["text"])
+        budget -= len(messages[index]["text"])
         if budget < 256:
             break
     recent.reverse()
-    # Recall from beyond both the incremental packet and the most recent owner
-    # exchanges. Prefer rare shared terms; keep the original substantive request.
-    # A resumed session already holds everything from `held` on in full.
-    older = messages[:min(first, len(messages) if held is None else held, max(0, len(messages) - 8))]
+    # Recall from beyond the incremental packet. Prefer rare shared terms; keep
+    # the original substantive request. A resumed session already holds
+    # everything from `held` on in full.
+    older = messages[:min(first - (cut is not None), len(messages) if held is None else held)]
     query = terms(draft) | terms(" ".join(m["text"] for m in messages[-2:]))
     hits = [terms(m["text"] + " " + m.get("preceding_assistant_text", "")) & query for m in older]
     counts = {}
@@ -180,6 +187,10 @@ def owner_context(messages, start, draft, recent_recall, held=None):
         chosen.add(opening)
     selected = [older[i] for i in sorted(chosen)]
     recall = [excerpt(m, 1800, weights) for m in selected if m["id"] not in recent_recall]
+    if cut is not None:
+        selected.append(cut)
+        if cut["id"] not in recent_recall:
+            recall.append(excerpt(cut, max(budget, 1800), weights))
     return recent, recall, [m["id"] for m in selected], first
 
 
@@ -341,8 +352,19 @@ def owner_notes(home, thread):
         return None
 
 
+def stopped_workers(home, thread):
+    """Notices for the seat's workers the record says have stopped, or None. A read failure adds nothing."""
+    try:
+        watch = sibling("worker_watch")
+        with sibling("workflow_support").database(home) as db:
+            found = watch.workers(db, thread, datetime.now(timezone.utc), watch.RECENT_HOURS)
+        return [watch.notice(item) for item in found if item["trouble"]] or None
+    except Exception:  # noqa: BLE001 - an unreadable record must never fail the reply
+        return None
+
+
 def review(folder, snapshot, architect, draft, command, *, consult=False, saved_draft=None, reporter=None,
-           notes=None):
+           notes=None, workers=None):
     source = saved_draft or save_draft(folder, draft)
     path = folder / "state.json"
     with exclusive(folder):
@@ -355,7 +377,7 @@ def review(folder, snapshot, architect, draft, command, *, consult=False, saved_
         if snapshot is None:
             notes = None
         key = digest(json.dumps([run, architect, draft, hashes, consult, brief_hash, snapshot is not None,
-                                 reporter is not None, notes]))
+                                 reporter is not None, notes, workers]))
         if snapshot is not None and state.get("key") == key:
             return state["result"]
 
@@ -372,10 +394,12 @@ def review(folder, snapshot, architect, draft, command, *, consult=False, saved_
         remembered = state.get("recall", []) if session else []
         start = len(previous) if session else 0
         recent, older, recall, first = owner_context(messages, start, draft, remembered,
-                                                     state.get("history_from") if session else None)
-        # The session holds every owner message from history_from on. A resumed
-        # packet cut short by the budget leaves a gap, so the point moves forward.
-        history_from = state.get("history_from", first) if session and first <= start else first
+                                                     state.get("whole_from") if session else None)
+        # The session holds every owner message whole from whole_from on. A
+        # resumed packet cut short by the budget leaves a gap, so the point moves
+        # forward. A session begun when long messages were cut has no such point
+        # before this packet.
+        history_from = state.get("whole_from", first) if session and first <= start else first
         recall = remembered + [i for i in recall if i not in remembered]
         draft_chars = (state.get("draft_chars", 0) if session else 0) + len(draft)
         payload = {"architect": architect, "owner_messages": recent, "earlier_owner_excerpts": older,
@@ -394,6 +418,8 @@ def review(folder, snapshot, architect, draft, command, *, consult=False, saved_
                     payload["open_owner_notes_left_out"] = notes["left_out"]
         else:
             payload["context_status"] = "Owner history unavailable; use only attributed evidence in the draft."
+        if workers:
+            payload["workers"] = workers
         allowed = {"check", "reconsider", "ask_owner", "proceed" if consult else "reply"}
         payload["response_format"] = "Return one JSON string field: " + ", ".join(sorted(allowed))
         topics = state.get("report_topics", []) if session else []
@@ -434,7 +460,7 @@ def review(folder, snapshot, architect, draft, command, *, consult=False, saved_
         state = {
             "pending_findings": pending, "source_thread": origin, "report_topics": topics,
             "session": session if snapshot is not None else None,
-            "owner_history": hashes, "recall": recall, "history_from": history_from, "brief_hash": brief_hash,
+            "owner_history": hashes, "recall": recall, "whole_from": history_from, "brief_hash": brief_hash,
             "key": key, "result": result, "usage": usage, "draft_chars": draft_chars,
         }
         write_state(path, state)
@@ -467,7 +493,8 @@ def main():
             reporter = None
         notes = owner_notes(home, thread) if snapshot is not None else None
         result = review(folder, snapshot, args.architect, draft, codex_command(home),
-                        consult=args.consult, saved_draft=source, reporter=reporter, notes=notes)
+                        consult=args.consult, saved_draft=source, reporter=reporter, notes=notes,
+                        workers=stopped_workers(home, thread))
         print(json.dumps(result))
     except (OSError, RuntimeError, ValueError, KeyError, StopIteration, subprocess.SubprocessError) as error:
         raise RuntimeError(f"{error}\nDraft saved at {source}. Retry in this turn. "
