@@ -211,6 +211,92 @@ class ReplyTest(unittest.TestCase):
             coverage = self.payload["owner_history"]
             self.assertEqual((coverage["complete_from"], coverage["earlier_messages"]), ("00011", 10))
 
+    def test_long_owner_messages_go_whole_inside_the_window(self):
+        rows = self.snap["messages"]
+        rows.extend([message(2, "a dictated note " * 1500), message(3, "Short reply.")])
+        self.assertGreater(len(rows[1]["text"]), 20000)
+        self.review(answer={"reply": "One"})
+        self.assertEqual(self.payload["owner_messages"], [{"at": m["at"], "text": m["text"]} for m in rows])
+        self.assertEqual(self.payload["owner_history"]["complete_from"], "00001")
+
+    def test_a_message_too_long_to_hold_whole_starts_the_window_after_it(self):
+        rows = self.snap["messages"]
+        rows[:] = [message(1, "x" * 300), message(2, "long " * 1000), message(3, "y" * 300), message(4, "z" * 300)]
+        with patch.object(astra, "OWNER_WINDOW_CHARS", 1000):
+            self.review(answer={"reply": "One"})
+            packet = self.payload
+            self.assertEqual([m["at"] for m in packet["owner_messages"]], ["00003", "00004"])
+            self.assertNotIn("[excerpt omitted]", str(packet["owner_messages"]))
+            self.assertEqual(packet["owner_history"]["complete_from"], "00003")
+            cut = packet["earlier_owner_excerpts"][-1]
+            self.assertEqual(cut["at"], "00002")
+            self.assertLess(len(cut["text"]), len(rows[1]["text"]))
+            self.assertEqual(packet["owner_history"]["earlier_excerpts_given"],
+                             len({m["at"] for m in packet["earlier_owner_excerpts"]}))
+
+            # A resumed session moves the point past a new message it cannot hold whole.
+            rows.extend([message(5, "w" * 200), message(6, "later " * 1000), message(7, "v" * 300)])
+            self.review("two", answer={"reply": "Two"})
+            self.assertEqual(self.invoke.call_args.args[2], "session-1")
+            self.assertEqual(self.payload["owner_messages"], [{"at": "00007", "text": "v" * 300}])
+            self.assertEqual(self.payload["owner_history"]["complete_from"], "00007")
+            self.assertEqual(self.payload["earlier_owner_excerpts"][-1]["at"], "00006")
+
+            # The newest message alone exceeds the budget: nothing is claimed whole.
+            rows.append(message(8, "huge " * 1000))
+            self.review("three", answer={"reply": "Three"})
+            self.assertEqual(self.payload["owner_messages"], [])
+            self.assertIsNone(self.payload["owner_history"]["complete_from"])
+            self.assertEqual(self.payload["earlier_owner_excerpts"][-1]["at"], "00008")
+
+    def test_a_session_from_before_whole_messages_claims_only_new_ones(self):
+        self.review(answer={"reply": "One"})
+        state = json.loads((self.folder / "state.json").read_text())
+        state["history_from"] = state.pop("whole_from")
+        (self.folder / "state.json").write_text(json.dumps(state))
+        self.snap["messages"].append(message(2, "Keep the cuffs still."))
+        self.review("two", answer={"reply": "Two"})
+        self.assertEqual(self.invoke.call_args.args[2], "session-1")
+        self.assertEqual(self.payload["owner_history"]["complete_from"], "00002")
+        self.review("three", answer={"reply": "Three"})
+        self.assertEqual(self.payload["owner_history"]["complete_from"], "00002")
+
+    def test_stopped_workers_reach_the_advisor(self):
+        home = self.folder / "home"
+        (home / "userdata").mkdir(parents=True)
+        db = sqlite3.connect(home / "userdata/statev2.sqlite")
+        db.executescript("""
+            CREATE TABLE orchestration_v2_projection_runs
+                (run_id, thread_id, ordinal, status, requested_at, completed_at, payload_json);
+            CREATE TABLE orchestration_v2_projection_threads
+                (thread_id, title, updated_at, deleted_at, archived_at, payload_json);
+            CREATE TABLE orchestration_v2_projection_subagents
+                (subagent_id, thread_id, child_thread_id, status, started_at, completed_at);
+        """)
+        at = astra.datetime.now(astra.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        for parent, child, status in (("seat", "fitter", "failed"), ("calm", "helper", "completed")):
+            db.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,NULL,NULL,'{}')",
+                       (child, "Worker " + child, at))
+            db.execute("INSERT INTO orchestration_v2_projection_subagents VALUES (?,?,?,'running',?,NULL)",
+                       ("s-" + child, parent, child, at))
+            db.execute("INSERT INTO orchestration_v2_projection_runs VALUES (?,?,1,?,?,?,'{}')",
+                       ("r-" + child, child, status, at, at))
+        db.commit()
+        db.close()
+        lines = astra.stopped_workers(home, "seat")
+        self.assertEqual(len(lines), 1)
+        self.assertIn("Worker fitter", lines[0])
+        self.invoke.return_value = ("session-1", json.dumps({"reply": "Sent."}), {})
+        astra.review(self.folder, self.snap, "Opus", "draft", [], workers=lines)
+        self.assertEqual(self.payload["workers"], lines)
+        # A seat whose workers are fine, or an unreadable record, adds nothing.
+        self.assertIsNone(astra.stopped_workers(home, "calm"))
+        self.assertIsNone(astra.stopped_workers(self.folder / "missing", "seat"))
+        with patch.object(astra, "sibling", side_effect=ImportError("gone")):
+            self.assertIsNone(astra.stopped_workers(home, "seat"))
+        astra.review(self.folder, self.snap, "Opus", "draft 2", [], workers=None)
+        self.assertNotIn("workers", self.payload)
+
     def test_different_entry_points_and_pending_owner_choice(self):
         self.review(consult=True, answer={"ask_owner": "Which outcome matters for Monday?"})
         self.snap["messages"].append(message(2, "The offline gallery for Monday."))
