@@ -16,7 +16,8 @@ A move is made and corrected in the editor. The project's code sits around it fo
 | The change | Use | Check afterwards |
 | --- | --- | --- |
 | A pose sketch from one clip of one person | [Video Mocap](https://cascadeur.com/help/category/203). Local; the video goes in by drag and drop only. | Treat it as poses only. Its travel, timing and foot plants are weak. For several views or two performers, rebuild outside the editor and import the result onto the rig. |
-| Jitter, a wobbling body, a limb on the wrong side | [Mocap Cleaning](https://cascadeur.com/help/category/203#mocap_cleaning) (2026.3, local) on a selected interval. Keep the strike and the grip out of the interval: it smooths strikes. | The reach at contact, the contact frames, and a speed curve against the raw take. |
+| Jitter or a wobbling body on raw capture | [Mocap Cleaning](https://cascadeur.com/help/category/203#mocap_cleaning) (2026.3, local) on a selected interval. Keep the strike and the grip out of the interval: it smooths strikes. Use it on capture, not on a take already fitted to the rig: there it re-solved the whole body as capture, moved joints by centimetres at the interval's edges and played with more wobble than it started with. | The reach at contact, the contact frames, and a speed curve against the raw take. |
+| Small stop-and-go on a take already fitted to the rig | Tween Machine in Average mode on the rig's points, frame by frame along the span by script, planted feet left out. It is a smoother: it lowers small reversals and does not fix a limb that flips in the solve. | Count the reversals before and after, and play it. Check that letting the rig re-solve added no flip. |
 | A planted foot that slides | [Fulcrum Motion Cleaning](https://cascadeur.com/help/category/206) on the planted span only | Where the plant sits now, the step into it, and the foot's height. Over a whole block it re-places plants and lowers the feet. |
 | A dense take to edit by hand | [Animation Unbaking](https://cascadeur.com/help/category/221), in spans that end on contact frames | The contact frames: unbaking drifts by centimetres where no key holds. |
 | A key pose | [AutoPosing](https://cascadeur.com/help/tools/animation_tools/autoposing). A script places and locks the controllers that matter. | Pin every orientation you care about. Whatever AutoPosing chooses it can choose differently on the next key: feet rolled on edge, a fist turned over, the hips spun. |
@@ -29,7 +30,9 @@ A move is made and corrected in the editor. The project's code sits around it fo
 
 On the Indie licence, three of these need more. [Retargeting](https://cascadeur.com/help/category/219) is Pro only. AutoPhysics there solves each character on its own and treats any collider as floor ([plans](https://cascadeur.com/plans)). Retarget outside the editor and import onto the rig, and run physics per character with the partner's contacts pinned.
 
-When this table was written, Mocap Cleaning, Collision Penetration Cleaning, a constraint straight to a partner's joint and per-track layer weights had been read in the vendor's pages and the 2026.3 build but not yet run in this workflow. Record the first run of each beside its take: the call that worked, the settings, and what the checks showed.
+First runs so far: Mocap Cleaning and Tween Machine, as the table says. Collision Penetration Cleaning, a constraint straight to a partner's joint and per-track layer weights have been read in the vendor's pages and the 2026.3 build but not yet run in this workflow. Record the first run of each beside its take: the call that worked, the settings, and what the checks showed.
+
+Two things to set up before any tool runs. A new 2026.3 scene is 30 fps and resamples a faster take on import, so set the scene's frame rate to the take's first. And a plain trip through the editor's rig is not neutral for a take made elsewhere: the rig's own limb twist moved joints by up to two centimetres. Carry only the editor's change onto the source take (the difference between the scene before and after the tool), and the result plays within hundredths of a millimetre of the edit.
 
 ## What stays code
 
