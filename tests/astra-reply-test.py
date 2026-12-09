@@ -304,6 +304,18 @@ class ReplyTest(unittest.TestCase):
         astra.review(self.folder, self.snap, "Opus", "draft 2", [], workers=None)
         self.assertNotIn("workers", " ".join(self.payload))
 
+    def test_owner_words_that_arrive_during_the_writing_are_returned(self):
+        before = {"messages": [message(1, "Make the cuffs wider.")]}
+        after = {"messages": before["messages"] + [message(2, "Actually leave the cuffs.")]}
+        with patch.object(astra, "conversation", return_value=after):
+            late = astra.arrived_since(self.folder, "seat", before)
+        self.assertEqual([m["text"] for m in late], ["Actually leave the cuffs."])
+        with patch.object(astra, "conversation", return_value=before):
+            self.assertIsNone(astra.arrived_since(self.folder, "seat", before))
+        with patch.object(astra, "conversation", side_effect=OSError("gone")):
+            self.assertIsNone(astra.arrived_since(self.folder, "seat", before))
+        self.assertIsNone(astra.arrived_since(self.folder, "seat", None))
+
     def test_different_entry_points_and_pending_owner_choice(self):
         self.review(consult=True, answer={"ask_owner": "Which outcome matters for Monday?"})
         self.snap["messages"].append(message(2, "The offline gallery for Monday."))
