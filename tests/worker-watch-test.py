@@ -77,7 +77,8 @@ class WorkerWatch(unittest.TestCase):
         self.worker("fine", "running", [("running", ago(minutes=20), None)], active=ago(minutes=1))
         self.worker("review", "completed", [("completed", ago(hours=5), ago(hours=4))])
         text = self.hook()
-        self.assertTrue(text.startswith("Worker stopped on an error and has not run since: Worker jab, "), text)
+        self.assertTrue(text.startswith("Worker stopped on an error, was handed back as finished and has not run "
+                                        "since: Worker jab, "), text)
         self.assertTrue(text.endswith(" UTC. Restart it or drop it."), text)
         self.assertEqual(text.count("\n"), 0)
         self.assertEqual(self.hook(), "")                      # unchanged: not on every prompt
@@ -102,6 +103,9 @@ class WorkerWatch(unittest.TestCase):
         self.worker("waiting", "waiting", [("completed", ago(hours=1), ago(minutes=30))])
         self.worker("old", "failed", [("failed", ago(days=3), ago(days=3))], started=ago(hours=2))
         self.worker("cut", "interrupted", [("interrupted", ago(hours=2), ago(hours=1))])
+        # Handed back as failed, or dropped by the seat: it was told, and may have replaced the worker.
+        self.worker("told", "failed", [("failed", ago(hours=2), ago(hours=1))])
+        self.worker("dropped", "cancelled", [("failed", ago(hours=2), ago(hours=1))])
         self.worker("elsewhere", "completed", [("failed", ago(hours=1), ago(hours=1))], parent="other-seat")
         text = self.hook("SessionStart")
         self.assertEqual(len(text.splitlines()), 3, text)
@@ -109,7 +113,7 @@ class WorkerWatch(unittest.TestCase):
         self.assertIn(" and has not handed back: Worker quiet. Check what it is waiting on.", text)
         self.assertIn("Worker's run is open but nothing has happened in it since ", text)
         self.assertIn(": Worker silent. Check it.", text)
-        for name in ("waiting", "old", "cut", "elsewhere"):
+        for name in ("waiting", "old", "cut", "told", "dropped", "elsewhere"):
             self.assertNotIn(f"Worker {name}", text)
         listed = self.run_cli("list")
         self.assertIn("Worker silent: last run running ", listed)

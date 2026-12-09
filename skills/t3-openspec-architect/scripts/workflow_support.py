@@ -340,6 +340,9 @@ def hook_context(home, thread, event):
         return ""
     fingerprint = hashlib.sha256(text.encode("utf-8")).hexdigest()
     with closing(sqlite3.connect(cache, timeout=2)) as db, db:
+        # A receipt lost in a crash only repeats a passage. Waiting for a busy disk to confirm
+        # the write can outlast the hook's time limit, and then the session gets nothing.
+        db.execute("PRAGMA synchronous=OFF")
         db.execute("CREATE TABLE IF NOT EXISTS delivered(session TEXT PRIMARY KEY, digest TEXT NOT NULL)")
         db.execute("BEGIN IMMEDIATE")
         row = db.execute("SELECT digest FROM delivered WHERE session=?", (session,)).fetchone()

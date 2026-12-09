@@ -419,7 +419,8 @@ def review(folder, snapshot, architect, draft, command, *, consult=False, saved_
         else:
             payload["context_status"] = "Owner history unavailable; use only attributed evidence in the draft."
         if workers:
-            payload["workers"] = workers
+            # Named for what it is: the writer has no brief sentence for it.
+            payload["workers_the_record_shows_stopped_unknown_to_the_seat"] = workers
         allowed = {"check", "reconsider", "ask_owner", "proceed" if consult else "reply"}
         payload["response_format"] = "Return one JSON string field: " + ", ".join(sorted(allowed))
         topics = state.get("report_topics", []) if session else []

@@ -19,6 +19,7 @@ QUIET_HOURS = 3
 SILENT_MINUTES = 60
 OPEN = ("idle", "preparing", "queued", "starting", "running", "waiting")
 LIVE = ("preparing", "starting", "running")
+TOLD = ("failed", "cancelled", "interrupted")
 
 
 def support():
@@ -71,7 +72,9 @@ def workers(db, thread, now, hours):
 
 def trouble(task, run, requested, last, active, now):
     """Why a worker needs a look, or None. Only what the record states; an interrupt is someone's choice."""
-    if run == "failed" and (task in OPEN or now - last <= timedelta(hours=RECENT_HOURS)):
+    # A task recorded as failed or cancelled was handed to the seat as that: it knows, and may
+    # have put another worker on the job. The notice is for a stop the seat was not told of.
+    if run == "failed" and task not in TOLD and (task in OPEN or now - last <= timedelta(hours=RECENT_HOURS)):
         return "stopped"
     if run == "queued" and now - requested >= timedelta(minutes=QUEUED_MINUTES):
         return "queued"
@@ -85,8 +88,8 @@ def trouble(task, run, requested, last, active, now):
 
 def notice(item):
     if item["trouble"] == "stopped":
-        return (f"Worker stopped on an error and has not run since: {item['title']}, {stamp(item['at'])}. "
-                "Restart it or drop it.")
+        return (f"Worker stopped on an error, was handed back as finished and has not run since: {item['title']}, "
+                f"{stamp(item['at'])}. Restart it or drop it.")
     if item["trouble"] == "queued":
         return (f"Worker's run was queued and never started: {item['title']}, queued {stamp(item['at'])}. "
                 "Restart it or drop it.")
@@ -120,7 +123,7 @@ def cmd_list(args, home):
     if not found:
         print(f"The record shows no worker of this thread in the last {args.hours} hours.")
     for item in sorted(found, key=lambda item: item["at"]):
-        flag = {"stopped": "  <- stopped on an error, not run since", "queued": "  <- queued, never started",
+        flag = {"stopped": "  <- stopped on an error, handed back as finished, not run since", "queued": "  <- queued, never started",
                 "silent": "  <- run open, nothing happening", "quiet": "  <- no run for hours, not handed back",
                 None: ""}[item["trouble"]]
         doing = f", last activity {stamp(item['active'])}" if item["run"] in LIVE else ""
@@ -152,6 +155,7 @@ def cmd_hook(args, home):
         return
     # Say it once per change, and again whenever the session starts over (after a compaction too).
     with closing(sqlite3.connect(cache, timeout=2)) as seen, seen:
+        seen.execute("PRAGMA synchronous=OFF")   # as for the passages' receipts: never wait on the disk
         seen.execute("CREATE TABLE IF NOT EXISTS told(session TEXT PRIMARY KEY, digest TEXT NOT NULL)")
         seen.execute("BEGIN IMMEDIATE")
         row = seen.execute("SELECT digest FROM told WHERE session=?", (session,)).fetchone()
