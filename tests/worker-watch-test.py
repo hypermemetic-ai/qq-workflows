@@ -103,6 +103,8 @@ class WorkerWatch(unittest.TestCase):
         self.worker("forgotten", "waiting", [("completed", ago(days=3), ago(days=2))])
         self.worker("quiet", "waiting", [("completed", ago(hours=5), ago(hours=4))])
         self.worker("silent", "running", [("running", ago(hours=6), None)], active=ago(hours=2))
+        # Sent a message in the middle of its run: the message waits its turn, the worker is working.
+        self.worker("busy", "running", [("running", ago(hours=1), None), ("queued", ago(minutes=30), None)])
         self.worker("waiting", "waiting", [("completed", ago(hours=1), ago(minutes=30))])
         self.worker("old", "failed", [("failed", ago(days=3), ago(days=3))], started=ago(hours=2))
         self.worker("cut", "interrupted", [("interrupted", ago(hours=2), ago(hours=1))])
@@ -116,12 +118,13 @@ class WorkerWatch(unittest.TestCase):
         self.assertIn(" and has not handed back: Worker quiet. Check what it is waiting on.", text)
         self.assertIn("Worker's run is open but nothing has happened in it since ", text)
         self.assertIn(": Worker silent. Check it.", text)
-        for name in ("waiting", "old", "cut", "told", "dropped", "stale", "forgotten", "elsewhere"):
+        for name in ("busy", "waiting", "old", "cut", "told", "dropped", "stale", "forgotten", "elsewhere"):
             self.assertNotIn(f"Worker {name}", text)
         listed = self.run_cli("list")
         self.assertIn("Worker silent: last run running ", listed)
         self.assertIn("task running  <- run open, nothing happening", listed)
         self.assertIn("Worker cut: last run interrupted ", listed)
+        self.assertRegex(listed, r"Worker busy: last run running [^;]*, last activity [^;]*; task running\n")
         self.assertNotIn("elsewhere", listed)
         self.assertIn("The record shows no worker", self.run_cli("list", thread="nobody"))
 

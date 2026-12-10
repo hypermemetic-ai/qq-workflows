@@ -15,6 +15,7 @@ HOOK_SECONDS = 4
 HOOK_CHARS = 1500
 RECENT_HOURS = 24   # a stop, a queued run or a quiet task older than this is history
 QUEUED_MINUTES = 15
+BEHIND = 20         # runs looked back through for the live one a queued message waits behind
 QUIET_HOURS = 3
 SILENT_MINUTES = 60
 OPEN = ("idle", "preparing", "queued", "starting", "running", "waiting")
@@ -55,11 +56,16 @@ def workers(db, thread, now, hours):
         tasks[child] = (status, started, completed)   # the latest task per worker wins
     found = []
     for child, (task, started, _) in tasks.items():
-        run = db.execute("""
+        runs = db.execute("""
             SELECT status, requested_at, completed_at FROM orchestration_v2_projection_runs
-             WHERE thread_id=? ORDER BY ordinal DESC LIMIT 1""", (child,)).fetchone()
-        if not run:
+             WHERE thread_id=? ORDER BY ordinal DESC LIMIT ?""", (child, BEHIND)).fetchall()
+        if not runs:
             continue
+        # A message sent to a worker in the middle of a run queues behind that run. The worker is
+        # doing the earlier one; what is queued is its next message, not work that never started.
+        run = runs[0]
+        if run[0] == "queued":
+            run = next((earlier for earlier in runs[1:] if earlier[0] in LIVE), run)
         row = db.execute("SELECT title, updated_at FROM orchestration_v2_projection_threads WHERE thread_id=?",
                          (child,)).fetchone() or (None, None)
         last = run[2] or run[1]
