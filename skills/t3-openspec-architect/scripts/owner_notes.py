@@ -21,8 +21,10 @@ HOOK_SECONDS = 4
 
 COMPACT_LINE = ("This summary shortens the owner's words. Before briefing or judging from them, "
                 "read them whole with owner_notes.py words (beside astra_reply.py).")
-OPEN_LINE = ("Open owner notes (whole text: owner_notes.py brief --subject S). Build briefs and review "
-             "boards from these; add a new note with add; a note closes only on the owner's word:")
+OPEN_LINE = ("Open owner notes (whole text: owner_notes.py brief --subject S). The list holds only what a "
+             "seat added: to learn whether the owner ever said something, search words --grep WORD. Build "
+             "briefs and review boards from these; add a new note with add; a note closes only on the "
+             "owner's word:")
 BRIEF_LINES = ("These are the owner's open notes, in the owner's own words from the T3 record.",
                "A reviewer answers each note separately, by its number.")
 
@@ -423,7 +425,7 @@ def main():
     p.add_argument("--about", help="the version the owner said it of, e.g. the build last shown to them")
     p.add_argument("--named", action="store_true", help="the owner named that version themselves")
 
-    p = sub.add_parser("list", parents=[common], help="one line per note")
+    p = sub.add_parser("list", parents=[common], help="one line per note a seat added; for all the owner said, use words --grep")
     p.add_argument("--subject")
     p.add_argument("--part")
     p.add_argument("--all", action="store_true", help="include closed notes")

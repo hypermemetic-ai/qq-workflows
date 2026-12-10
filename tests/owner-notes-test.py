@@ -255,6 +255,9 @@ class OwnerNotes(unittest.TestCase):
             self.assertEqual(self.hook(source), "")
         text = self.hook("compact", thread=None, session="native-1")
         self.assertIn("Open owner notes (whole text: owner_notes.py brief --subject S).", text)
+        # The list is what a seat added by hand; the record is searched for anything else.
+        self.assertIn("The list holds only what a seat added: to learn whether the owner ever said "
+                      "something, search words --grep WORD.", text)
         self.assertIn("jacket #1 2026-12-08 09:00 [collar]: collar high", text)
         # A thread that is no registered seat and keeps no notes hears nothing.
         self.assertEqual(self.hook("compact", thread="other"), "")
