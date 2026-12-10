@@ -18,6 +18,7 @@ QUEUED_MINUTES = 15
 BEHIND = 20         # runs looked back through for the live one a queued message waits behind
 QUIET_HOURS = 3
 SILENT_MINUTES = 60
+LATER_CHARS = 100   # of a re-used worker's present task, shown beside its thread's first name
 OPEN = ("idle", "preparing", "queued", "starting", "running", "waiting")
 LIVE = ("preparing", "starting", "running")
 TOLD = ("failed", "cancelled", "interrupted")
@@ -42,6 +43,24 @@ def moment(text):
 def stamp(text):
     at = moment(text)
     return at.astimezone(timezone.utc).strftime("%-d %b %H:%M UTC" if os.name != "nt" else "%d %b %H:%M UTC")
+
+
+def later_task(db, thread, child):
+    """The opening words of the task a re-used worker thread is on now; None while it is on its first.
+
+    A message sent to a finished worker starts a new task on the same thread, and the thread keeps
+    the name of its first task. Shown alone, that name says the worker is doing work it has finished.
+    """
+    try:
+        rows = db.execute("""
+            SELECT json_extract(payload_json, '$.prompt') FROM orchestration_v2_projection_subagents
+             WHERE thread_id=? AND child_thread_id=? ORDER BY started_at DESC LIMIT 2""", (thread, child)).fetchall()
+    except sqlite3.Error:
+        return None
+    if len(rows) < 2 or not isinstance(rows[0][0], str) or not rows[0][0].strip():
+        return None
+    text = " ".join(rows[0][0].split())
+    return text[:LATER_CHARS] + ("..." if len(text) > LATER_CHARS else "")
 
 
 def workers(db, thread, now, hours):
@@ -70,7 +89,11 @@ def workers(db, thread, now, hours):
                          (child,)).fetchone() or (None, None)
         last = run[2] or run[1]
         active = max(row[1] or last, last)   # the worker's thread is touched by everything it does
-        found.append({"thread": child, "title": " ".join((row[0] or child).split()),
+        title = " ".join((row[0] or child).split())
+        later = later_task(db, thread, child)
+        if later:
+            title = f'{title} (the thread\'s first name; its latest task began: "{later}")'
+        found.append({"thread": child, "title": title,
                       "task": task, "task_started": started, "run": run[0], "at": last, "active": active,
                       "trouble": trouble(task, run[0], moment(run[1]), moment(last), moment(active), now)})
     return found
