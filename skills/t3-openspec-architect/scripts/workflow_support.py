@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 from contextlib import closing
+from datetime import datetime, timezone
 import json
 import os
 import re
@@ -357,6 +358,23 @@ def hook_context(home, thread, event):
     return text
 
 
+def clock(home, thread, session, now=None):
+    """The time of this prompt, for a seat or its worker. A session has no clock and otherwise estimates the hour."""
+    config = registry(home)
+    if not config or not (thread or session):
+        return ""
+    with database(home) as db:
+        if not seat(db, resolve_thread(db, thread, session), config["seats"]):
+            return ""
+    return f"Clock at this prompt: {now or datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC."
+
+
+def hook_output(home, thread, event, now=None):
+    """The passages when they are due, then the time. The time is last so the text before it stays cacheable."""
+    return "\n\n".join(filter(None, [hook_context(home, thread, event),
+                                       clock(home, thread, event["session_id"], now)]))
+
+
 def hook_evidence(home, config, db, thread, source_path, marker):
     row = db.execute("""
         SELECT json_extract(p.payload_json, '$.nativeThreadRef.nativeId')
@@ -462,7 +480,7 @@ def main():
     if args.operation == "hook":
         event = json.load(sys.stdin.buffer)
         # Native clients share provider processes. Never infer the seat from cwd.
-        context = hook_context(home, args.thread, event)
+        context = hook_output(home, args.thread, event)
         if context:
             print(json.dumps({"hookSpecificOutput": {"hookEventName": event["hook_event_name"],
                                                     "additionalContext": context}}))
