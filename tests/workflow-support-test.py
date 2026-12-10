@@ -1,6 +1,7 @@
 """Regression coverage for private seat routing and recoverable case intake."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stdout
+from datetime import datetime, timezone
 import hashlib
 import importlib.util
 import io
@@ -151,6 +152,18 @@ class Support(unittest.TestCase):
             self.assertIn("revised", support.hook_context(self.home, None,
                           {**event, "hook_event_name": "SessionStart", "source": source}))
             self.assertEqual("", support.hook_context(self.home, None, event))
+
+    def test_every_prompt_of_a_seat_or_its_worker_carries_the_time_last(self):
+        now = datetime(2026, 1, 2, 3, 4, tzinfo=timezone.utc)
+        line = "Clock at this prompt: 2026-01-02 03:04 UTC."
+        event = {"session_id": "native", "hook_event_name": "UserPromptSubmit"}
+        first = support.hook_output(self.home, None, event, now)
+        self.assertIn("current rule", first)
+        self.assertTrue(first.endswith("\n\n" + line))
+        self.assertEqual(line, support.hook_output(self.home, None, event, now))
+        self.assertEqual(line, support.clock(self.home, "a", "", now))
+        self.assertEqual("", support.clock(self.home, "elsewhere", "", now))
+        self.assertEqual("", support.clock(self.home, None, "", now))
 
     def test_changed_method_refreshes_short_route(self):
         method = self.home / "maker.md"
