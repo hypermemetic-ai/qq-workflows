@@ -316,6 +316,31 @@ class ReplyTest(unittest.TestCase):
             self.assertIsNone(astra.arrived_since(self.folder, "seat", before))
         self.assertIsNone(astra.arrived_since(self.folder, "seat", None))
 
+    def test_times_the_clock_has_not_reached_are_named(self):
+        from datetime import datetime, timezone
+        now = datetime(2026, 12, 10, 9, 31, 27, tzinfo=timezone.utc)
+        found = astra.unreached_times(
+            "Follow-up to the 09:2xZ update. I stopped the trial at 09:4xZ, and the build landed 09:45Z. "
+            "Sent 09:30:14Z. On 7 Dec 16:54Z they said so; 8 Dec 09:4xZ and 2026-12-09T09:40Z are other days; "
+            "10 Dec 09:50Z and 2026-12-10T09:33:00Z are today. Version 2 was 09:40Z. Due 12:00Z; quoted 16:54Z.", now)
+        self.assertEqual(found, [("09:2xZ", "a digit left open"), ("09:4xZ", "a digit left open"),
+                                 ("09:45Z", "later than now"), ("09:50Z", "later than now"),
+                                 ("09:33:00Z", "later than now"), ("09:40Z", "later than now")])
+        self.assertEqual(astra.clock_line(found[:1], now),
+                         "It is 09:31Z, 10 Dec. In your draft: 09:2xZ (a digit left open).")
+        self.assertEqual(astra.clock_line([], now), "It is 09:31Z, 10 Dec.")
+        # Just before midnight a time just after it is ahead; yesterday evening's is not.
+        late = datetime(2026, 12, 10, 23, 50, tzinfo=timezone.utc)
+        self.assertEqual(astra.unreached_times("at 00:05Z and 23:40Z", late), [("00:05Z", "later than now")])
+        early = datetime(2026, 12, 11, 0, 10, tzinfo=timezone.utc)
+        self.assertEqual(astra.unreached_times("at 23:55Z, ratio 3:40, 25:10Z, 09:75Z", early), [])
+
+    def test_the_advisor_is_handed_the_same_times(self):
+        self.review("Stopped at 23:5xZ.", answer={"reply": "Stopped."})
+        self.assertEqual(self.payload["draft_times_later_than_now_or_with_a_digit_left_open"], ["23:5xZ"])
+        self.review("Stopped it.", answer={"reply": "Stopped."})
+        self.assertNotIn("draft_times_later_than_now_or_with_a_digit_left_open", self.payload)
+
     def test_different_entry_points_and_pending_owner_choice(self):
         self.review(consult=True, answer={"ask_owner": "Which outcome matters for Monday?"})
         self.snap["messages"].append(message(2, "The offline gallery for Monday."))

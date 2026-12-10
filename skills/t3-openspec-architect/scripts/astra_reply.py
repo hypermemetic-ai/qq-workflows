@@ -391,6 +391,55 @@ def arrived_since(home, thread, snapshot):
         return None
 
 
+# A seat deep in a long turn counts time forward by feel and stamps events
+# ahead of the clock. Only times that cannot be a quotation of another day are
+# named: one with a letter for a digit, or one a little after now that carries
+# today's date or none.
+AHEAD_MINUTES = 45
+MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+TIME_RE = re.compile(r"(?<![\d:.])(\d{1,2}):(\d{2}|\d[xX]|[xX]{2})(?::\d{2})?Z\b")
+DATE_BEFORE_RE = re.compile(r"(?:(\d{4})-(\d{2})-(\d{2})[T ]"
+                            r"|\b(\d{1,2})\s+([A-Za-z]{3})[a-z]*\.?,?\s+(?:at\s+)?"
+                            r"|\b([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(?:at\s+)?)$")
+
+
+def unreached_times(draft, now):
+    """Clock times in a draft that the clock has not reached, or that leave a digit open."""
+    found = []
+    for match in TIME_RE.finditer(draft):
+        hour, minute = int(match.group(1)), match.group(2)
+        if hour > 23:
+            continue
+        before = DATE_BEFORE_RE.search(draft[max(0, match.start() - 24):match.start()])
+        if before:
+            year, month, day, day_first, name_after, name_first, day_after = before.groups()
+            name = (name_after or name_first or "").lower()
+            if year:
+                written = (int(month), int(day))
+            elif name in MONTHS:
+                written = (MONTHS.index(name) + 1, int(day_first or day_after))
+            else:
+                written = None  # a number and a word, not a date
+            if written and written != (now.month, now.day):
+                continue
+        if not minute.isdecimal():
+            reason = "a digit left open"
+        elif int(minute) < 60 and 0 < (hour * 60 + int(minute) - now.hour * 60 - now.minute) % 1440 <= AHEAD_MINUTES:
+            reason = "later than now"
+        else:
+            continue
+        if (match.group(0), reason) not in found:
+            found.append((match.group(0), reason))
+    return found[:6]
+
+
+def clock_line(found, now):
+    line = f"It is {now:%H:%M}Z, {now.day} {now:%b}."
+    if found:
+        line += " In your draft: " + "; ".join(f"{text} ({reason})" for text, reason in found) + "."
+    return line
+
+
 def review(folder, snapshot, architect, draft, command, *, consult=False, saved_draft=None, reporter=None,
            notes=None, workers=None, running=None):
     source = saved_draft or save_draft(folder, draft)
@@ -451,6 +500,10 @@ def review(folder, snapshot, architect, draft, command, *, consult=False, saved_
             payload["workers_the_record_shows_stopped_unknown_to_the_seat"] = workers
         if running:
             payload["workers_this_seat_has_running_now"] = running
+        unreached = unreached_times(draft, datetime.now(timezone.utc))
+        if unreached:
+            # Named for what it is, like the worker lists above.
+            payload["draft_times_later_than_now_or_with_a_digit_left_open"] = [text for text, _ in unreached]
         allowed = {"check", "reconsider", "ask_owner", "proceed" if consult else "reply"}
         payload["response_format"] = "Return one JSON string field: " + ", ".join(sorted(allowed))
         topics = state.get("report_topics", []) if session else []
@@ -530,6 +583,9 @@ def main():
         late = arrived_since(home, thread, snapshot)
         if late:
             result = {**result, "owner_wrote_while_this_was_written": late}
+        # Never stored with the result: a repeated draft gets the present clock.
+        now = datetime.now(timezone.utc)
+        result = {**result, "clock": clock_line(unreached_times(draft, now), now)}
         print(json.dumps(result))
     except (OSError, RuntimeError, ValueError, KeyError, StopIteration, subprocess.SubprocessError) as error:
         raise RuntimeError(f"{error}\nDraft saved at {source}. Retry in this turn. "
