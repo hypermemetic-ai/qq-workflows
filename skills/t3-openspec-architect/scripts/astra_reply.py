@@ -23,6 +23,7 @@ FINDING_LIMIT = 4000
 # Refresh from the owner timeline after a long run of architect drafts. Finish
 # the current decision first, so a private challenge retains its context.
 DRAFT_REFRESH_CHARS = 32000
+RESULT_KINDS = ("reply", "check", "reconsider", "ask_owner", "proceed")
 
 # The most recent owner messages sent whole when an advisor session starts;
 # anything earlier arrives only as word-matched excerpts. Busy seats' last
@@ -446,6 +447,7 @@ def review(folder, snapshot, architect, draft, command, *, consult=False, saved_
     path = folder / "state.json"
     with exclusive(folder):
         state = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        answered_at = path.stat().st_mtime if state.get("result") else None
         queue_findings(path, state, reporter)
         messages = snapshot["messages"] if snapshot else []
         hashes = [digest(json.dumps(m, sort_keys=True)) for m in messages]
@@ -500,6 +502,12 @@ def review(folder, snapshot, architect, draft, command, *, consult=False, saved_
             payload["workers_the_record_shows_stopped_unknown_to_the_seat"] = workers
         if running:
             payload["workers_this_seat_has_running_now"] = running
+        # A new session has not seen its last answer, and a correction often
+        # names it ("the reply just written"): carry it across the refresh.
+        last_answer = {k: v for k, v in last_result.items() if k in RESULT_KINDS}
+        if session is None and snapshot is not None and last_answer and answered_at is not None:
+            payload["your_last_answer_before_this_session"] = {
+                "at": datetime.fromtimestamp(answered_at, timezone.utc).isoformat(timespec="seconds"), **last_answer}
         unreached = unreached_times(draft, datetime.now(timezone.utc))
         if unreached:
             # Named for what it is, like the worker lists above.

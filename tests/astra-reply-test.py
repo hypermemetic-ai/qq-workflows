@@ -424,8 +424,16 @@ class ReplyTest(unittest.TestCase):
             self.assertEqual(self.invoke.call_args.args[2], "session-1")
             self.review("correction", answer={"reply": "We kept the agreed scope."})
             self.assertEqual(self.invoke.call_args.args[2], "session-1")
+            self.assertNotIn("your_last_answer_before_this_session", self.payload)
             self.review("new plan", consult=True, answer={"proceed": "Fits the scope."})
             self.assertIsNone(self.invoke.call_args.args[2])
+            # The fresh session is handed the answer it would otherwise not have seen.
+            carried = self.payload["your_last_answer_before_this_session"]
+            self.assertEqual(carried["reply"], "We kept the agreed scope.")
+            self.assertEqual(set(carried), {"at", "reply"})
+            # Without owner history there is no session to refresh and nothing is carried.
+            self.review("no history", answer={"reply": "Noted."}, snapshot=False)
+            self.assertNotIn("your_last_answer_before_this_session", self.payload)
 
     def test_open_owner_notes_reach_the_advisor(self):
         folder = self.folder / "home/workflow-support/owner-notes"
