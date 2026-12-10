@@ -128,6 +128,26 @@ class WorkerWatch(unittest.TestCase):
         self.assertNotIn("elsewhere", listed)
         self.assertIn("The record shows no worker", self.run_cli("list", thread="nobody"))
 
+    def test_a_reused_worker_is_shown_with_the_task_it_is_on_now(self):
+        self.worker("board", "completed", [("completed", ago(hours=5), ago(hours=4)), ("running", ago(minutes=6), None)],
+                    started=ago(hours=5))
+        self.worker("first", "running", [("running", ago(minutes=3), None)])
+        self.db.execute("ALTER TABLE orchestration_v2_projection_subagents ADD COLUMN payload_json")
+        self.db.execute("UPDATE orchestration_v2_projection_subagents SET payload_json=? WHERE subagent_id='s-board'",
+                        (json.dumps({"title": "Worker  board", "prompt": "Make the board."}),))
+        # A message to the finished worker: a new task on the same thread, under the thread's first name.
+        self.db.execute("INSERT INTO orchestration_v2_projection_subagents VALUES (?,?,?,?,?,NULL,?)",
+                        ("s-board-2", "seat", "board", "running", ago(minutes=6),
+                         json.dumps({"title": "Worker  board", "prompt": "New task:\n  try the  second fit " + "x" * 200})))
+        self.db.execute("UPDATE orchestration_v2_projection_subagents SET payload_json=? WHERE subagent_id='s-first'",
+                        (json.dumps({"prompt": "Build it."}),))
+        self.db.commit()
+        listed = self.run_cli("list")
+        self.assertIn('Worker board (the thread\'s first name; its latest task began: "New task: try the second fit xxx', listed)
+        self.assertRegex(listed, r'x{3}\.\.\."\): last run running ')
+        # A worker on its first task keeps its plain name.
+        self.assertIn("Worker first: last run running ", listed)
+
     def test_only_seats_hear_and_nothing_is_said_when_all_is_well(self):
         self.worker("gone", "completed", [("failed", ago(hours=1), ago(hours=1))], parent="worker-thread")
         self.assertEqual(self.hook("SessionStart", thread="worker-thread"), "")
