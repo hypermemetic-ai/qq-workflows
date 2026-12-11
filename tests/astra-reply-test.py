@@ -329,6 +329,10 @@ class ReplyTest(unittest.TestCase):
         self.assertEqual(astra.clock_line(found[:1], now),
                          "It is 09:31Z, 10 Dec. In your draft: 09:2xZ (a digit left open).")
         self.assertEqual(astra.clock_line([], now), "It is 09:31Z, 10 Dec.")
+        # The present minute rounded up is not ahead; a minute later is, and so is a second given exactly.
+        self.assertEqual(astra.unreached_times("verified 09:20-09:32Z", now), [])
+        self.assertEqual(astra.unreached_times("at 09:33Z and 09:31:40Z", now),
+                         [("09:33Z", "later than now"), ("09:31:40Z", "later than now")])
         # Just before midnight a time just after it is ahead; yesterday evening's is not.
         late = datetime(2026, 12, 10, 23, 50, tzinfo=timezone.utc)
         self.assertEqual(astra.unreached_times("at 00:05Z and 23:40Z", late), [("00:05Z", "later than now")])
