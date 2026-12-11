@@ -403,9 +403,26 @@ PLANNED_RE = re.compile(r"\b(?:by|until|till|before|due|ETA|planned for|schedule
                         r"|next \w+ at|again at|resumes? at)\s+(?:about\s+|around\s+|~)?$", re.IGNORECASE)
 MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 TIME_RE = re.compile(r"(?<![\d:.])(\d{1,2}):(\d{2}|\d[xX]|[xX]{2})(?::(\d{2}))?Z\b")
-DATE_BEFORE_RE = re.compile(r"(?:(\d{4})-(\d{2})-(\d{2})[T ]"
-                            r"|\b(\d{1,2})\s+([A-Za-z]{3})[a-z]*\.?,?\s+(?:at\s+)?"
-                            r"|\b([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(?:at\s+)?)$")
+DATE_FORMS = (re.compile(r"(?:\d{4}-)?\b(\d{1,2})-(\d{2})(?![\d.])"),  # 2026-12-04, 12-04
+              re.compile(r"\b(\d{1,2})\s+([A-Za-z]{3})[a-z]*\b"),       # 4 Dec
+              re.compile(r"\b([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2})\b"))    # Dec 4
+
+
+def written_date(text):
+    """The last date written in text, as (month, day), or None."""
+    found = []
+    for form, (first, second) in zip(DATE_FORMS, ((1, 2), (2, 1), (1, 2))):
+        for match in form.finditer(text):
+            month, day = match.group(first), match.group(second)
+            if month.isdecimal():
+                month = int(month)
+            elif month.lower() in MONTHS:
+                month = MONTHS.index(month.lower()) + 1
+            else:
+                continue  # a number and a word, not a date
+            if 1 <= month <= 12 and 1 <= int(day) <= 31:
+                found.append((match.end(), (month, int(day))))
+    return max(found)[1] if found else None
 
 
 def unreached_times(draft, now):
@@ -415,18 +432,9 @@ def unreached_times(draft, now):
         hour, minute = int(match.group(1)), match.group(2)
         if hour > 23:
             continue
-        before = DATE_BEFORE_RE.search(draft[max(0, match.start() - 24):match.start()])
-        if before:
-            year, month, day, day_first, name_after, name_first, day_after = before.groups()
-            name = (name_after or name_first or "").lower()
-            if year:
-                written = (int(month), int(day))
-            elif name in MONTHS:
-                written = (MONTHS.index(name) + 1, int(day_first or day_after))
-            else:
-                written = None  # a number and a word, not a date
-            if written and written != (now.month, now.day):
-                continue
+        written = written_date(draft[max(0, match.start() - 24):match.start()])
+        if written and written != (now.month, now.day):
+            continue  # another day's time
         if not minute.isdecimal():
             reason = "a digit left open"
         else:
@@ -449,14 +457,18 @@ def unreached_times(draft, now):
 # draft was sent cannot support a decision. A time with a digit left open counts
 # once even its earliest reading is ahead. Quotations, plans and other prose
 # pass with the clock line alone.
+REPORTED_RE = re.compile(r"\b(?:said|says|wrote|writes|your|their|reported|labelled|labeled|stamped)\s+(?:~|about\s+)?$",
+                         re.IGNORECASE)
+UNTIL_RE = re.compile(r"\b(?:to|through|after|from)\s+(?:~|about\s+|around\s+)?$", re.IGNORECASE)
 RANGE_END_RE = re.compile(r"\d{1,2}:\d{2}(?::\d{2})?Z?\s*[–-]\s*$")
 DONE_RE = re.compile(r"\b(?:checked|verified|read|reviewed|finished|completed|done|ran|sent|started|merged|landed"
                      r"|delivered|measured|built|tested|dispatched|launched|clock|as of|it is)\b", re.IGNORECASE)
 FUTURE_RE = re.compile(r"\b(?:will|'ll|going to|plan|planned|expect|expected|due|scheduled|next)\b", re.IGNORECASE)
 
 
-def held_times(draft, now):
-    """Finished-work stamps the clock has not reached."""
+def held_times(draft, now, finished_only=True):
+    """Stamps the clock has not reached. In a reply draft, finished work and the clock count; in a worker
+    instruction (finished_only=False), any time not written as a plan or quoted does."""
     found = dict(unreached_times(draft, now))
     held = []
     for match in TIME_RE.finditer(draft):
@@ -469,10 +481,13 @@ def held_times(draft, now):
             if PLANNED_RE.search(draft[max(0, match.start() - 32):match.start()]):
                 continue
         line = draft[draft.rfind("\n", 0, match.start()) + 1:match.start()]
-        if line.count('"') % 2 or line.rfind("“") > line.rfind("”"):
-            continue  # a quotation
+        if line.count('"') % 2 or line.rfind("“") > line.rfind("”") or REPORTED_RE.search(line[-24:]):
+            continue  # a quotation, or a time someone else gave
+        if not finished_only and UNTIL_RE.search(line[-16:]):
+            continue  # how long something will run
         sentence = re.split(r"[.;!?]\s", line)[-1][-60:]
-        if RANGE_END_RE.search(line[-16:]) or (DONE_RE.search(sentence) and not FUTURE_RE.search(sentence)):
+        if RANGE_END_RE.search(line[-16:]) or (not FUTURE_RE.search(sentence)
+                                              and (not finished_only or DONE_RE.search(sentence))):
             held.append(match.group(0))
     return held
 

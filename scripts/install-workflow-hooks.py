@@ -1,5 +1,6 @@
 """Add workflow disclosure hooks to this user's Claude and Codex settings, the owner-notes
-reminder after a Claude compaction, and the notice that a worker has stopped."""
+reminder after a Claude compaction, the notice that a worker has stopped, and Claude's check
+that a worker instruction gives no time the clock has not reached."""
 import argparse
 import json
 import os
@@ -8,6 +9,9 @@ import shlex
 import subprocess
 import sys
 import tempfile
+
+
+SEND_TOOLS = "^mcp__t3-code__(t3_thread_send|delegate_task)$"
 
 
 def check_access(home, script):
@@ -33,7 +37,7 @@ def check_access(home, script):
     print("Verified workflow route, registered context and cache directory access.")
 
 
-def install(path, command, check, notes_command=None, watch_command=None):
+def install(path, command, check, notes_command=None, watch_command=None, stamp_guard=False):
     path = path.resolve()  # Account-specific Codex homes may share a hooks.json symlink.
     old = path.read_bytes() if path.exists() else None
     config = json.loads(old.decode("utf-8-sig")) if old is not None else {}
@@ -55,6 +59,10 @@ def install(path, command, check, notes_command=None, watch_command=None):
             if event == "SessionStart":
                 group["matcher"] = "^(startup|resume|compact|fork|clear)$"
             wanted.append((event, group, "worker_watch.py"))
+    if stamp_guard:
+        # Claude only: refuse a worker instruction that gives a time the clock has not reached.
+        wanted.append(("PreToolUse", {"matcher": SEND_TOOLS, "hooks": [
+            {"type": "command", "command": command, "timeout": 5}]}, "workflow_support.py"))
     for event, group, script in wanted:
         groups = config.setdefault("hooks", {}).setdefault(event, [])
         if group in groups:
@@ -108,7 +116,7 @@ if __name__ == "__main__":
                 raise ValueError(f"install the current architect skill first: {needed}")
         # The owner-notes reminder follows a Claude compaction; Codex gets the passages only.
         install(Path(os.getenv("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "settings.json", command,
-                args.check, hook_command(notes), hook_command(watch))
+                args.check, hook_command(notes), hook_command(watch), stamp_guard=True)
         for folder in args.codex_home or [Path(os.getenv("CODEX_HOME") or Path.home() / ".codex")]:
             install(folder / "hooks.json", command, args.check)
     except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as error:

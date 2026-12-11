@@ -345,6 +345,17 @@ class ReplyTest(unittest.TestCase):
         self.assertEqual(astra.held_times("Clock 09:3xZ. Started 09:4xZ. Results due 09:4xZ.", now), ["09:4xZ"])
         self.assertEqual(astra.held_times("It is 09:3xZ; next check by 09:5xZ.", now), [])
         self.assertEqual(astra.held_times("It is due at 09:45Z; the clock line read 09:2xZ.", now), [])
+        # A worker instruction is held for any time ahead that is not a plan or a quotation.
+        order = "Models, 2026-12-10 09:40Z. New assignment. Report by 09:50Z; the checker will rerun at 09:45Z."
+        self.assertEqual(astra.held_times(order, now), [])
+        self.assertEqual(astra.held_times(order, now, finished_only=False), ["09:40Z"])
+        self.assertEqual(astra.held_times('Steer (09:2xZ): keep "06:33Z" as quoted.', now, finished_only=False), [])
+        # Another day's time, someone else's stamp and how long a job will run pass too.
+        self.assertEqual(astra.held_times("He approved it 11-24 09:55Z. Your report said 09:38Z. B has the card "
+                                          "(to ~09:50Z).", now, finished_only=False), [])
+        self.assertEqual(astra.held_times("Ratio 3-40 09:55Z.", now, finished_only=False), ["09:55Z"])
+        self.assertEqual(astra.held_times("On 12-04 at 09:39Z you said so; his 11-24 rule (09:45Z) holds; the first "
+                                          "table at or after 09:50Z.", now, finished_only=False), [])
         # Just before midnight a time just after it is ahead; yesterday evening's is not.
         late = datetime(2026, 12, 10, 23, 50, tzinfo=timezone.utc)
         self.assertEqual(astra.unreached_times("at 00:05Z and 23:40Z", late), [("00:05Z", "later than now")])

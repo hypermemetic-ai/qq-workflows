@@ -89,6 +89,25 @@ class Support(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("workflow registry missing", result.stderr)
 
+    def test_a_worker_instruction_with_a_time_ahead_is_not_sent(self):
+        now = datetime(2026, 12, 11, 6, 23, 30, tzinfo=timezone.utc)
+        send = {"hook_event_name": "PreToolUse", "tool_name": "mcp__t3-code__t3_thread_send",
+                "tool_input": {"threadId": "t", "message": "Models, 2026-12-11 06:33Z. Steer: use the new board."}}
+        decision = support.stamp_guard(send, now)["hookSpecificOutput"]
+        self.assertEqual(decision["permissionDecision"], "deny")
+        self.assertIn("06:33Z", decision["permissionDecisionReason"])
+        send["tool_input"]["message"] = "Models, 2026-12-11 06:23Z. Steer: report by 06:45Z."
+        self.assertIsNone(support.stamp_guard(send, now))
+        self.assertIsNone(support.stamp_guard({"hook_event_name": "PreToolUse", "tool_input": {"threadId": "t"}}, now))
+        # Through the hook entry point: the refusal is printed, and nothing else runs.
+        ahead = (datetime.now(timezone.utc).replace(second=0) + __import__("datetime").timedelta(minutes=9))
+        event = {"hook_event_name": "PreToolUse", "tool_name": "mcp__t3-code__delegate_task",
+                 "tool_input": {"task": f"Dispatched {ahead:%H:%M}Z: build the board."}}
+        result = subprocess.run([sys.executable, "-I", str(path), "hook"], input=json.dumps(event), text=True,
+                                capture_output=True, env={**os.environ, "T3CODE_HOME": str(self.home)})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
+
     def test_hook_installer_adds_the_owner_notes_entry_to_claude_only(self):
         spec = importlib.util.spec_from_file_location("hooks", path.parents[3] / "scripts/install-workflow-hooks.py")
         hooks = importlib.util.module_from_spec(spec)
@@ -111,6 +130,18 @@ class Support(unittest.TestCase):
             {"matcher": "^compact$", "hooks": [{"type": "command", "command": "py owner_notes.py hook", "timeout": 5}]}])
         self.assertEqual(len(settings["hooks"]["UserPromptSubmit"]), 1)
         self.assertNotIn("owner_notes", codex.read_text())
+        self.assertNotIn("PreToolUse", settings["hooks"])
+        # Claude's install adds the send-time guard once; Codex never gets it.
+        with redirect_stdout(out):
+            for _ in range(2):
+                hooks.install(claude, "py workflow_support.py hook", False, "py owner_notes.py hook", stamp_guard=True)
+        self.assertEqual(json.loads(claude.read_text())["hooks"]["PreToolUse"], [
+            {"matcher": hooks.SEND_TOOLS, "hooks": [{"type": "command", "command": "py workflow_support.py hook",
+                                                     "timeout": 5}]}])
+        self.assertNotIn("PreToolUse", codex.read_text())
+        settings = json.loads(claude.read_text())
+        del settings["hooks"]["PreToolUse"]
+        claude.write_text(json.dumps(settings))
         # An older install gains the new entry; a different owner-notes hook is left for review.
         settings["hooks"]["SessionStart"].pop()
         claude.write_text(json.dumps(settings))
