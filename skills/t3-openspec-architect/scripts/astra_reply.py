@@ -32,9 +32,9 @@ OWNER_WINDOW_CHARS = 120000
 
 BRIEF = Path(__file__).resolve().parents[1] / "references" / "astra-reply.md"
 
-# Owner, 7 Dec 2026: all traffic meant for Astra runs on Sol at extra-high effort.
-MODEL = "gpt-6.2-sol"
-EFFORT = "xhigh"
+# Owner, 11 Dec 2026: the advisor runs on gpt-6.2-astra at high effort.
+MODEL = "gpt-6.2-astra"
+EFFORT = "high"
 
 
 def digest(value):

@@ -8,7 +8,7 @@ When acting as the parent architect for 3D character modeling, read
 `/home/qqp/projects/qq-workflows/skills/character-modeling-architect/SKILL.md`.
 Modeling workers use the tools and instructions in their assignment.
 
-For delegated work, default to `gpt-6.2-sol` at `xhigh` reasoning effort.
+For delegated work, default to `claude-opus-5-5` at `high` effort.
 
 Repository work includes scoped commits and pushes to the established remote, its required PR/merge path, and ordinary activation needed for the usable outcome. Aim for zero unattended Git work. At task start and before completion, run `node /home/qqp/projects/qq-workflows/scripts/git-status.mjs` from the checkout being worked on. Use `--cached` offline; remote freshness is then unknown. Investigate other worktrees or PRs when the task involves them.
 
