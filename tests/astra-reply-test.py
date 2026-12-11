@@ -333,11 +333,33 @@ class ReplyTest(unittest.TestCase):
         self.assertEqual(astra.unreached_times("verified 09:20-09:32Z", now), [])
         self.assertEqual(astra.unreached_times("at 09:33Z and 09:31:40Z", now),
                          [("09:33Z", "later than now"), ("09:31:40Z", "later than now")])
+        # A plan is not a stamp; a range that ends ahead is.
+        self.assertEqual(astra.unreached_times("results by 09:50Z, next check at 09:45Z, planned for 09:40Z", now), [])
+        self.assertEqual(astra.held_times("Checked by me 09:27–09:36Z; due 09:50Z; at 09:2xZ", now), ["09:36Z"])
+        # Only a report of finished work is held; quotations, plans and other prose pass.
+        self.assertEqual(astra.held_times("Both workers started at 09:38Z.", now), ["09:38Z"])
+        self.assertEqual(astra.held_times('The bad stamp read "verified 09:27–09:36Z". I\'ll look at 09:50Z. '
+                                          "Review lands about 09:45Z. They’ll have tested “by 09:40Z”.", now), [])
         # Just before midnight a time just after it is ahead; yesterday evening's is not.
         late = datetime(2026, 12, 10, 23, 50, tzinfo=timezone.utc)
         self.assertEqual(astra.unreached_times("at 00:05Z and 23:40Z", late), [("00:05Z", "later than now")])
         early = datetime(2026, 12, 11, 0, 10, tzinfo=timezone.utc)
         self.assertEqual(astra.unreached_times("at 23:55Z, ratio 3:40, 25:10Z, 09:75Z", early), [])
+
+    def test_a_stamp_ahead_of_the_clock_is_held_before_the_advisor(self):
+        import io, os, sys
+        from datetime import datetime, timedelta, timezone
+        ahead = (datetime.now(timezone.utc) + timedelta(minutes=6)).strftime("%H:%MZ")
+        stdin = Mock(buffer=io.BytesIO(f"Checked 09:00–{ahead}.".encode()))
+        with tempfile.TemporaryDirectory() as home, \
+                patch.dict(os.environ, {"T3CODE_THREAD_ID": "seat", "T3CODE_HOME": home}), \
+                patch.object(sys, "argv", ["astra_reply.py"]), patch.object(sys, "stdin", stdin), \
+                patch.object(sys, "stderr", io.StringIO()) as err, patch.object(astra, "review") as review:
+            with self.assertRaises(SystemExit) as stop:
+                astra.main()
+        self.assertEqual(stop.exception.code, 3)
+        self.assertIn(f"finished at {ahead}", err.getvalue())
+        review.assert_not_called()
 
     def test_the_advisor_is_handed_the_same_times(self):
         self.review("Stopped at 23:5xZ.", answer={"reply": "Stopped."})
