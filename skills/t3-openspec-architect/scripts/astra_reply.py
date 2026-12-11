@@ -395,10 +395,11 @@ def arrived_since(home, thread, snapshot):
 # A seat deep in a long turn counts time forward by feel and stamps events
 # ahead of the clock. Only times that cannot be a quotation of another day are
 # named: one with a letter for a digit, or one a little after now that carries
-# today's date or none.
+# today's date or none. A time given to the minute may be the present minute
+# rounded up, so it counts as ahead only once it is more than a minute ahead.
 AHEAD_MINUTES = 45
 MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
-TIME_RE = re.compile(r"(?<![\d:.])(\d{1,2}):(\d{2}|\d[xX]|[xX]{2})(?::\d{2})?Z\b")
+TIME_RE = re.compile(r"(?<![\d:.])(\d{1,2}):(\d{2}|\d[xX]|[xX]{2})(?::(\d{2}))?Z\b")
 DATE_BEFORE_RE = re.compile(r"(?:(\d{4})-(\d{2})-(\d{2})[T ]"
                             r"|\b(\d{1,2})\s+([A-Za-z]{3})[a-z]*\.?,?\s+(?:at\s+)?"
                             r"|\b([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(?:at\s+)?)$")
@@ -425,10 +426,13 @@ def unreached_times(draft, now):
                 continue
         if not minute.isdecimal():
             reason = "a digit left open"
-        elif int(minute) < 60 and 0 < (hour * 60 + int(minute) - now.hour * 60 - now.minute) % 1440 <= AHEAD_MINUTES:
-            reason = "later than now"
         else:
-            continue
+            second = match.group(3)
+            ahead = (hour * 3600 + int(minute) * 60 + int(second or 0)
+                     - now.hour * 3600 - now.minute * 60 - now.second) % 86400
+            if int(minute) > 59 or not (0 if second else 60) < ahead <= AHEAD_MINUTES * 60:
+                continue
+            reason = "later than now"
         if (match.group(0), reason) not in found:
             found.append((match.group(0), reason))
     return found[:6]
