@@ -205,7 +205,7 @@ class OwnerNotes(unittest.TestCase):
                      "--from", "jacket hem", "--to", "hip", "--point-from", "shorten", "--point-to", "hip")
         brief = self.run_cli("brief", "--subject", "jacket").stdout
         self.assertTrue(brief.startswith("These are the owner's open notes, in the owner's own words"))
-        self.assertIn("A reviewer answers each note separately", brief)
+        self.assertNotIn("reviewer", brief.split("Part:")[0].lower())
         self.assertIn("Keep the collar high,  like the reference coat from the second board\n", brief)
         self.assertIn("\njacket hem is too long; shorten it to the hip\n", brief)
         self.assertIn("Reference the owner named: reference coat", brief)
@@ -256,8 +256,8 @@ class OwnerNotes(unittest.TestCase):
         text = self.hook("compact", thread=None, session="native-1")
         self.assertIn("Open owner notes (whole text: owner_notes.py brief --subject S).", text)
         # The list is what a seat added by hand; the record is searched for anything else.
-        self.assertIn("The list holds only what a seat added: to learn whether the owner ever said "
-                      "something, search words --grep WORD.", text)
+        self.assertIn("words --grep WORD", text)
+        self.assertIn("Only the owner closes a note", text)
         self.assertIn("jacket #1 2026-12-08 09:00 [collar]: collar high", text)
         # A thread that is no registered seat and keeps no notes hears nothing.
         self.assertEqual(self.hook("compact", thread="other"), "")
