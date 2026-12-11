@@ -456,8 +456,9 @@ def unreached_times(draft, now):
 # ends ahead, or a past-tense report of it), or a clock the draft gives as the
 # present, goes back before the advisor reads it: a check that ends after the
 # draft was sent cannot support a decision. A time with a digit left open counts
-# once even its earliest reading is ahead. Quotations, plans and other prose
-# pass with the clock line alone.
+# once even its earliest reading is ahead, and so does a time something is
+# said to have happened at. Quotations, plans and other prose pass with the
+# clock line alone.
 REPORTED_RE = re.compile(r"\b(?:said|says|wrote|writes|your|their|reported|labelled|labeled|stamped)\s+(?:~|about\s+)?$",
                          re.IGNORECASE)
 UNTIL_RE = re.compile(r"\b(?:to|through|after|from)\s+(?:~|about\s+|around\s+)?$", re.IGNORECASE)
@@ -465,6 +466,8 @@ RANGE_END_RE = re.compile(r"\d{1,2}:\d{2}(?::\d{2})?Z?\s*[–-]\s*$")
 DONE_RE = re.compile(r"\b(?:checked|verified|read|reviewed|finished|completed|done|ran|sent|started|merged|landed"
                      r"|delivered|measured|built|tested|dispatched|launched|clock|as of|it is)\b", re.IGNORECASE)
 FUTURE_RE = re.compile(r"\b(?:will|'ll|going to|plan|planned|expect|expected|due|scheduled|next)\b", re.IGNORECASE)
+# "Owner at ~13:45Z", "summary at 13:45Z": a time something happened at, unless the sentence is about the future.
+AT_RE = re.compile(r"\bat\s+(?:~\s*|about\s+|around\s+)?$", re.IGNORECASE)
 
 
 def held_times(draft, now, finished_only=True):
@@ -488,7 +491,8 @@ def held_times(draft, now, finished_only=True):
             continue  # how long something will run
         sentence = re.split(r"[.;!?]\s", line)[-1][-60:]
         if RANGE_END_RE.search(line[-16:]) or (not FUTURE_RE.search(sentence)
-                                              and (not finished_only or DONE_RE.search(sentence))):
+                                              and (not finished_only or DONE_RE.search(sentence)
+                                                   or AT_RE.search(line[-12:]))):
             held.append(match.group(0))
     return held
 
