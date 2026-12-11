@@ -393,6 +393,16 @@ class Support(unittest.TestCase):
                       str(self.doc), "original take", "worker caught the dropped frame"]:
             self.assertIn(field, record)
 
+    def test_an_end_anchor_may_wrap_across_lines(self):
+        self.doc.write_text("before\nstart of the rule\n  and are never how the owner is asked to\n  judge.\nafter")
+        source = {"scope": "Review", "path": str(self.doc), "start": "start of the rule",
+                  "end": "are never how the owner is asked to judge."}
+        text = support.passage(source)
+        self.assertTrue(text.endswith("  judge."))
+        self.assertNotIn("after", text)
+        with self.assertRaisesRegex(ValueError, "missing end anchor"):
+            support.passage({**source, "end": "never judged"})
+
     def test_unavailable_sources_and_superseded_native_session(self):
         self.add_case("example")
         args = ["close", "--case", "example", "--outcome", "adopted", "--trial", "take", "caught",
