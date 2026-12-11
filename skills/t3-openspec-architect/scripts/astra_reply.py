@@ -444,22 +444,30 @@ def unreached_times(draft, now):
 
 
 # Of those, a claim that the architect's own work had finished (a window that
-# ends ahead, or a past-tense report of it) goes back before the advisor reads
-# it: a check that ends after the draft was sent cannot support a decision.
-# Quotations, plans and other prose pass with the clock line alone.
+# ends ahead, or a past-tense report of it), or a clock the draft gives as the
+# present, goes back before the advisor reads it: a check that ends after the
+# draft was sent cannot support a decision. A time with a digit left open counts
+# once even its earliest reading is ahead. Quotations, plans and other prose
+# pass with the clock line alone.
 RANGE_END_RE = re.compile(r"\d{1,2}:\d{2}(?::\d{2})?Z?\s*[–-]\s*$")
 DONE_RE = re.compile(r"\b(?:checked|verified|read|reviewed|finished|completed|done|ran|sent|started|merged|landed"
-                     r"|delivered|measured|built|tested|dispatched|launched)\b", re.IGNORECASE)
-FUTURE_RE = re.compile(r"\b(?:will|'ll|going to|plan|planned|expect|expected)\b", re.IGNORECASE)
+                     r"|delivered|measured|built|tested|dispatched|launched|clock|as of|it is)\b", re.IGNORECASE)
+FUTURE_RE = re.compile(r"\b(?:will|'ll|going to|plan|planned|expect|expected|due|scheduled|next)\b", re.IGNORECASE)
 
 
 def held_times(draft, now):
     """Finished-work stamps the clock has not reached."""
-    ahead = {text for text, reason in unreached_times(draft, now) if reason == "later than now"}
+    found = dict(unreached_times(draft, now))
     held = []
     for match in TIME_RE.finditer(draft):
-        if match.group(0) not in ahead or match.group(0) in held:
+        if match.group(0) not in found or match.group(0) in held:
             continue
+        if found[match.group(0)] != "later than now":
+            earliest = int(match.group(1)) * 3600 + int(re.sub("[xX]", "0", match.group(2))) * 60
+            if not 60 < (earliest - now.hour * 3600 - now.minute * 60 - now.second) % 86400 <= AHEAD_MINUTES * 60:
+                continue
+            if PLANNED_RE.search(draft[max(0, match.start() - 32):match.start()]):
+                continue
         line = draft[draft.rfind("\n", 0, match.start()) + 1:match.start()]
         if line.count('"') % 2 or line.rfind("“") > line.rfind("”"):
             continue  # a quotation
@@ -613,9 +621,10 @@ def main():
     ahead = held_times(draft, now)
     if ahead:
         # Not a helper fault: the architect corrects the draft and runs it again.
-        print(f"Astra reply held: the draft reports work finished at {', '.join(ahead)}, but it is "
-              f"{now:%H:%M:%S}Z. Say what had actually finished and when (from `date -u`), and mark "
-              f"anything still running as running; then run the helper again. Draft saved at {source}.",
+        print(f"Astra reply held: the draft reports work finished at, or gives the clock as, "
+              f"{', '.join(ahead)}, but it is {now:%H:%M:%S}Z. Say what had actually finished and when "
+              f"(from `date -u`), mark anything still running as running, and leave out a clock line "
+              f"(the helper gives the advisor the time); then run the helper again. Draft saved at {source}.",
               file=sys.stderr)
         sys.exit(3)
     try:
