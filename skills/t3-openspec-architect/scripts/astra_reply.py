@@ -397,7 +397,10 @@ def arrived_since(home, thread, snapshot):
 # named: one with a letter for a digit, or one a little after now that carries
 # today's date or none. A time given to the minute may be the present minute
 # rounded up, so it counts as ahead only once it is more than a minute ahead.
+# A time written as a plan ("by 06:00Z", "planned for 06:00Z") is not a stamp.
 AHEAD_MINUTES = 45
+PLANNED_RE = re.compile(r"\b(?:by|until|till|before|due|ETA|planned for|scheduled for|expected (?:at|by)"
+                        r"|next \w+ at|again at|resumes? at)\s+(?:about\s+|around\s+|~)?$", re.IGNORECASE)
 MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 TIME_RE = re.compile(r"(?<![\d:.])(\d{1,2}):(\d{2}|\d[xX]|[xX]{2})(?::(\d{2}))?Z\b")
 DATE_BEFORE_RE = re.compile(r"(?:(\d{4})-(\d{2})-(\d{2})[T ]"
@@ -432,10 +435,38 @@ def unreached_times(draft, now):
                      - now.hour * 3600 - now.minute * 60 - now.second) % 86400
             if int(minute) > 59 or not (0 if second else 60) < ahead <= AHEAD_MINUTES * 60:
                 continue
+            if PLANNED_RE.search(draft[max(0, match.start() - 32):match.start()]):
+                continue
             reason = "later than now"
         if (match.group(0), reason) not in found:
             found.append((match.group(0), reason))
     return found[:6]
+
+
+# Of those, a claim that the architect's own work had finished (a window that
+# ends ahead, or a past-tense report of it) goes back before the advisor reads
+# it: a check that ends after the draft was sent cannot support a decision.
+# Quotations, plans and other prose pass with the clock line alone.
+RANGE_END_RE = re.compile(r"\d{1,2}:\d{2}(?::\d{2})?Z?\s*[–-]\s*$")
+DONE_RE = re.compile(r"\b(?:checked|verified|read|reviewed|finished|completed|done|ran|sent|started|merged|landed"
+                     r"|delivered|measured|built|tested|dispatched|launched)\b", re.IGNORECASE)
+FUTURE_RE = re.compile(r"\b(?:will|'ll|going to|plan|planned|expect|expected)\b", re.IGNORECASE)
+
+
+def held_times(draft, now):
+    """Finished-work stamps the clock has not reached."""
+    ahead = {text for text, reason in unreached_times(draft, now) if reason == "later than now"}
+    held = []
+    for match in TIME_RE.finditer(draft):
+        if match.group(0) not in ahead or match.group(0) in held:
+            continue
+        line = draft[draft.rfind("\n", 0, match.start()) + 1:match.start()]
+        if line.count('"') % 2 or line.rfind("“") > line.rfind("”"):
+            continue  # a quotation
+        sentence = re.split(r"[.;!?]\s", line)[-1][-60:]
+        if RANGE_END_RE.search(line[-16:]) or (DONE_RE.search(sentence) and not FUTURE_RE.search(sentence)):
+            held.append(match.group(0))
+    return held
 
 
 def clock_line(found, now):
@@ -578,6 +609,15 @@ def main():
     home = Path(os.environ.get("T3CODE_HOME") or Path.home() / ".t3").resolve()
     folder = home / "astra-replies" / digest(thread)
     source = save_draft(folder, draft)
+    now = datetime.now(timezone.utc)
+    ahead = held_times(draft, now)
+    if ahead:
+        # Not a helper fault: the architect corrects the draft and runs it again.
+        print(f"Astra reply held: the draft reports work finished at {', '.join(ahead)}, but it is "
+              f"{now:%H:%M:%S}Z. Say what had actually finished and when (from `date -u`), and mark "
+              f"anything still running as running; then run the helper again. Draft saved at {source}.",
+              file=sys.stderr)
+        sys.exit(3)
     try:
         try:
             snapshot = conversation(home, thread)
