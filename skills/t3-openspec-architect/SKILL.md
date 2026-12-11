@@ -13,8 +13,7 @@ Work with the owner as the architect's instructions say. When the owner asks
 to be grilled, follow the [original grilling skill](references/grilling.md).
 
 Once the owner agrees a design, follow `openspec-propose` to capture a new
-change or `openspec-update-change` to revise one. If capture exposes an open
-decision, take it to the owner before resuming.
+change or `openspec-update-change` to revise one. Carry settled decisions forward. Resolve routine details yourself, using a cheap trial when it helps. Ask the owner when a consequential preference remains open or the work requires a material change to the scope, direction or cost they authorized.
 
 When implementation is requested, follow `openspec-apply-change` in the
 parent, delegate the tasks under the contracts below, review returned diffs
@@ -30,7 +29,7 @@ The architect reviews every delegate's output before integrating it.
 
 A brief gives the goal, the source to work from (the reference itself, not a
 summary of it), the hard limits and where to stop, short enough to read on a
-phone. Give the worker enough detail to act independently. Write the worker brief from the agreed outcome. Ask the owner when the assignment would change their scope, direction or cost. Share the internal plan when requested.
+phone. Give the worker enough detail to act independently. Write the worker brief from the agreed outcome. Share the internal plan when requested.
 
 Delegates follow their assignment, not the parent's interview or OpenSpec
 workflows.
