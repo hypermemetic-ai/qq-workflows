@@ -1,6 +1,7 @@
 """Deliver registered project decisions and recover the private workflow case inbox."""
 import argparse
 import hashlib
+import importlib.util
 from contextlib import closing
 from datetime import datetime, timezone
 import json
@@ -369,6 +370,33 @@ def clock(home, thread, session, now=None):
     return f"Clock at this prompt: {now or datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC."
 
 
+# A worker instruction sent through T3 carries the time it was written only if
+# someone types it. A typed time the clock has not reached misorders the
+# worker's record, so the send is refused before it leaves (installed as a
+# PreToolUse hook on T3's send tools). Plans and quotations pass.
+SEND_TEXT_KEYS = ("task", "message", "text", "prompt")
+
+
+def stamp_guard(event, now=None):
+    texts = [value for key, value in (event.get("tool_input") or {}).items()
+             if key in SEND_TEXT_KEYS and isinstance(value, str)]
+    if not texts:
+        return None
+    spec = importlib.util.spec_from_file_location("astra_reply", Path(__file__).with_name("astra_reply.py"))
+    astra = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(astra)
+    now = now or datetime.now(timezone.utc)
+    held = [time for text in texts for time in astra.held_times(text, now, finished_only=False)]
+    if not held:
+        return None
+    return {"hookSpecificOutput": {
+        "hookEventName": "PreToolUse", "permissionDecision": "deny",
+        "permissionDecisionReason": (
+            f"Not sent: the instruction gives {', '.join(dict.fromkeys(held))}, but it is {now:%H:%M:%S}Z. "
+            "Take the time from `date -u` or leave the stamp out (T3 records when it was sent), "
+            "write a plan as one (\"by\", \"due\", \"will\"), then send it again.")}}
+
+
 def hook_output(home, thread, event, now=None):
     """The passages when they are due, then the time. The time is last so the text before it stays cacheable."""
     return "\n\n".join(filter(None, [hook_context(home, thread, event),
@@ -479,6 +507,11 @@ def main():
     home = Path(os.getenv("T3CODE_HOME") or Path.home() / ".t3")
     if args.operation == "hook":
         event = json.load(sys.stdin.buffer)
+        if event.get("hook_event_name") == "PreToolUse":
+            decision = stamp_guard(event)
+            if decision:
+                print(json.dumps(decision))
+            return
         # Native clients share provider processes. Never infer the seat from cwd.
         context = hook_output(home, args.thread, event)
         if context:
