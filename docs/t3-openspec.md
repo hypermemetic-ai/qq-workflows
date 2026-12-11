@@ -28,7 +28,7 @@ collection nor project-local source files are patched.
 Opus is the default architect. On every turn with Opus or Fable, including
 questions and short acknowledgments, the parent pipes its draft to the skill’s
 [reply helper](../skills/t3-openspec-architect/scripts/astra_reply.py).
-The helper runs the configured Codex executable with `gpt-6.2-sol` at extra-high
+The helper runs the configured Codex executable with `gpt-6.2-astra` at high
 reasoning effort, signed in as the account of T3's `codex` provider, so moving
 that provider to another account moves the writer too. A JSON list in
 `<T3 home>/astra-reply/command.json` replaces that executable with an
