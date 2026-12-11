@@ -87,7 +87,14 @@ def passage(source):
     if len(starts) != 1:
         raise ValueError(f"expected one start anchor {source['start']!r} in {path}")
     first = starts[0]
-    last = next((i for i in range(first, len(lines)) if source["end"] in lines[i]), None)
+    # Reflowed prose can wrap the end anchor across lines.
+    end, joined, last = " ".join(source["end"].split()), "", None
+    for i in range(first, len(lines)):
+        piece = " ".join(lines[i].split())
+        joined = f"{joined} {piece}" if joined else piece
+        if end in joined[-(len(end) + len(piece) + 1):]:
+            last = i
+            break
     if last is None:
         raise ValueError(f"missing end anchor {source['end']!r} after line {first+1} in {path}")
     text = f"{source['scope']} ({path}, line {first+1})\n" + "\n".join(lines[first:last+1])
