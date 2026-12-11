@@ -338,6 +338,8 @@ class ReplyTest(unittest.TestCase):
         self.assertEqual(astra.held_times("Checked by me 09:27–09:36Z; due 09:50Z; at 09:2xZ", now), ["09:36Z"])
         # Only a report of finished work is held; quotations, plans and other prose pass.
         self.assertEqual(astra.held_times("Both workers started at 09:38Z.", now), ["09:38Z"])
+        self.assertEqual(astra.held_times("P1b result (verified by me 09:4x Z: rerun reproduces).", now), ["09:4x Z"])
+        self.assertEqual(astra.held_times("Checked 09:40 UTC; due 09:50 UTC.", now), ["09:40 UTC"])
         self.assertEqual(astra.held_times('The bad stamp read "verified 09:27–09:36Z". I\'ll look at 09:50Z. '
                                           "Review lands about 09:45Z. They’ll have tested “by 09:40Z”.", now), [])
         # A clock given as the present is held when even its earliest reading is ahead.
