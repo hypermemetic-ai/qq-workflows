@@ -21,12 +21,9 @@ HOOK_SECONDS = 4
 
 COMPACT_LINE = ("This summary shortens the owner's words. Before briefing or judging from them, "
                 "read them whole with owner_notes.py words (beside astra_reply.py).")
-OPEN_LINE = ("Open owner notes (whole text: owner_notes.py brief --subject S). The list holds only what a "
-             "seat added: to learn whether the owner ever said something, search words --grep WORD. Build "
-             "briefs and review boards from these; add a new note with add; a note closes only on the "
-             "owner's word:")
-BRIEF_LINES = ("These are the owner's open notes, in the owner's own words from the T3 record.",
-               "A reviewer answers each note separately, by its number.")
+OPEN_LINE = ("Open owner notes (whole text: owner_notes.py brief --subject S). "
+             "For earlier decisions search words --grep WORD. Only the owner closes a note.")
+BRIEF_LINE = "These are the owner's open notes, in the owner's own words from the T3 record."
 
 _modules = {}
 
@@ -253,8 +250,7 @@ def cmd_brief(args, home):
     if not notes:
         print(f"No open owner notes on {args.subject}.")
         return
-    print(BRIEF_LINES[0])
-    print(BRIEF_LINES[1])
+    print(BRIEF_LINE)
     parts = list(dict.fromkeys(n["part"] for n in notes))
     for part in parts:
         print(f"\nPart: {part}")

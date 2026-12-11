@@ -1,6 +1,6 @@
 # Cascadeur in the animation workflow
 
-A move is made and corrected in the editor. The project's code sits around it for two jobs. It measures what the editor can't judge, such as the game's timing, reach and contacts. It also gives an agent numbers where a person would look at the viewport. Neither replaces the other: work out what the editor solves, what it solves only for someone at the window, and what stays code.
+Use the editor for the drawing and the played film to see what reaches the player. The game owns timing, reach and contact.
 
 ## Driving the editor as an agent
 
@@ -38,13 +38,7 @@ Two things to set up before any tool runs. A new 2026.3 scene is 30 fps and resa
 
 The game decides contact ticks, active ticks and reach. Grips and reaches that answer a live opponent belong to the game too, as does the played comparison through the game's camera. The editor follows them and doesn't own them.
 
-The other code is the layer a model works through:
-
-- **From the scene to numbers.** Every joint's world matrix on every frame. Controllers, locks, fulcrums, keys and interpolation. Layer states. The editor's own collision and fulcrum readouts.
-- **From a decision to editor calls.** "This elbow nearer the body over these frames" becomes controller writes, locks, a constraint or a named layer.
-- **A receipt for each tool run.** Run the tool on a copy and dump before and after. Record what moved, where, and which contacts and key frames changed.
-
-A person judges a pose by its silhouette in the viewport. A model judges it from those tables against the reference's measures.
+Use joint or controller data to answer a specific question, such as whether an export moved a planted foot. Watch the result in the game camera. A matching transform can still give a poor silhouette.
 
 ## What runs on the vendor's servers
 

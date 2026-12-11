@@ -40,7 +40,7 @@ Record an exception in the move's notebook with the owner's words, the rule and 
 
 ## The rule card
 
-The rule card replays a move on hit, guard and whiff and reports each rule per outcome:
+Use the card to locate an uncertain moment or compare a changed game constraint across hit, guard and whiff. Run it when the answer matters. It produces no review assignment or per-edit paperwork.
 
 | Status | Meaning |
 | --- | --- |
