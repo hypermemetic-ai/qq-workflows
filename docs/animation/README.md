@@ -10,7 +10,7 @@ Time a move from how it should look, using the reference at native pace for each
 | --- | --- |
 | Reproducing a performance, diagnosing an awkward passage, or reviewing a take | [From first viewing to a played comparison](reference-review.md) |
 | Making or correcting a move in the editor, or trying an editor release | [Cascadeur in the animation workflow](cascadeur.md) |
-| A cuff, shoulder or hem moves oddly while the joints look sound | Play the same pose with the costume and the rig visible. Then use [the modeling workflow for clothing](../modeling/form.md). |
+| A cuff, shoulder or hem moves oddly while the joints look sound | Replay the move in the current outfit. If the garment fails while the body reads correctly, give Models the wearer, replay and revealing frame for an [edit on the posed garment](../modeling/blender-tools.md#editing-a-fitted-garment-in-motion). |
 
 ## What to carry forward
 
