@@ -340,6 +340,11 @@ class ReplyTest(unittest.TestCase):
         self.assertEqual(astra.held_times("Both workers started at 09:38Z.", now), ["09:38Z"])
         self.assertEqual(astra.held_times('The bad stamp read "verified 09:27–09:36Z". I\'ll look at 09:50Z. '
                                           "Review lands about 09:45Z. They’ll have tested “by 09:40Z”.", now), [])
+        # A clock given as the present is held when even its earliest reading is ahead.
+        self.assertEqual(astra.held_times("Update (Models). Clock 09:4xZ 10 Dec. Nothing changes.", now), ["09:4xZ"])
+        self.assertEqual(astra.held_times("Clock 09:3xZ. Started 09:4xZ. Results due 09:4xZ.", now), ["09:4xZ"])
+        self.assertEqual(astra.held_times("It is 09:3xZ; next check by 09:5xZ.", now), [])
+        self.assertEqual(astra.held_times("It is due at 09:45Z; the clock line read 09:2xZ.", now), [])
         # Just before midnight a time just after it is ahead; yesterday evening's is not.
         late = datetime(2026, 12, 10, 23, 50, tzinfo=timezone.utc)
         self.assertEqual(astra.unreached_times("at 00:05Z and 23:40Z", late), [("00:05Z", "later than now")])
@@ -358,7 +363,7 @@ class ReplyTest(unittest.TestCase):
             with self.assertRaises(SystemExit) as stop:
                 astra.main()
         self.assertEqual(stop.exception.code, 3)
-        self.assertIn(f"finished at {ahead}", err.getvalue())
+        self.assertIn(f"gives the clock as, {ahead}", err.getvalue())
         review.assert_not_called()
 
     def test_the_advisor_is_handed_the_same_times(self):
