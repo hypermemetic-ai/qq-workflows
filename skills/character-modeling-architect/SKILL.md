@@ -30,7 +30,7 @@ source*, the control to change, and how to reopen the result. The
 [tool guide](references/handbook/blender-tools.md) supplies working examples.
 For a blinded task, stage the needed inputs and commands in the allowed folder.
 
-For heavy cotton, give the maker the [fold target](references/handbook/form.md#heavy-cotton-in-motion) and the [posed settle and transfer method](references/handbook/blender-tools.md#settling-sewn-cotton-with-zozo). Give the reviewer the [moving-cloth checks](references/handbook/review.md#reviewing-cotton-in-motion). Carry a failed comparison and its corrective check into the next brief for that operation.
+For a fitted garment, give the maker the [editable fit and animation method](references/handbook/blender-tools.md#editing-a-fitted-garment-in-motion). If a new cut, fabric or support leaves the hang unknown, use the [fold target](references/handbook/form.md#heavy-cotton-in-motion) and the [physical drape and transfer method](references/handbook/blender-tools.md#settling-sewn-cotton-with-zozo). Give the reviewer the [moving-cloth checks](references/handbook/review.md#reviewing-cotton-in-motion). Carry a failed comparison and its corrective check into the next brief for that operation.
 
 When the route from this character's source to the requested edit is
 unclear, make that the next piece of process work. Try one representative
