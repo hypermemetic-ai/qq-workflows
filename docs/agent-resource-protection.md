@@ -73,6 +73,16 @@ no systemd scope can be made (the default Codex sandbox), qq-job refuses with
 stopped when it ends. `tests/qq-job-slot-live-test.py` checks this against the
 real slot with a private queue.
 
+A job lives only as long as the command that started it: qq-job passes the
+caller's TERM, INT and HUP on to the job. So a tool call that times out, or an
+agent session that ends, ends the job too. A provider that runs each agent
+session in its own scope stops it as soon as the session stops. For work meant
+to outlive the turn that starts it, such as a long sweep or a match loop, start
+it as its own user unit with an end time:
+`systemd-run --user --unit=NAME -p RuntimeMaxSec=4h qq-job -- COMMAND`. Check it
+with `systemctl --user status NAME`. Otherwise stay in the turn until it
+finishes.
+
 ## Protect ongoing test workers
 
 `qq-job-pressure-guard.service` also watches already-running local Codex test
