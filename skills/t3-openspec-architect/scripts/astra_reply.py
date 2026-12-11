@@ -398,11 +398,12 @@ def arrived_since(home, thread, snapshot):
 # today's date or none. A time given to the minute may be the present minute
 # rounded up, so it counts as ahead only once it is more than a minute ahead.
 # A time written as a plan ("by 06:00Z", "planned for 06:00Z") is not a stamp.
+# The zone may follow after a space or as UTC ("10:4x Z", "10:40 UTC").
 AHEAD_MINUTES = 45
 PLANNED_RE = re.compile(r"\b(?:by|until|till|before|due|ETA|planned for|scheduled for|expected (?:at|by)"
                         r"|next \w+ at|again at|resumes? at)\s+(?:about\s+|around\s+|~)?$", re.IGNORECASE)
 MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
-TIME_RE = re.compile(r"(?<![\d:.])(\d{1,2}):(\d{2}|\d[xX]|[xX]{2})(?::(\d{2}))?Z\b")
+TIME_RE = re.compile(r"(?<![\d:.])(\d{1,2}):(\d{2}|\d[xX]|[xX]{2})(?::(\d{2}))?\s?(?:Z|UTC)\b")
 DATE_FORMS = (re.compile(r"(?:\d{4}-)?\b(\d{1,2})-(\d{2})(?![\d.])"),  # 2026-12-04, 12-04
               re.compile(r"\b(\d{1,2})\s+([A-Za-z]{3})[a-z]*\b"),       # 4 Dec
               re.compile(r"\b([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2})\b"))    # Dec 4
