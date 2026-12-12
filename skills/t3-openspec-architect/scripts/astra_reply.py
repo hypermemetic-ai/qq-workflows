@@ -31,6 +31,7 @@ RESULT_KINDS = ("reply", "check", "reconsider", "ask_owner", "proceed")
 OWNER_WINDOW_CHARS = 120000
 
 BRIEF = Path(__file__).resolve().parents[1] / "references" / "astra-reply.md"
+ADVICE = BRIEF.with_name("art-advisor.md")
 
 # Owner, 11 Dec 2026: the advisor runs on gpt-6.2-astra at high effort.
 MODEL = "gpt-6.2-astra"
@@ -75,6 +76,35 @@ def codex_command(t3_home):
     return [binary]
 
 
+def owner_answer(db, thread, key, at):
+    """T3 echoes the agent's question in the server message. Only the answer is the owner's."""
+    request = key.removeprefix("async-answer:")
+    row = db.execute("""
+        SELECT json_extract(i.payload_json, '$.questionAnswer')
+        FROM orchestration_v2_projection_runtime_requests r
+        JOIN orchestration_v2_projection_turn_items i
+          ON i.node_id=r.node_id AND i.thread_id=r.thread_id
+        WHERE r.thread_id=? AND r.runtime_request_id=? AND r.kind='user_input'
+          AND r.status='resolved' AND json_extract(r.payload_json, '$.responseCapability.type')='message'
+          AND i.type='user_input_request' AND i.status='completed'
+          AND json_extract(i.payload_json, '$.questionAnswer.requestId')=r.runtime_request_id
+        """, (thread, request)).fetchone()
+    if not row:
+        return
+    record = json.loads(row[0])
+    questions, answers = [], []
+    for number, question in record.get("questionTextById", {}).items():
+        answer = record.get("answers", {}).get(number)
+        if isinstance(answer, list) and all(isinstance(a, str) for a in answer):
+            answer = ", ".join(answer)
+        if isinstance(answer, str) and answer.strip() and isinstance(question, str):
+            questions.append(question)
+            answers.append(answer.strip())
+    if answers:
+        return {"id": key, "at": at, "text": "\n\n".join(answers),
+                "preceding_assistant_text": "\n\n".join(questions)}
+
+
 def conversation(t3_home, thread):
     """Only first-party chat, from the current projection of this parent."""
     uri = (t3_home / "userdata/statev2.sqlite").resolve().as_uri() + "?mode=ro"
@@ -89,13 +119,16 @@ def conversation(t3_home, thread):
             WHERE thread_id=? AND status='running' LIMIT 2
         """, (thread,)).fetchall()
         rows = db.execute("""
-            SELECT m.message_id, m.created_at, json_extract(m.payload_json, '$.text')
+            SELECT m.message_id, m.created_at, json_extract(m.payload_json, '$.text'),
+                   json_extract(m.payload_json, '$.creationSource')
             FROM orchestration_v2_projection_messages m
             LEFT JOIN orchestration_v2_projection_turn_items i
               ON i.thread_id=m.thread_id AND i.turn_item_id='turn-item:message:' || m.message_id
             WHERE m.thread_id=? AND m.role='user' AND (i.type IS NULL OR i.type='user_message')
               AND json_extract(m.payload_json, '$.createdBy')='user'
-              AND json_extract(m.payload_json, '$.creationSource') IN ('mobile','web')
+              AND (json_extract(m.payload_json, '$.creationSource') IN ('mobile','web')
+                   OR (json_extract(m.payload_json, '$.creationSource')='server'
+                       AND m.message_id GLOB 'async-answer:*'))
               AND json_extract(m.payload_json, '$.senderThreadId') IS NULL
               AND json_extract(i.payload_json, '$.senderThreadId') IS NULL
               AND json_extract(i.payload_json, '$.scheduledTaskId') IS NULL
@@ -103,7 +136,12 @@ def conversation(t3_home, thread):
             ORDER BY m.created_at, m.message_id
         """, (thread,))
         messages = []
-        for key, at, body in rows:
+        for key, at, body, source in rows:
+            if source == "server":
+                answer = owner_answer(db, thread, key, at)
+                if answer:
+                    messages.append(answer)
+                continue
             if not isinstance(body, str) or not body.strip():
                 continue
             message = {"id": key, "at": at, "text": body}
@@ -236,7 +274,7 @@ def failure(proc):
 INVISIBLE = dict.fromkeys(map(ord, "\u200b\u2060\ufeff"))
 
 
-def invoke(command, cwd, session, payload):
+def invoke(command, cwd, session, payload, *, brief=None):
     output = cwd / "last-reply.txt"
     output.unlink(missing_ok=True)
     args = [*command, "-a", "never", "exec", "--ignore-user-config", "--skip-git-repo-check",
@@ -244,7 +282,7 @@ def invoke(command, cwd, session, payload):
             "-c", f'model_reasoning_effort="{EFFORT}"', "-c", 'web_search="disabled"',
             "-c", "project_doc_max_bytes=0", "-c", "include_environment_context=false",
             "-c", "include_collaboration_mode_instructions=false",
-            "-c", "model_instructions_file=" + json.dumps(str(BRIEF), ensure_ascii=False)]
+            "-c", "model_instructions_file=" + json.dumps(str(brief or BRIEF), ensure_ascii=False)]
     for feature in ("apps", "plugins", "hooks", "shell_tool", "multi_agent", "multi_agent_v2"):
         args.extend(["--disable", feature])
     if session:
@@ -291,10 +329,11 @@ def sibling(name):
 
 
 class CaseReporter:
-    """The writer can submit text only to this host's registered private route."""
-    def __init__(self, home, thread):
+    """The advisor can submit text only to this host's registered private route."""
+    def __init__(self, home, thread, *, advice_only=False):
         self.home = home
         self.thread = thread
+        self.advice_only = advice_only
         self.reports = sibling("advisor_reports")
 
     @classmethod
@@ -304,9 +343,10 @@ class CaseReporter:
         if not config.get("architectProfile") or config["inbox"]["threadId"] == thread:
             return None
         with support.database(home) as db:
-            if not support.architect_passages(home, db, thread, None, config["architectProfile"]):
+            role, passages = support.architect_binding(home, db, thread, None, config["architectProfile"])
+            if not passages:
                 return None
-        return cls(home, thread)
+        return cls(home, thread, advice_only=role == "advice")
 
     def recent(self):
         return self.reports.recent(self.home, self.thread)
@@ -506,6 +546,9 @@ def clock_line(found, now):
 
 def review(folder, snapshot, architect, draft, command, *, consult=False, saved_draft=None, reporter=None,
            notes=None, workers=None, running=None):
+    advice = reporter is not None and reporter.advice_only is True
+    brief = ADVICE if advice else BRIEF
+    consult = consult or advice
     source = saved_draft or save_draft(folder, draft)
     path = folder / "state.json"
     with exclusive(folder):
@@ -515,7 +558,7 @@ def review(folder, snapshot, architect, draft, command, *, consult=False, saved_
         messages = snapshot["messages"] if snapshot else []
         hashes = [digest(json.dumps(m, sort_keys=True)) for m in messages]
         run = snapshot["thread"].get("latestRunId") if snapshot else None
-        brief_hash = digest(BRIEF.read_text(encoding="utf-8"))
+        brief_hash = digest(brief.read_text(encoding="utf-8"))
         if snapshot is None:
             notes = None
         key = digest(json.dumps([run, architect, draft, hashes, consult, brief_hash, snapshot is not None,
@@ -568,7 +611,8 @@ def review(folder, snapshot, architect, draft, command, *, consult=False, saved_
         # A new session has not seen its last answer, and a correction often
         # names it ("the reply just written"): carry it across the refresh.
         last_answer = {k: v for k, v in last_result.items() if k in RESULT_KINDS}
-        if session is None and snapshot is not None and last_answer and answered_at is not None:
+        if (session is None and snapshot is not None and last_answer and answered_at is not None
+                and state.get("brief_hash") == brief_hash):
             payload["your_last_answer_before_this_session"] = {
                 "at": datetime.fromtimestamp(answered_at, timezone.utc).isoformat(timespec="seconds"), **last_answer}
         unreached = unreached_times(draft, datetime.now(timezone.utc))
@@ -594,7 +638,7 @@ def review(folder, snapshot, architect, draft, command, *, consult=False, saved_
         pending = state.get("pending_findings", [])
         origin = reporter.thread if reporter else state.get("source_thread")
         write_state(path, {"pending_findings": pending, "source_thread": origin})
-        session, reply, usage = invoke(command, folder, session, payload)
+        session, reply, usage = invoke(command, folder, session, payload, brief=brief)
         answer = json.loads(reply)
         finding = answer.pop("workflow_case", None) if isinstance(answer, dict) else None
         if (not isinstance(answer, dict) or len(answer) != 1 or not set(answer) <= allowed
@@ -627,6 +671,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("architect", nargs="?", default="Architect", help="optional attribution for existing callers")
     parser.add_argument("--consult", action="store_true", help="privately review a direction before acting")
+    parser.add_argument("--advise", action="store_true", help="require a registered private advisor, never a writer")
     args = parser.parse_args()
     thread = os.environ.get("T3CODE_THREAD_ID")
     if not thread:
@@ -638,7 +683,7 @@ def main():
     folder = home / "astra-replies" / digest(thread)
     source = save_draft(folder, draft)
     now = datetime.now(timezone.utc)
-    ahead = held_times(draft, now)
+    ahead = [] if args.advise else held_times(draft, now)
     if ahead:
         # Not a helper fault: the architect corrects the draft and runs it again.
         print(f"Astra reply held: the draft reports work finished at, or gives the clock as, "
@@ -656,14 +701,21 @@ def main():
             reporter = CaseReporter.for_parent(home, thread)
         except (ImportError, OSError, ValueError, KeyError, sqlite3.Error):
             reporter = None
+        if args.advise and (not reporter or not reporter.advice_only or snapshot is None):
+            raise RuntimeError("The private advisor needs the registered lead and its owner history.")
+        advice = reporter is not None and reporter.advice_only
         notes = owner_notes(home, thread) if snapshot is not None else None
-        stopped, running = seat_workers(home, thread)
+        stopped, running = (None, None) if advice else seat_workers(home, thread)
         result = review(folder, snapshot, args.architect, draft, codex_command(home),
                         consult=args.consult, saved_draft=source, reporter=reporter, notes=notes,
                         workers=stopped, running=running)
         late = arrived_since(home, thread, snapshot)
         if late:
             result = {**result, "owner_wrote_while_this_was_written": late}
+        if advice:
+            print(json.dumps({k: v for k, v in result.items()
+                              if k in RESULT_KINDS or k == "owner_wrote_while_this_was_written"}))
+            return
         # Never stored with the result: a repeated draft gets the present clock.
         now = datetime.now(timezone.utc)
         result = {**result, "clock": clock_line(unreached_times(draft, now), now)}

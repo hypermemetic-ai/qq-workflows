@@ -245,6 +245,52 @@ class Support(unittest.TestCase):
         self.db.commit()
         self.assertNotIn("Parent only", support.hook_context(self.home, None, event))
 
+    def test_private_advice_follows_only_registered_codex_leads(self):
+        self.db.executescript("""
+            INSERT INTO orchestration_v2_projection_threads
+              VALUES ('a',NULL,'{}','lead',NULL,'codex','art');
+            INSERT INTO orchestration_v2_projection_provider_threads
+              VALUES ('a','{"nativeThreadRef":{"nativeId":"lead-session","strength":"strong"}}','lead','codex');
+            UPDATE orchestration_v2_projection_provider_threads SET provider_instance_id='codex';
+            UPDATE orchestration_v2_projection_threads SET provider_instance_id='codex',project_id='art',
+              payload_json=json_set(payload_json,'$.modelSelection.model','gpt-6.3-astra');
+        """)
+        self.db.commit()
+        (self.home / "userdata/settings.json").write_text(json.dumps({
+            "providerInstances":{"codex":{"driver":"codex"}}}))
+        article = self.config["seats"]["a"][0]
+        advice = {"threads":{"a":"art","child":"art","other":"different"},
+                  "passages":[dict(article,scope="Advise privately")]}
+        profile = {"codexAdvisors":advice,"path":str(self.doc),"passages":[dict(article,scope="Writer")]}
+        self.config["architectProfile"] = profile
+        registry = self.home / "workflow-support/registry.json"
+        registry.write_text(json.dumps(self.config))
+        writer = importlib.util.spec_from_file_location("writer", path.with_name("astra_reply.py"))
+        module = importlib.util.module_from_spec(writer)
+        writer.loader.exec_module(module)
+        def recipient(name):
+            return module.CaseReporter.for_parent(self.home, name)
+        self.assertTrue(recipient("a").advice_only)
+        for thread in ("other", "child", "b", "qq"):
+            self.assertIsNone(recipient(thread))
+        event = {"session_id":"lead-session","hook_event_name":"UserPromptSubmit"}
+        first = support.hook_context(self.home, "a", event)
+        self.assertIn("Advise privately", first)
+        self.assertNotIn("Writer", first)
+        self.assertEqual("", support.hook_context(self.home, "a", event))
+        self.assertEqual(first, support.hook_context(self.home, "a", {
+            **event,"hook_event_name":"SessionStart","source":"compact"}))
+        self.assertNotIn("Advise privately", support.render(self.home,"child",inbox_summary=True))
+        self.assertEqual([],support.architect_passages(self.home,self.db,"a","former-session",profile))
+        for column, value in (("project_id","different"), ("provider_instance_id","other"),
+                              ("archived_at","now"), ("payload_json","{}")):
+            self.db.execute(f"UPDATE orchestration_v2_projection_threads SET {column}=? WHERE thread_id='a'",(value,))
+            self.assertEqual([], support.architect_passages(self.home,self.db,"a",None,profile))
+            self.db.rollback()
+        profile["excludedProjects"] = ["art"]
+        registry.write_text(json.dumps(self.config))
+        self.assertIsNone(recipient("a"))
+
     def commission(self):
         self.db.executescript("""
             ALTER TABLE orchestration_v2_projection_messages ADD COLUMN run_id;

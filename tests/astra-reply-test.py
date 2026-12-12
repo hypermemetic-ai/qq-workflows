@@ -30,7 +30,9 @@ class ReplyTest(unittest.TestCase):
                 CREATE TABLE orchestration_v2_projection_messages
                     (message_id, thread_id, created_at, role, payload_json);
                 CREATE TABLE orchestration_v2_projection_turn_items
-                    (turn_item_id, thread_id, type, payload_json);
+                    (turn_item_id, thread_id, type, payload_json, node_id, status);
+                CREATE TABLE orchestration_v2_projection_runtime_requests
+                    (thread_id, runtime_request_id, node_id, kind, status, payload_json);
                 INSERT INTO orchestration_v2_projection_runs VALUES ('parent','run',5,'running');
                 INSERT INTO orchestration_v2_projection_runs VALUES ('parent','next',6,'queued');
             """)
@@ -41,7 +43,7 @@ class ReplyTest(unittest.TestCase):
                 db.execute("INSERT INTO orchestration_v2_projection_messages VALUES(?,?,?,?,?)",
                            (row["id"], thread, row["at"], role, json.dumps(body)))
                 if item is not None:
-                    db.execute("INSERT INTO orchestration_v2_projection_turn_items VALUES(?,?,?,?)",
+                    db.execute("INSERT INTO orchestration_v2_projection_turn_items VALUES(?,?,?,?,NULL,NULL)",
                                ("turn-item:message:" + row["id"], thread, "user_message", json.dumps(item)))
             put(1, "keep the cuffs still", item={})
             put(2, "Can I use the saved picture?", "provider", "agent", role="assistant")
@@ -53,11 +55,31 @@ class ReplyTest(unittest.TestCase):
             put(202, "other parent", thread="other")
             put(203, "build files", "server", "agent")
             put(204, "now send me the guard", item={})
+            for key in ("actual", "missing", "other", "cancelled", "sender", "scheduled", "approval"):
+                extra = {"senderThreadId": "child"} if key == "sender" else (
+                         {"scheduledTaskId": "task"} if key == "scheduled" else {})
+                db.execute("INSERT INTO orchestration_v2_projection_messages VALUES(?,?,?,?,?)",
+                           ("async-answer:" + key, "parent", "00205", "user", json.dumps({
+                               "createdBy":"user", "creationSource":"server", "text":"question and answer", **extra})))
+                if key == "missing":
+                    continue
+                parent = "other" if key == "other" else "parent"
+                db.execute("INSERT INTO orchestration_v2_projection_runtime_requests VALUES(?,?,?,?,?,?)",
+                           (parent, key, key, "approval" if key == "approval" else "user_input",
+                            "cancelled" if key == "cancelled" else "resolved",
+                            json.dumps({"responseCapability":{"type":"message"}})))
+                record = {"requestId":key, "answers":{"0":"the wrist", "1":["return","entry"], "2":""},
+                          "questionTextById":{"0":"Which joint?", "1":"When?", "2":"Skipped?"}}
+                db.execute("INSERT INTO orchestration_v2_projection_turn_items VALUES(?,?,?,?,?,?)",
+                           ("question-" + key, parent, "user_input_request",
+                            json.dumps({"questionAnswer":record}), key, "completed"))
             db.commit()
             db.close()
             snapshot = astra.conversation(home, "parent")
             self.assertEqual(snapshot["thread"], {"latestRunId": "next", "activeRunId": "run"})
-            self.assertEqual([m["id"] for m in snapshot["messages"]], ["1", "3", "204"])
+            self.assertEqual([m["id"] for m in snapshot["messages"]], ["1", "3", "204", "async-answer:actual"])
+            self.assertEqual(snapshot["messages"][-1]["text"], "the wrist\n\nreturn, entry")
+            self.assertEqual(snapshot["messages"][-1]["preceding_assistant_text"], "Which joint?\n\nWhen?")
             self.assertIn("saved picture?", snapshot["messages"][1]["preceding_assistant_text"])
             self.assertNotIn("preceding_assistant_text", snapshot["messages"][2])
 
@@ -79,6 +101,30 @@ class ReplyTest(unittest.TestCase):
     @property
     def payload(self):
         return self.invoke.call_args.args[3]
+
+    def test_advice_only_is_separate_from_writing_and_can_report_privately(self):
+        self.review(answer={"reply": "Old reply."})
+        reporter = Mock(advice_only=True, thread="art")
+        reporter.recent.return_value = []
+        self.snap["thread"]["activeRunId"] = "current"
+        self.invoke.return_value = ("separate", json.dumps({"reconsider": "The miss still folds early.",
+            "workflow_case": {"topic":"peak", "finding":"The owner had to find the same fault twice."}}), {})
+        result = astra.review(self.folder, self.snap, "Visuals", "ready", [], reporter=reporter)
+        self.assertEqual(self.invoke.call_args.kwargs["brief"], astra.ADVICE)
+        self.assertIsNone(self.invoke.call_args.args[2])
+        self.assertNotIn("your_last_answer_before_this_session", self.payload)
+        self.assertIn("proceed", self.payload["response_format"])
+        self.assertNotIn("reply", self.payload["response_format"])
+        self.assertNotIn("workflow_case", result)
+        reporter.enqueue.assert_called_once()
+        self.assertEqual(reporter.enqueue.call_args.args[0]["run"], "current")
+        self.invoke.return_value = ("separate", '{"proceed":"proceed"}', {})
+        astra.review(self.folder, self.snap, "Visuals", "addressed", [], reporter=reporter)
+        self.assertEqual(self.invoke.call_args.args[2], "separate")
+        reporter.enqueue.assert_called_once()
+        self.invoke.return_value = ("separate", '{"reply":"I will do it."}', {})
+        with self.assertRaisesRegex(ValueError, "advisor result"):
+            astra.review(self.folder, self.snap, "Visuals", "writer", [], reporter=reporter)
 
     def test_private_case_survives_interrupted_handoff(self):
         reporter = Mock()

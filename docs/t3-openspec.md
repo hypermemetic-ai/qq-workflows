@@ -23,6 +23,14 @@ a grilling round. Some projects advertise their own OpenSpec skill copies;
 phase routing applies regardless of discovery location. Neither the global core
 collection nor project-local source files are patched.
 
+## Private advice for Codex art leads
+
+Before replying to the owner, the Visuals and Models leads send their proposed answer and any decisive evidence on stdin to `SLOT_LANE=light ~/.local/bin/qq-job -- python3 -I ~/projects/qq-workflows/skills/t3-openspec-architect/scripts/astra_reply.py --advise`. Weigh a material objection, then write the reply yourself. The advisor reports process failures privately. One consultation suffices. The lead decides.
+
+The [advisor](../skills/t3-openspec-architect/references/art-advisor.md) returns `proceed` unless a concrete concern warrants `check`, `reconsider` or `ask_owner`. These are private suggestions. The artist and independent reviewer have no advisor step. A preview still needs no art review. If the advisor is unavailable, raise the failure privately with Workflows and keep the work moving.
+
+On infer1, `architectProfile.codexAdvisors` in the workflow registry maps exact lead thread IDs to project IDs under `threads` and supplies the short reminder under `passages`. The active provider and selected provider must agree on a Codex parent using 6.3 Astra. A handover re-evaluates the role. Register a successor explicitly. The helper rejects `--advise` without this binding or owner history. A changed role starts a new advisor context from the owner's own messages. The same private case queue serves both roles.
+
 ## Astra writes every Fable and Opus reply
 
 Opus is the default architect. On every turn with Opus or Fable, including
@@ -36,7 +44,7 @@ owner-local program taking the same `exec` arguments, such as a bridge to an
 API grant. The file stays in force through later account changes until it is
 removed, so a routing change checks it on every host that runs architects.
 Each parent conversation gets its own saved Codex session.
-The helper reads the owner's mobile and web messages from the parent’s T3 history. It supplies recent originals, recalls earlier excerpts relevant to the draft and sends new words on subsequent calls. Heavy worker traffic does not displace that history. A changed history or a long accumulation of architect drafts starts a fresh owner-based context between decisions. If the history is temporarily unavailable the advisor gets that limitation explicitly.
+The helper reads the owner's mobile and web messages from the parent’s T3 history. For answers to T3 questions, it matches the resolved question in that same thread and keeps the lead’s question separate from the owner’s words. It supplies recent originals, recalls earlier excerpts relevant to the draft and sends new words on subsequent calls. Heavy worker traffic does not displace that history. A changed history or a long accumulation of architect drafts starts a fresh owner-based context between decisions. If the history is temporarily unavailable the writer gets that limitation explicitly.
 
 Opus and Fable share the same role, at extra-high effort by default. Use the same writer privately with `--consult` before a consequential assignment or another costly round. It can clear the direction, challenge its fit with the owner's intent, request a factual check, or write a focused question when only the owner can settle a consequential preference. The architect acts on the result and owns technical decisions. Independent work continues during an owner decision. Routine work needs no extra advisor turn. In either mode Astra can attach a private workflow finding. The helper queues it locally, a separate delivery job routes it to the configured Workflows inbox, and the architect receives the ordinary answer. Workflows verifies what happened before proposing a change. See the [architect instructions](t3-architect-instructions.md).
 
