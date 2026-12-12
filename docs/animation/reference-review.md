@@ -8,11 +8,11 @@ Keep the input clock for responsiveness. Align on a shared event for shape. Comp
 
 ### Compare across angles
 
-If the silhouettes agree but the movement feels wrong, find the first difference. A side view can put two fists on the same target while a high view shows different steps feeding different turns. Compare the support and travel over the floor, then the path of the hand relative to the body.
+What would make you change your reading of the action? A lead foot can land on time in both takes. Look at the trailing foot, hips and free arm together as the shoulders turn. Does the fighter arrive balanced or still lunging? Try a view that exposes the difference.
 
 Look in the move notebook for the existing reconstruction. Combine complementary views of the same action, keeping distinct performances labelled and incompatible takes separate. Check the fit against a view left out of the solve where possible. A new projection of the fit adds no independent evidence. Keep hidden or disputed depth open.
 
-Match the opening once for scale and position. Project each played revision beside the same reference through those cameras. Let both run through recovery without realigning them.
+Match the opening once for scale and position. Project each played revision beside the same reference through those cameras. Let both run through recovery without realigning them. Scrub through any join with reused motion. A different guard can change where the hand ends up. What explains how it gets there?
 
 ### Before driving a rig from fitted landmarks
 
@@ -28,7 +28,7 @@ If the same problem survives local fixes, question what you held fixed. In a mat
 
 Which part of the movement catches your eye? Compare the shape and rhythm around that moment with the reference. A straight jab can reach its target with the elbow still tucked low. On a clean miss, look at the line from shoulder to fist. It can stay long as the hand starts home. A knee strike needs a different silhouette. The folded shin keeps it from reading as a kick.
 
-If the film skips the peak, use the exact game tick to distinguish a missing picture from a weak pose. Judge the result at the cadence the player sees. Would the check catch the rejected take? A test of the first frame back on a miss says little about how long the arm stays extended on a hit.
+If the film skips the peak, use the exact game tick to distinguish a missing picture from a weak pose. Judge the result at the cadence the player sees. Which fault would the check catch on the rejected passage in that outcome? A step and an elbow angle can both improve while the gesture still fails.
 
 ### When the owner names how something moves
 
