@@ -330,10 +330,11 @@ def sibling(name):
 
 class CaseReporter:
     """The advisor can submit text only to this host's registered private route."""
-    def __init__(self, home, thread, *, advice_only=False):
+    def __init__(self, home, thread, *, advice_only=False, lead_title=None):
         self.home = home
         self.thread = thread
         self.advice_only = advice_only
+        self.lead_title = lead_title
         self.reports = sibling("advisor_reports")
 
     @classmethod
@@ -342,11 +343,18 @@ class CaseReporter:
         config = support.registry(home)
         if not config.get("architectProfile") or config["inbox"]["threadId"] == thread:
             return None
+        title = None
         with support.database(home) as db:
             role, passages = support.architect_binding(home, db, thread, None, config["architectProfile"])
             if not passages:
                 return None
-        return cls(home, thread, advice_only=role == "advice")
+            if role == "advice":
+                row = db.execute("""SELECT json_extract(payload_json, '$.title')
+                                      FROM orchestration_v2_projection_threads WHERE thread_id=?""",
+                                 (thread,)).fetchone()
+                if row and isinstance(row[0], str):
+                    title = row[0].strip()
+        return cls(home, thread, advice_only=role == "advice", lead_title=title)
 
     def recent(self):
         return self.reports.recent(self.home, self.thread)
@@ -547,6 +555,9 @@ def clock_line(found, now):
 def review(folder, snapshot, architect, draft, command, *, consult=False, saved_draft=None, reporter=None,
            notes=None, workers=None, running=None):
     advice = reporter is not None and reporter.advice_only is True
+    if advice and reporter.lead_title:
+        # A plan can be right for one lead and out of scope for another.
+        architect = reporter.lead_title
     brief = ADVICE if advice else BRIEF
     consult = consult or advice
     source = saved_draft or save_draft(folder, draft)

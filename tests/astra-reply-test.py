@@ -104,12 +104,13 @@ class ReplyTest(unittest.TestCase):
 
     def test_advice_only_is_separate_from_writing_and_can_report_privately(self):
         self.review(answer={"reply": "Old reply."})
-        reporter = Mock(advice_only=True, thread="art")
+        reporter = Mock(advice_only=True, thread="art", lead_title="[3SEN] visuals")
         reporter.recent.return_value = []
         self.snap["thread"]["activeRunId"] = "current"
         self.invoke.return_value = ("separate", json.dumps({"reconsider": "The miss still folds early.",
             "workflow_case": {"topic":"peak", "finding":"The owner had to find the same fault twice."}}), {})
-        result = astra.review(self.folder, self.snap, "Visuals", "ready", [], reporter=reporter)
+        result = astra.review(self.folder, self.snap, "Architect", "ready", [], reporter=reporter)
+        self.assertEqual(self.payload["architect"], "[3SEN] visuals")
         self.assertEqual(self.invoke.call_args.kwargs["brief"], astra.ADVICE)
         self.assertIsNone(self.invoke.call_args.args[2])
         self.assertNotIn("your_last_answer_before_this_session", self.payload)
@@ -125,6 +126,21 @@ class ReplyTest(unittest.TestCase):
         self.invoke.return_value = ("separate", '{"reply":"I will do it."}', {})
         with self.assertRaisesRegex(ValueError, "advisor result"):
             astra.review(self.folder, self.snap, "Visuals", "writer", [], reporter=reporter)
+
+    def test_advice_attribution_precedes_cache_lookup(self):
+        reporter = Mock(advice_only=True, thread="art", lead_title=None)
+        reporter.recent.return_value = []
+        self.invoke.return_value = ("session", '{"proceed":"proceed"}', {})
+        def advise():
+            astra.review(self.folder, self.snap, "Architect", "next rounds", [], reporter=reporter)
+        advise()
+        self.assertEqual(self.payload["architect"], "Architect")
+        reporter.lead_title = "[3SEN] models"
+        advise()
+        self.assertEqual(self.payload["architect"], "[3SEN] models")
+        self.assertEqual(self.invoke.call_args.args[2], "session")
+        advise()
+        self.assertEqual(self.invoke.call_count, 2)
 
     def test_private_case_survives_interrupted_handoff(self):
         reporter = Mock()
