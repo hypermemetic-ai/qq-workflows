@@ -2,9 +2,9 @@
 
 Start from our fighter’s own guard. Keep the owner’s choices and the reference’s rhythm, weight and travel over the floor. Judge the whole move beside the reference at game speed before comparing revisions.
 
-**What makes the move unmistakable?** Give that gesture the clearest shape and strongest accent. Watch what leads, what follows and where the weight goes. A jab can hit its mark and read as a grab if the pullback dominates. A clean miss reveals the full stroke. Both fighters sell the impact. If a defining beat is missing in play, the move still needs work.
+**What makes the move unmistakable?** Read the whole exchange before picking landmarks. How does the shift of weight build and deliver force? How do both fighters carry the motion through impact and back to guard? Give the accent room to read. A clean miss reveals the full stroke. If a defining beat is missing in play, the move still needs work.
 
-When one view hides the path or turn, [compare across angles](reference-review.md#compare-across-angles). Reuse the reconstruction for the same reference. When the reference changes, which parts of the old take still fit? Start with the footwork and weight shift.
+Test that reading [across angles](reference-review.md#compare-across-angles) and between key poses. Reuse the reconstruction for the same reference. When the reference changes, which parts of the old take still fit?
 
 Make the response readable early, give a strike a distinct peak and carry the reaction smoothly through recovery. The player should see who can act first on the game’s clock. Let the return flow through that handoff.
 
