@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import redirect_stdout
 from datetime import datetime, timezone
+import asyncio
 import hashlib
 import importlib.util
 import io
@@ -14,11 +15,15 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 path = Path(__file__).resolve().parents[1] / "skills/t3-openspec-architect/scripts/workflow_support.py"
 spec = importlib.util.spec_from_file_location("workflow_support", path)
 support = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(support)
+spec = importlib.util.spec_from_file_location("hooks", path.parents[3] / "scripts/install-workflow-hooks.py")
+hooks = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(hooks)
 
 
 class Support(unittest.TestCase):
@@ -122,10 +127,42 @@ class Support(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
 
+    def test_hook_check_preserves_logical_home_and_checks_the_selected_route(self):
+        old, active = self.home / "old", self.home / "new"
+        command = "py workflow_support.py hook"
+        with redirect_stdout(io.StringIO()):
+            hooks.install(old / "hooks.json", command, False)
+        active.mkdir()
+        (active / "hooks.json").symlink_to(old / "hooks.json")
+        before = (old / "hooks.json").read_bytes()
+        events = [("sessionStart", hooks.SESSION_MATCHER), ("userPromptSubmit", None)]
+
+        def trusted(folder):
+            return [dict(eventName=e, matcher=m, sourcePath=str(folder / "hooks.json"),
+                         command=command, enabled=True, trustStatus="trusted") for e, m in events]
+
+        for field in ("homePath", "shadowHomePath"):
+            config = {field: str(active), "binaryPath": "route-codex"}
+            settings = {"providerInstances": {"codex": {"config": config}}}
+            (self.home / "userdata/settings.json").write_text(json.dumps(settings))
+            for change, error in [({"trustStatus": "untrusted"}, "untrusted"), ({"enabled": False}, "disabled"),
+                                  ({"command": "other"}, "has 0 matching"), ({"matcher": "partial"}, "has 0 matching"),
+                                  ({"sourcePath": str(old / "hooks.json")}, "has 0 matching"), ({}, None)]:
+                current = trusted(active)
+                current[1].update(change)
+                with self.subTest(field=field, change=change), patch.object(hooks, "codex_hooks",
+                        side_effect=[current, trusted(old)]) as probe, redirect_stdout(io.StringIO()):
+                    if error:
+                        with self.assertRaisesRegex(ValueError, "new.*userPromptSubmit " + error):
+                            asyncio.run(hooks.check_codex(self.home, [old], command))
+                        probe.assert_awaited_once_with("route-codex", active)
+                    else:
+                        asyncio.run(hooks.check_codex(self.home, [old, active], command))
+                        self.assertEqual([call.args[1] for call in probe.await_args_list], [active, old])
+        self.assertEqual((active / "hooks.json").read_bytes(), before)
+        self.assertTrue((active / "hooks.json").is_symlink())
+
     def test_hook_installer_adds_the_owner_notes_entry_to_claude_only(self):
-        spec = importlib.util.spec_from_file_location("hooks", path.parents[3] / "scripts/install-workflow-hooks.py")
-        hooks = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(hooks)
         claude, codex = self.home / "claude/settings.json", self.home / "codex/hooks.json"
         claude.parent.mkdir()
         claude.write_text(json.dumps({"model": "kept"}))
