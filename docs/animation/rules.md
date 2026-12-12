@@ -22,7 +22,9 @@ These rules are the owner's. Every move is made and judged against them. The ref
 
 **3. Cause.** Every change in motion of a fighter's body part must be caused by contact with the other fighter or the floor, gravity, or the fighter's own effort. A cause may be of any strength, permitting instantaneous pose changes on contact (including a hit reaction taking its pose on the first active tick) and fast strike releases. Motion without a cause, including a pause at the apex of an unsupported jump, may occur only by named exception.
 
-**4. Return to guard.** After a strike, the attacker's own effort must be directed solely toward returning to guard, including from every permitted end point of a move or string. A step to restore balance counts as returning to guard. A named exception may be granted for a move intended to express character or a reckless move in which the attacker deliberately ceases to direct motion.
+**4. Return to guard.** Both fighters return in one continuous action through the transition to idle. Bring the arms back as the body recovers. They may lead or follow, but a separate arm reset after the body settles breaks the action. A step to regain balance counts as returning to guard. Do not add steps solely to restore spacing.
+
+After a strike, the attacker's own effort must be directed solely toward returning to guard, including from every permitted end point of a move or string. A named exception may be granted for a move intended to express character or a reckless move in which the attacker deliberately ceases to direct motion.
 
 **5. Visible actionability.** A fighter's pose must be close to idle on the first actionable tick and must not be close to idle during recovery; actionability may precede full settling by a few ticks. The apparent frame advantage between the two fighters must match the frame advantage specified by the game rules.
 

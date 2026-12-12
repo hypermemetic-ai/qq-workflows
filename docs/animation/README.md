@@ -6,7 +6,7 @@ Start from our fighter’s own guard. Keep the owner’s choices and the referen
 
 Test that reading [across angles](reference-review.md#compare-across-angles) and between key poses. Reuse the reconstruction for the same reference. When the reference changes, which parts of the old take still fit?
 
-Make the response readable early, give a strike a distinct peak and carry the reaction smoothly through recovery. The player should see who can act first on the game’s clock. Let the return flow through that handoff.
+Make the response readable early and give the strike a distinct peak. Watch both fighters into idle. Do the arms return with the body? Does each step serve a purpose beyond fixing spacing? Show who can act first on the game clock. Let the return flow through that handoff.
 
 Watch your drawing in play through recovery, starting with the fight camera.
 
