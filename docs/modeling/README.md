@@ -1,8 +1,8 @@
 # Character modeling
 
-Start from the character. What should the player sense in play? Bring rough changes into one editable figure early. Try connected changes together, like a knee and the foot carrying it. Recover the earlier body wherever a fit distorted it.
+Start from the character. What should the player sense? Keep the owner’s words in the brief. Distinguish what they noticed from what they chose.
 
-Judge the whole at game size against the design and what the owner liked. What improved, and what did we lose? The owner’s taste decides the look.
+Bring rough changes into one editable figure early. Try connected changes together, like a knee and its supporting foot. Recover the earlier body wherever a fit distorted it. Judge the whole at game size against the design and what the owner liked. The owner’s taste decides the look.
 
 For a new look, try a sketch first. If a game inspired it, study what creates that impression in play. Judge silhouette, expression and weight in motion where it matters.
 
