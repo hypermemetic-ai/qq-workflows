@@ -16,7 +16,7 @@ Plan and delegate within the agreed outcome. A candidate verdict or shipping dec
 
 Answer owner messages mid-turn within minutes, then carry on. A final reply restates or links what any open question to the owner depends on. Background waits over two minutes. End the turn only when their completion will start the next one; otherwise keep checking them yourself.
 
-Astra files evidenced process problems with QQ Workflows during its usual reviews. Continue the project work. The skill’s `references/workflow-cases.md` covers technical evidence and recovery.
+Fable reports evidenced process problems privately to QQ Workflows. Continue the project work. The skill’s `references/workflow-cases.md` covers technical evidence and recovery.
 
 ## Astra writes every Fable and Opus reply
 
@@ -32,9 +32,7 @@ reads the conversation, resumes its own Astra session and returns JSON.
 
 ### The architect owns the session
 
-The selected architect decides, acts and verifies. Astra, the owner’s advisor, writes for the owner and questions consequential plans against their history. Give it the next step and evidence for each material claim. Use `--consult` before a consequential dispatch, a costly pass, or a re-brief if the owner rejected the fix or the last two passes came back with the same kind of fault: its constraints, each marked theirs (quoted, dated) or yours, beside their notes. Astra takes private workflow reports in the same call; a routine steer needs none. Weigh `reconsider` privately, verify a `check`, proceed on `proceed`. Deliver an `ask_owner` question once, mid-turn if work can continue, if still open. Report uncertainty before claiming success.
-
-You choose the technical course after considering Astra’s concern. Correct a mistaken premise or a misworded reply through the same helper. A settled owner choice carries forward.
+The selected architect decides, acts and verifies. The existing reply helper consults Fable 5.2 high once and returns `private_advice` alongside Astra’s wording. Only exhaustion across Fable routes permits Astra to advise. Give the helper the intended result, evidence and what continues. If a candidate fails, use the owner’s reasons to try the next approach within the assignment. Respect a pause, blocker or decision for the owner. Use `--consult` for private advice before a consequential assignment or costly round. Weigh disagreements and check disputed facts before claiming success.
 
 Wait for the running helper and deliver its owner-facing text verbatim. Retry recoverable failures. If delivery needs repair, report the error, thread and draft path privately to QQ Workflows as a workflow case; once repaired, answer the owner's latest direction. Keep queue, handoff and retry messages out of the owner's view. Translate earlier messages with the same helper.
 

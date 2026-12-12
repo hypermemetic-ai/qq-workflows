@@ -175,7 +175,13 @@ def architect_binding(home, db, thread, session, profile):
         return None, []
     settings = json.loads((home / "userdata/settings.json").read_text(encoding="utf-8-sig"))
     instance = settings.get("providerInstances", {}).get(row[0], {})
+    projects = profile.get("projectAdvisors")
+    if projects and (not row[2] or row[2] == projects["scratchProject"] or not row[3]):
+        return None, []
     if instance.get("driver") == "codex":
+        if projects:
+            return "advice", projects["passages"]
+        # Keep older installations working until both the scripts and registry move.
         advice = profile.get("codexAdvisors", {})
         if (row[2] and row[3] and row[4] == "gpt-6.3-astra"
                 and advice.get("threads", {}).get(thread) == row[2]):
@@ -192,7 +198,22 @@ def architect_binding(home, db, thread, session, profile):
             selected = arg.split("=", 1)[1]
     if not selected or Path(selected).resolve() != Path(profile["path"]).resolve():
         return None, []
-    return "writer", profile["passages"]
+    return ("advised-writer" if projects else "writer"), profile["passages"]
+
+
+def goal_observers(home, config):
+    """Enumerate candidate leads. The reporter checks the full binding again."""
+    profile = config.get("architectProfile", {})
+    if not profile.get("projectAdvisors"):
+        return list(profile.get("codexAdvisors", {}).get("threads", {}))
+    with database(home) as db:
+        return [r[0] for r in db.execute("""
+            SELECT thread_id FROM orchestration_v2_projection_threads
+            WHERE deleted_at IS NULL AND archived_at IS NULL AND active_provider_thread_id IS NOT NULL
+              AND coalesce(json_extract(payload_json,'$.lineage.relationshipToParent'),'') != 'subagent'
+              AND json_extract(payload_json,'$.delegatedFrom') IS NULL
+              AND json_extract(payload_json,'$.settledAt') IS NULL
+        """)]
 
 
 def architect_passages(home, db, thread, session, profile):

@@ -125,7 +125,12 @@ def source_exchange(home, request):
         writer = sibling("astra_reply")
         writer.recover_findings(home)
         # Piggyback on the existing local drain. No model call, wake or goal mutation.
-        for thread in config.get("architectProfile", {}).get("codexAdvisors", {}).get("threads", {}):
+        try:
+            threads = sibling("workflow_support").goal_observers(home, config)
+        except (OSError, ValueError, KeyError, sqlite3.Error) as exc:
+            print(f"Goal observation unavailable: {exc}", file=sys.stderr)
+            threads = []
+        for thread in threads:
             try:
                 reporter = writer.CaseReporter.for_parent(home, thread)
                 if reporter and reporter.advice_only:

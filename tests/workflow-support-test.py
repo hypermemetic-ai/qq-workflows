@@ -325,6 +325,47 @@ class Support(unittest.TestCase):
         self.assertNotIn("Delegation", support.render(self.home,"sound","old",inbox_summary=True))
         self.assertEqual("", support.render(self.home,"sound"))
 
+    def test_advice_follows_project_leads_across_handoffs_without_thread_registration(self):
+        self.db.executescript("""
+            UPDATE orchestration_v2_projection_threads SET provider_instance_id='codex',project_id='design';
+            UPDATE orchestration_v2_projection_provider_threads SET provider_instance_id='codex';
+        """)
+        for thread, project in (("design","design"), ("second","design"), ("new","new-project"),
+                                ("scratch","scratch"), ("held","excluded"), ("qq","support")):
+            self.db.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,NULL,'{}',?,NULL,'codex',?)",
+                            (thread, thread, project))
+            self.db.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?,'codex')",
+                            (thread,json.dumps({"nativeThreadRef":{"nativeId":thread+"-session","strength":"strong"}}),thread))
+        self.db.commit()
+        (self.home / "userdata/settings.json").write_text(json.dumps({
+            "providerInstances":{"codex":{"driver":"codex"}, "other":{"driver":"codex"}}}))
+        passage = dict(self.config["seats"]["a"][0],scope="Private advice")
+        profile = {"excludedProjects":["excluded"],
+                   "projectAdvisors":{"scratchProject":"scratch","passages":[passage]}}
+        self.config["architectProfile"] = profile
+        (self.home / "workflow-support/registry.json").write_text(json.dumps(self.config))
+        for lead in ("design","second","new"):
+            event = {"session_id":lead+"-session","hook_event_name":"UserPromptSubmit"}
+            self.assertIn("Private advice",support.hook_context(self.home, lead, event))
+            self.assertFalse(support.hook_context(self.home, lead, event))
+            self.assertNotIn("Private advice",support.render(self.home,lead))
+        self.doc.write_text("start\nContinue the commissioned design after a candidate fails.\nend")
+        event = {"session_id":"design-session","hook_event_name":"UserPromptSubmit"}
+        self.assertIn("commissioned design",support.hook_context(self.home,"design",event))
+        for source in ("compact","resume"):
+            self.assertIn("commissioned design",support.hook_context(self.home,"design",
+                {**event,"hook_event_name":"SessionStart","source":source}))
+        for thread in ("child","scratch","held"):
+            self.assertEqual([],support.architect_passages(self.home,self.db,thread,None,profile))
+        self.assertNotIn("child",support.goal_observers(self.home,self.config))
+        self.assertIn("design",support.goal_observers(self.home,self.config))
+        self.db.execute("UPDATE orchestration_v2_projection_threads SET provider_instance_id='other' WHERE thread_id='design'")
+        self.assertEqual([],support.architect_passages(self.home,self.db,"design",None,profile))
+        self.db.execute("""UPDATE orchestration_v2_projection_provider_threads SET provider_instance_id='other',
+                    payload_json=json_set(payload_json,'$.nativeThreadRef.nativeId','next') WHERE thread_id='design'""")
+        self.assertEqual([],support.architect_passages(self.home,self.db,"design","design-session",profile))
+        self.assertEqual([passage],support.architect_passages(self.home,self.db,"design","next",profile))
+
     def test_private_advice_follows_only_registered_codex_leads(self):
         self.db.executescript("""
             INSERT INTO orchestration_v2_projection_threads
