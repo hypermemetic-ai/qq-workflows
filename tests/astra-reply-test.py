@@ -260,6 +260,58 @@ class ReplyTest(unittest.TestCase):
             self.assertEqual(self.invoke.call_count, calls + 1)
             self.assertEqual(self.payload["lead_goal_at_last_sync"], goal)
 
+    def test_update_does_not_clear_completion_of_the_same_goal(self):
+        reporter = astra.CaseReporter(self.folder, "lead", advice_only=True,
+                                       goal={"status":"active", "objective":"Resolve the whole fit."})
+        self.snap["messages"] = [message(1, "Repair the fit, including the collar and both sleeves.")]
+        def send(finish):
+            return astra.review(self.folder, self.snap, "Lead", "Sleeve study verified.",
+                                None, reporter=reporter, finish=finish)
+        self.invoke.return_value = ("session", '{"proceed":"proceed"}', {})
+        self.assertIn("proceed", send(False))
+        self.assertNotIn("decision", self.payload)
+        self.invoke.return_value = ("session", '{"reconsider":"The collar remains open."}', {})
+        result = send(True)
+        self.assertIn("reconsider", result)
+        self.assertEqual(self.payload["mode"], "proposed completion")
+        self.assertEqual(self.payload["owner_messages"], [])
+        self.assertEqual(self.payload["latest_owner_message_again"]["text"], self.snap["messages"][0]["text"])
+        self.assertEqual(self.payload["lead_goal_at_last_sync"], reporter.goal)
+        self.assertNotIn("proceed", self.payload["response_format"])
+        self.assertEqual(send(True), result)
+        self.assertEqual(self.invoke.call_count, 2)
+        self.snap["messages"].append(message(2, "Just the sleeve study today."))
+        self.invoke.return_value = ("session", '{"ready":"The requested study is verified."}', {})
+        self.assertIn("ready", send(True))
+        self.assertNotIn("latest_owner_message_again", self.payload)
+        self.assertEqual(self.invoke.call_count, 3)
+
+    def test_completion_cannot_be_a_generic_proceed_or_writer_approval(self):
+        r = astra.CaseReporter(self.folder, "lead", advice_only=True, goal={"status":"unknown"})
+        self.invoke.return_value = ("session", '{"proceed":"proceed"}', {})
+        with self.assertRaisesRegex(ValueError, "advisor result"):
+            astra.review(self.folder, self.snap, "Lead", "Done", None, reporter=r, finish=True)
+        with self.assertRaisesRegex(ValueError, "project architect"):
+            astra.review(self.folder, self.snap, "Writer", "Done", [], finish=True)
+        self.assertEqual(self.invoke.call_count, 1)
+
+    def test_finish_flag_reuses_the_single_private_consultation(self):
+        r = astra.CaseReporter(self.folder, "lead", advice_only=True, goal={"status":"active"})
+        verdict = {"ready":"The owner commissioned only the matched views and both are supplied."}
+        self.invoke.return_value = ("session", json.dumps(verdict), {})
+        output = io.StringIO()
+        with (patch.object(astra.CaseReporter, "for_parent", return_value=r),
+              patch.dict(astra.os.environ, T3CODE_THREAD_ID="lead", T3CODE_HOME=str(self.folder)),
+              patch.object(astra.sys, "argv", ["astra_reply.py", "--advise", "--finish"]),
+              patch.object(astra.sys, "stdin", io.TextIOWrapper(io.BytesIO(b"Both views supplied."))),
+              patch.object(astra.sys, "stdout", output),
+              patch.object(astra, "conversation", return_value=self.snap),
+              patch.object(astra, "owner_notes", return_value=None)):
+            astra.main()
+        self.assertEqual(json.loads(output.getvalue()), verdict)
+        self.assertEqual(self.payload["mode"], "proposed completion")
+        self.invoke.assert_called_once()
+
     def test_private_case_survives_interrupted_handoff(self):
         reporter = Mock()
         reporter.thread = "example-parent"

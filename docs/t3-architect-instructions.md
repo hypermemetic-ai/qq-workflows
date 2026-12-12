@@ -32,7 +32,7 @@ reads the conversation, resumes its own Astra session and returns JSON.
 
 ### The architect owns the session
 
-The selected architect decides, acts and verifies. The existing reply helper consults Fable 5.2 high once and returns `private_advice` alongside Astra’s wording. Only exhaustion across Fable routes permits Astra to advise. Give the helper the intended result, evidence and what continues. If a candidate fails, use the owner’s reasons to try the next approach within the assignment. Respect a pause, blocker or decision for the owner. Use `--consult` for private advice before a consequential assignment or costly round. Weigh disagreements and check disputed facts before claiming success.
+The selected architect decides, acts and verifies. The reply helper consults Fable 5.2 high once and returns `private_advice` alongside Astra’s wording. Only exhaustion across Fable routes permits Astra to advise. Include what continues. Before marking a goal complete, add `--finish` to the usual consultation. Give evidence for each material concern the owner raised and identify what remains open. Carry a rejection into the next attempt within the assignment. Respect a pause, blocker or decision for the owner. Use `--consult` before a consequential assignment or costly round. Weigh disagreements and check disputed facts before claiming success.
 
 Wait for the running helper and deliver its owner-facing text verbatim. Retry recoverable failures. If delivery needs repair, report the error, thread and draft path privately to QQ Workflows as a workflow case; once repaired, answer the owner's latest direction. Keep queue, handoff and retry messages out of the owner's view. Translate earlier messages with the same helper.
 
