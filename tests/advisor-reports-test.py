@@ -111,6 +111,51 @@ class Delivery(unittest.TestCase):
         with support.database(self.home) as db:
             self.assertEqual(support.cases(self.home,support.registry(self.home),db),[(key,self.calls[0])])
 
+    def test_denied_state_reports_once_without_a_verdict_then_recovers(self):
+        writer = reports.sibling("astra_reply")
+        folder = self.home / "astra-replies" / writer.digest("lead")
+        source = writer.save_draft(folder, self.private.read_text())
+        state = folder / "state.json"
+        pending = dict(topic=self.topic, finding=self.finding, run="previous", draft_path=str(source))
+        original = json.dumps(dict(source_thread="lead", pending_findings=[pending]))
+        state.write_text(original)
+        reporter = writer.CaseReporter(self.home, "lead", advice_only=True)
+        snap = dict(thread=dict(activeRunId="current"), messages=[])
+
+        read = Path.read_text
+        def deny_state(path, *args, **kwargs):
+            if path == state:
+                raise PermissionError(path)
+            return read(path, *args, **kwargs)
+
+        def denied():
+            with patch.object(Path, "read_text", deny_state), patch.object(writer.time, "sleep"), \
+                    patch.object(writer, "invoke") as invoke:
+                with self.assertRaisesRegex(writer.AdvisorStateDenied, "No advice"):
+                    writer.review(folder, snap, "lead", "private", None, reporter=reporter,
+                                  saved_draft=source, finish=True)
+                invoke.assert_not_called()
+            self.assertEqual(state.read_text(), original)
+
+        denied()
+        # The timer can deliver the helper report while the old finding is still inaccessible.
+        with patch.object(Path, "read_text", deny_state), patch.object(reports.subprocess, "run", side_effect=self.send):
+            reports.drain(self.home, False)
+        self.assertEqual(len(self.calls), 1)
+        self.assertIn("Advisor helper", self.calls[0])
+        self.assertIn("Run: current", self.calls[0])
+        with support.database(self.home) as db:
+            (key, _), = support.cases(self.home, support.registry(self.home), db)
+            self.assertTrue(key.startswith("advisor-"))
+        denied()
+        self.assertEqual(self.pending(self.home), 0)
+        with patch.object(writer, "invoke", return_value=("s", '{"reconsider":"Continue the work."}', {})):
+            result = writer.review(folder, snap, "lead", "private", None, reporter=reporter, saved_draft=source)
+        self.assertIn("reconsider", result)
+        self.assertEqual(self.pending(self.home), 1)
+        self.assertIn(self.topic, reporter.recent())
+        self.assertFalse(state.with_suffix(".denied").exists())
+
     def test_goal_observations_collapse_and_are_private_and_bounded(self):
         def observe(status, **kw):
             return reports.observe_goal(self.home,"art",dict(status=status,**kw))

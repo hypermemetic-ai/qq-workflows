@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from uuid import UUID, uuid4
 
 # The advisor is asked for 1600 characters; some models run longer, and a
@@ -252,6 +253,43 @@ def write_state(path, state):
     temp = path.with_suffix(".new")
     temp.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
     temp.replace(path)
+
+
+class AdvisorStateDenied(RuntimeError):
+    """The local outbox already has the incident. No model was called."""
+
+
+def read_state(path, reporter, snapshot, source):
+    # Called under the usual thread lock. A denied read must never look like
+    # a new session: the file can contain findings still awaiting delivery.
+    notice = path.with_suffix(".denied")
+    for attempt in range(2):
+        try:
+            raw = path.read_text(encoding="utf-8")
+            state = json.loads(raw)
+            break
+        except FileNotFoundError:
+            state = {}
+            break
+        except PermissionError as exc:
+            if not reporter or not reporter.advice_only or reporter.local_only:
+                raise
+            if not attempt:
+                time.sleep(0.1)
+                continue
+            if not notice.exists():
+                reporter.enqueue(dict(
+                    run=snapshot["thread"].get("activeRunId"), draft_path=str(source),
+                    advisor="Helper", topic="Advisor state access denied",
+                    finding="Two reads of state.json failed before consultation. Check file ownership "
+                            "and access from the ordinary account. Preserve pending findings."))
+                notice.touch()
+            raise AdvisorStateDenied(
+                f"Cannot read {path}. Workflows report queued. No advice or completion verdict. "
+                f"Draft saved at {source}. Continue authorized work and retry after repair.") from exc
+    if notice.exists():
+        notice.unlink()
+    return state
 
 
 def failure(proc):
@@ -705,7 +743,7 @@ def _review(folder, snapshot, architect, draft, command, *, consult=False, saved
     source = saved_draft or save_draft(folder, draft)
     path = folder / "state.json"
     with exclusive(folder):
-        state = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        state = read_state(path, reporter, snapshot, source)
         answered_at = path.stat().st_mtime if state.get("result") else None
         queue_findings(path, state, reporter)
         messages = snapshot["messages"] if snapshot else []
@@ -912,6 +950,8 @@ def main():
         now = datetime.now(timezone.utc)
         result = {**result, "clock": clock_line(unreached_times(draft, now), now)}
         print(json.dumps(result))
+    except AdvisorStateDenied:
+        raise
     except (OSError, RuntimeError, ValueError, KeyError, StopIteration, subprocess.SubprocessError) as error:
         raise RuntimeError(f"{error}\nDraft saved at {source}. Retry in this turn. "
                            "Report a persistent failure privately to QQ Workflows.") from error
