@@ -4,7 +4,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { homedir } from 'node:os';
 
-const MODEL = 'claude-opus-5-5';
+const MODEL = 'gpt-6.3-astra';
 const TEXT_GENERATION_MODEL = 'claude-haiku-5-5';
 const AUTO_COMPACT_WINDOW = '300000';
 const INSTANCE = 'claudeAgent';
@@ -38,10 +38,12 @@ function readSettings() {
   const instances = settings.providerInstances ?? {};
   const claude = instances[INSTANCE];
   if (claude?.driver !== INSTANCE || claude.enabled === false) throw new Error('T3 has no enabled Claude instance');
-  for (const [key, model] of [['defaultModelSelection', MODEL], ['textGenerationModelSelection', TEXT_GENERATION_MODEL]]) {
+  for (const [key, provider, model] of [
+    ['defaultModelSelection', 'codex', MODEL], ['textGenerationModelSelection', INSTANCE, TEXT_GENERATION_MODEL],
+  ]) {
     const selection = settings[key];
-    if (selection?.instanceId !== INSTANCE || selection.model !== model) {
-      throw new Error(`T3 ${key} does not select ${model} on the Claude instance`);
+    if (selection?.instanceId !== provider || selection.model !== model) {
+      throw new Error(`T3 ${key} does not select ${model} on ${provider}`);
     }
   }
   if (settings.storageCleanup?.worktreeOnMerge !== true) throw new Error('T3 does not remove worktrees of merged pull requests');
@@ -61,7 +63,7 @@ function readSettings() {
 function initialize(binary, workspace, profile, instructions) {
   const child = spawn(binary, [
     '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
-    '--model', MODEL, '--permission-mode', 'bypassPermissions', '--allow-dangerously-skip-permissions',
+    '--model', TEXT_GENERATION_MODEL, '--permission-mode', 'bypassPermissions', '--allow-dangerously-skip-permissions',
     '--add-dir', profile, '--append-system-prompt-file', instructions,
   ], { cwd: workspace, stdio: ['pipe', 'pipe', 'pipe'] });
   return new Promise((resolveResponse, reject) => {
@@ -105,7 +107,7 @@ try {
     // Account details include personal identifiers. Report only the plan type.
     if (!response.account) throw new Error('Claude Code has no authenticated account');
     console.log(`Authenticated account type: ${response.account.subscriptionType ?? 'present'}`);
-    for (const wanted of [MODEL, TEXT_GENERATION_MODEL]) {
+    for (const wanted of [TEXT_GENERATION_MODEL]) {
       if (!response.models?.some(model => model.value === wanted || model.resolvedModel === wanted)) {
         throw new Error(`The account does not offer ${wanted}`);
       }
@@ -116,7 +118,7 @@ try {
     if (response.current_permission_mode !== 'bypassPermissions') {
       throw new Error('Claude permissions do not match full implementation access');
     }
-    console.log(`Verified seven workflow skills, ${MODEL} and full access: ${workspace}`);
+    console.log(`Verified seven workflow skills and full access: ${workspace}`);
   }
   console.log('No model turn was started.');
 } catch (error) {

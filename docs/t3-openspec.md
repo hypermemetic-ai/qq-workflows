@@ -1,6 +1,6 @@
 # OpenSpec Architect in T3 Code
 
-This profile runs the architect on Claude Code with Claude Opus 5.5 (`claude-opus-5-5`).
+New leads, workers and reviewers use `gpt-6.3-astra` on `codex`. A fresh reviewer starts with independent context. The global instructions set effort. This profile also serves existing Claude architects.
 The architect works with the engineer as [the profile instruction](t3-architect-instructions.md)
 says. When the engineer asks to be grilled, it follows the byte-original, pinned
 Matt Pocock grilling instructions: whole-frontier rounds, recommended answers,
@@ -23,6 +23,8 @@ a grilling round. Some projects advertise their own OpenSpec skill copies;
 phase routing applies regardless of discovery location. Neither the global core
 collection nor project-local source files are patched.
 
+The workflow registry’s optional `architectProfile.delegation` passage points to the global model and effort lines. Existing T3 parents get a changed passage on their next prompt and again on resume or compaction. This includes ordinary Codex leads without a project reminder. It confers no writer or advisor role.
+
 ## Private advice for Codex art leads
 
 Before replying to the owner, the Visuals and Models leads send their proposed answer and any decisive evidence on stdin to `SLOT_LANE=light ~/.local/bin/qq-job -- python3 -I ~/projects/qq-workflows/skills/t3-openspec-architect/scripts/astra_reply.py --advise`. Weigh a material objection, then write the reply yourself. The advisor reports process failures privately. One consultation suffices. The lead decides.
@@ -33,10 +35,10 @@ On infer1, `architectProfile.codexAdvisors` in the workflow registry maps exact 
 
 ## Astra writes every Fable and Opus reply
 
-Opus is the default architect. On every turn with Opus or Fable, including
+On every turn with an existing Opus or Fable architect, including
 questions and short acknowledgments, the parent pipes its draft to the skill’s
 [reply helper](../skills/t3-openspec-architect/scripts/astra_reply.py).
-The helper runs the configured Codex executable with `gpt-6.2-astra` at high
+The helper runs the configured Codex executable with `gpt-6.3-astra` at high
 reasoning effort, signed in as the account of T3's `codex` provider, so moving
 that provider to another account moves the writer too. A JSON list in
 `<T3 home>/astra-reply/command.json` replaces that executable with an
@@ -46,7 +48,7 @@ removed, so a routing change checks it on every host that runs architects.
 Each parent conversation gets its own saved Codex session.
 The helper reads the owner's mobile and web messages from the parent’s T3 history. For answers to T3 questions, it matches the resolved question in that same thread and keeps the lead’s question separate from the owner’s words. It supplies recent originals, recalls earlier excerpts relevant to the draft and sends new words on subsequent calls. Heavy worker traffic does not displace that history. A changed history or a long accumulation of architect drafts starts a fresh owner-based context between decisions. If the history is temporarily unavailable the writer gets that limitation explicitly.
 
-Opus and Fable share the same role, at extra-high effort by default. Use the same writer privately with `--consult` before a consequential assignment or another costly round. It can clear the direction, challenge its fit with the owner's intent, request a factual check, or write a focused question when only the owner can settle a consequential preference. The architect acts on the result and owns technical decisions. Independent work continues during an owner decision. Routine work needs no extra advisor turn. In either mode Astra can attach a private workflow finding. The helper queues it locally, a separate delivery job routes it to the configured Workflows inbox, and the architect receives the ordinary answer. Workflows verifies what happened before proposing a change. See the [architect instructions](t3-architect-instructions.md).
+Existing Opus and Fable architects share the same role. Use the same writer privately with `--consult` before a consequential assignment or another costly round. It can clear the direction, challenge its fit with the owner's intent, request a factual check, or write a focused question when only the owner can settle a consequential preference. The architect acts on the result and owns technical decisions. Independent work continues during an owner decision. Routine work needs no extra advisor turn. In either mode Astra can attach a private workflow finding. The helper queues it locally, a separate delivery job routes it to the configured Workflows inbox, and the architect receives the ordinary answer. Workflows verifies what happened before proposing a change. See the [architect instructions](t3-architect-instructions.md).
 
 ## Start a conversation
 
@@ -62,7 +64,7 @@ the change. Implementation, updated specs and archive land through the project's
 normal Git/PR path together. An archived change on an unmerged branch is still
 pending delivery.
 
-The installer sets Opus, worktrees and full implementation access as defaults for new T3 threads. Those
+The installer sets Astra 6.3 on Codex, worktrees and full implementation access as defaults for new T3 threads. Those
 access settings do not authorize coding during a planning-only request. Use the
 normal write-capable interaction mode for planning artifacts; Claude plan mode is
 read-only.
@@ -100,7 +102,7 @@ instructions. T3's `full-access` runtime mode maps to Claude's
 `delegate_task` tool, which T3 shows as subagent pills in the parent chat;
 the instructions forbid Claude's native Agent tool, whose subagents T3 cannot show.
 
-T3 settings select `claude-opus-5-5` as the default thread model. T3's own
+The planner installer owns the default wherever it has been rolled out. T3's own
 text generation (commit messages, pull request text, branch names and thread
 titles) is a separate one-shot model setting; it uses `claude-haiku-5-5` at low
 effort. T3 otherwise defaults text generation to Codex. The instance's
@@ -161,7 +163,7 @@ The skills and instructions are links, so edits to their sources apply to new
 sessions without reinstalling. `--check` reports drift without writes. The verifier checks T3's settings, then
 starts Claude Code with the instance's profile arguments in each workspace and
 sends only the initialize control request. That reports the account, whether it
-offers `claude-opus-5-5` and `claude-haiku-5-5`, all seven discovered skills and the effective
+offers `claude-haiku-5-5`, all seven discovered skills and the effective
 permission mode. It makes no model turn. Multiple workspace paths may be supplied.
 
 T3 watches `~/.t3/userdata/settings.json`. If a particular version does not adopt

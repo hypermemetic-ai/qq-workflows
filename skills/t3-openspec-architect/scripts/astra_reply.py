@@ -33,8 +33,7 @@ OWNER_WINDOW_CHARS = 120000
 BRIEF = Path(__file__).resolve().parents[1] / "references" / "astra-reply.md"
 ADVICE = BRIEF.with_name("art-advisor.md")
 
-# Owner, 11 Dec 2026: the advisor runs on gpt-6.2-astra at high effort.
-MODEL = "gpt-6.2-astra"
+MODEL = "gpt-6.3-astra"
 EFFORT = "high"
 
 

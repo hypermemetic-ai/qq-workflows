@@ -8,7 +8,7 @@ When acting as the parent architect for 3D character modeling, read
 `/home/qqp/projects/qq-workflows/skills/character-modeling-architect/SKILL.md`.
 Modeling workers use the tools and instructions in their assignment.
 
-For delegated work, default to `gpt-6.2-sol` at `high` effort on the Codex provider. Fresh reviewers of finished work run on `claude-opus-5-5` at `high` effort, so a different model judges the makers' work.
+Use `gpt-6.3-astra` on Codex for new workers and independent reviewers. Follow the global delegation instructions for effort.
 
 Repository work includes scoped commits and pushes to the established remote, its required PR/merge path, and ordinary activation needed for the usable outcome. Aim for zero unattended Git work. At task start and before completion, run `node /home/qqp/projects/qq-workflows/scripts/git-status.mjs` from the checkout being worked on. Use `--cached` offline; remote freshness is then unknown. Investigate other worktrees or PRs when the task involves them.
 
@@ -16,7 +16,7 @@ Before finishing, stop temporary servers and background processes started for th
 
 ## The owner's machines
 
-The facts about the owner's machines (infer1, the Windows laptop, the T480 and the Dell `qq-dell`) are kept in one file, Claude's `CLAUDE.md`: `/home/qqp/.claude/CLAUDE.md` on infer1 and `C:\Users\qqp\.claude\CLAUDE.md` on the laptop (the two copies are identical). They apply to you as well. Read it at the start of any task that runs more than lookups on these machines. Its "T3 delegates" section is about Claude delegates; your delegation default above stands.
+The facts about the owner's machines (infer1, the Windows laptop, the T480 and the Dell `qq-dell`) are kept in one file, Claude's `CLAUDE.md`: `/home/qqp/.claude/CLAUDE.md` on infer1 and `C:\Users\qqp\.claude\CLAUDE.md` on the laptop (the two copies are identical). They apply to you as well. Read it at the start of any task that runs more than lookups on these machines.
 
 Whatever the task, never:
 - run a heavy command on infer1 outside `slot` or `qq-job`: without them it has no memory cap and can take the box down;
