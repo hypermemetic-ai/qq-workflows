@@ -506,7 +506,10 @@ class Support(unittest.TestCase):
         trial = ["--trial", "original take", "worker caught the dropped frame"]
         hook = ["--hook", "child", str(self.doc), "current rule"]
         cache = self.home / "workflow-support/delivered.sqlite"
-        self.assertNotEqual(self.cli(*close, *trial, *hook).returncode, 0)
+        missing = self.cli(*close, *trial, *hook)
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn("no current hook receipt for child", missing.stderr)
+        self.assertIn("send it directly", missing.stderr)
         self.assertFalse(cache.exists())
         event = {"hook_event_name": "UserPromptSubmit", "session_id": "native"}
         support.hook_context(self.home, None, event)
@@ -516,10 +519,13 @@ class Support(unittest.TestCase):
             with self.subTest(flags=flags):
                 self.assertNotEqual(self.cli(*close, *flags).returncode, 0)
         self.doc.write_text("start\ncurrent rule revised\nend")
-        self.assertIn("no current hook receipt", self.cli(*close, *trial, *hook).stderr)
+        stale = self.cli(*close, *trial, *hook)
+        self.assertEqual(stale.stderr, missing.stderr)
+        self.assertIsNone(json.loads(self.cli("cases").stdout)[0]["disposition"])
         support.hook_context(self.home, None, event)
         result = self.cli(*close, *trial, *hook)
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("send it directly", result.stderr)
         record = json.loads(self.cli("cases").stdout)[0]["disposition"]
         for field in ["Local hook verified: child", "session native", "SHA-256", "current rule",
                       str(self.doc), "original take", "worker caught the dropped frame"]:

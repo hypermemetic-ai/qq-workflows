@@ -448,6 +448,10 @@ def hook_output(home, thread, event, now=None):
 
 
 def hook_evidence(home, config, db, thread, source_path, marker):
+    def pending(reason):
+        return ValueError(f"{reason} for {thread}. If the reporting lead still needs this result, "
+                          "send it directly with the evidence now. Verify the hook separately.")
+
     row = db.execute("""
         SELECT json_extract(p.payload_json, '$.nativeThreadRef.nativeId')
           FROM orchestration_v2_projection_threads t
@@ -457,7 +461,7 @@ def hook_evidence(home, config, db, thread, source_path, marker):
            AND json_extract(p.payload_json, '$.nativeThreadRef.strength')='strong'
         """, (thread,)).fetchone()
     if not row or not row[0] or native_thread(db, row[0]) != thread:
-        raise ValueError(f"no unique active native session for {thread}")
+        raise pending("no unique active native session")
     session = row[0]
     bound = seat(db, thread, config["seats"])
     text = render(home, thread, session, inbox_summary=True)
@@ -473,10 +477,13 @@ def hook_evidence(home, config, db, thread, source_path, marker):
     if not matched:
         raise ValueError(f"no delivered passage for {thread} contains the specified source and marker")
     digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
-    with readonly_database(home / "workflow-support/delivered.sqlite") as cache:
-        received = cache.execute("SELECT digest FROM delivered WHERE session=?", (session,)).fetchone()
+    path = home / "workflow-support/delivered.sqlite"
+    received = None
+    if path.exists():
+        with readonly_database(path) as cache:
+            received = cache.execute("SELECT digest FROM delivered WHERE session=?", (session,)).fetchone()
     if received != (digest,):
-        raise ValueError(f"no current hook receipt for {thread}")
+        raise pending("no current hook receipt")
     return f"Local hook verified: {thread}, session {session}, SHA-256 {digest}\nSource: {source_path}\nMarker: {marker}"
 
 

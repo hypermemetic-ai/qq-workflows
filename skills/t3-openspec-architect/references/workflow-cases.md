@@ -14,7 +14,11 @@ dispositions. Keep project evidence in its private source.
 
 When adopting or revising a method, check a proposed standing rule or costly next round with `astra_reply.py --consult`. Include the cost and attribute owner quotes from the reporting seat. QQ Workflows owns delivery to the architect who briefs or reviews and to the worker who performs it. Check the actual seats on each affected host. Register a short trigger at the decision it changes and track the method files behind that trigger. When recording a settled choice, carry the chosen course forward and omit alternatives the owner declined. Verify what the running architect receives on a changed prompt and after compaction, what the first and corrected worker brief carry, and that an unrelated seat stays clear. A successor needs its own checked binding at transfer. Record the delivery evidence and the result on the original failing case. Keep any outstanding production outcome open with its owner.
 
-When a case is holding an owner reply, notify the originating architect as soon as delivery works again so it can finish the pending answer.
+If a finding changes pending work, check what reached the reporting lead.
+If they still need the result, send it directly with a link to the evidence
+as soon as it is usable. Record the handoff or the lead's demonstrated use
+separately from automatic delivery. When a case holds up an owner reply,
+tell the lead as soon as delivery works again.
 
 When shaping a reusable workflow, decide when each instruction first changes
 a decision. Keep discovery to a short trigger and place the procedure at that
