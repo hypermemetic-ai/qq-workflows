@@ -6,6 +6,14 @@ Use the actual performance, including the entry and the return. Match the record
 
 Keep the input clock for responsiveness. Align on a shared event for shape. Compare the same elapsed time on each side, keeping the original frame numbers. A different starting guard can make a copied preparation look like an extra move.
 
+### Compare across angles
+
+If the silhouettes agree but the movement feels wrong, find the first difference. A side view can put two fists on the same target while a high view shows different steps feeding different turns. Compare the support and travel over the floor, then the path of the hand relative to the body.
+
+Look in the move notebook for the existing reconstruction. Combine complementary views of the same action, keeping distinct performances labelled and incompatible takes separate. Check the fit against a view left out of the solve where possible. A new projection of the fit adds no independent evidence. Keep hidden or disputed depth open.
+
+Match the opening once for scale and position. Project each played revision beside the same reference through those cameras. Let both run through recovery without realigning them.
+
 ### Before driving a rig from fitted landmarks
 
 Check the original pictures for repeats, gaps, camera shake and hit-stop. A joint moving across a repeated picture is fit drift. Preserve real changes of direction on their frames. Where the fit loses a fast or hidden limb, look for another view or leave the depth uncertain. A reconstruction can help with staging. The footage decides what reads.
@@ -14,7 +22,7 @@ Check the original pictures for repeats, gaps, camera shake and hit-stop. A join
 
 The artist chooses how to draw it. A frame in which a hand misses can reflect the other fighter’s travel. Look at the exchange before locking one actor or part.
 
-If the same problem survives local fixes, question what you held fixed. Try an overlay from the same side, matched once for scale, starting position and a shared beat. Let both plays run through recovery without realigning them. Look for a change in the order of movement. Does the fist pass the elbow at the same point in the step? Keep deliberate differences in guard and the game clock in view.
+If the same problem survives local fixes, question what you held fixed. Try a matched overlay. Does the fist pass the elbow at the same point in the step? Keep deliberate differences in guard and the game clock in view.
 
 ### When the timing works but the action reads wrong
 
