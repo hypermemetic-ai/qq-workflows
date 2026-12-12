@@ -94,6 +94,20 @@ For a new fit, [check the cut and dress the garment at rest](form.md#before-fitt
 
 For a stalled settle, use recent solver time steps and simulated-time progress to judge its pace before estimating completion or moving it to another device.
 
+### What shapes the fold?
+
+Follow the fold to its supports. Compare the raw cloth with a real example and the game surface in the same pose. If only the game version has the fault, look at transfer, fitting and shading. On a directly shaped panel, trace the fixed edge, target curve and falloff.
+
+For a suspect drape, check the pins, springs and reinforcement **sent to the solver**. A target can stop moving while its spring still pulls. A panel override can extend a stiff hem up the shin. Which supports would the sewn garment have? Keep those. Test the suspect guide or band alone, holding the cut, pose and other settings fixed. Watch where the cloth hangs and where it buckles.
+
+For saved ZOZO panel runs, [cloth_supports.py](cloth_supports.py) reads the session and initial NumPy archive without another solve. Use Python 3.11+ with NumPy in the job environment.
+
+```sh
+python3 cloth_supports.py path/to/session initial.npz --map supports.html
+```
+
+The archive needs initial positions `p`, ordered triangles `f`, panel labels `g` per vertex and matching flat `uv` or `cut` in metres. The map shows pins and scalar bend per panel. The JSON gives scheduled releases, distances to single move destinations where frames survive, and bounds of bend fields in material millimetres. Bounds can span separate patches. A gap measures distance to a guide. Use the matched drapes to judge its effect.
+
 ### When a move borrows the wrong cloth shape
 
 A joint orientation can recur in a resting stance and midway through a fast move while the fabric is doing different things. Restrict the keys sampled from moving cloth to their source move, with short ramps in and out. A hold where the cloth has settled on a posed body can still serve the same pose in other moves. Keep those holds shared and leave the existing corrections intact. Restricting settled holds removed useful coverage elsewhere. Refitting existing corrections changed previously good poses.
