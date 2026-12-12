@@ -24,6 +24,14 @@ The artist chooses how to draw it. A frame in which a hand misses can reflect th
 
 If the same problem survives local fixes, question what you held fixed. In a matched overlay, does the fist pass the elbow at the same point in the step? Trace the first difference from the reference through the authored keys to play. Keep deliberate differences in guard and the game clock in view.
 
+### When does the blow register?
+
+Watch the exchange without impact effects. Can you see what hit what, and how it gave way? A guard can brace early. A fighter interrupted mid-stride may still travel forward as the head recoils. If the receiver pulls clear before the blow lands, or you can only tell they were hit by what happens later, the opening needs work.
+
+Line up the played contact with the reference’s visible contact. Step from just before it through the next two pictures that advance the action. Keep held pictures in elapsed time. Use the rule card to check what changed on the contact tick itself, separating the struck part’s motion from the hips’ travel. A small change in the numbers can still be invisible at game speed.
+
+Test a shared reaction where its entry changes. The same high recoil can read immediately from guard and late out of a punch.
+
 ### When the timing works but the action reads wrong
 
 Which part of the movement catches your eye? Compare the shape and rhythm around that moment with the reference. A straight jab can reach its target with the elbow still tucked low. On a clean miss, look at the line from shoulder to fist. It can stay long as the hand starts home. A knee strike needs a different silhouette. The folded shin keeps it from reading as a kick.
