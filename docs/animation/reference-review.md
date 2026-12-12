@@ -14,6 +14,14 @@ Look in the move notebook for the existing reconstruction. Combine complementary
 
 Match the opening once for scale and position. Project each played revision beside the same reference through those cameras. Let both run through recovery without realigning them. Scrub through any join with reused motion. A different guard can change where the hand ends up. What explains how it gets there?
 
+### Where does the reach come from?
+
+Two punches can put the fist in the same place on the same beat. Scrub both seats from the step through withdrawal. At the widest step, how do the knee and hips take the weight? At delivery, how much comes from the body travelling, the shoulder coming round and the arm opening?
+
+On Ju’s jab, if the front leg locks to make the distance and the punching shoulder catches up as the hand comes back, rework the delivery. Check the shoulder against both the floor and the hips. When the hand drives on with it, you may be seeing a purposeful follow-through. Compare the full stroke on a clear miss with what happens in close. Use the side for travel and the overhead for turn.
+
+For a single jab, the replay card locates the widest step and the largest later shoulder advance relative to the hips. It also finds where the shoulder and returning wrist travel in opposite directions. Match the ticks to displayed pictures, including holds. Try the comparison on a rejected take without supplying the fault’s location. Can it distinguish a good take with similar travel?
+
 ### Before driving a rig from fitted landmarks
 
 Check the original pictures for repeats, gaps, camera shake and hit-stop. A joint moving across a repeated picture is fit drift. Preserve real changes of direction on their frames. Where the fit loses a fast or hidden limb, look for another view or leave the depth uncertain. A reconstruction can help with staging. The footage decides what reads.
