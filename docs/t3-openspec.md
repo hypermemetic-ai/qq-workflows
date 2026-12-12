@@ -234,6 +234,8 @@ On the Linux inbox host, install the service and timer templates from `config/ad
 
 A seat passage with `seatOnly: true` goes to that exact seat's lifecycle hook. Delegate packets omit it. To refresh the shared architect instructions for ongoing sessions, configure `architectProfile` with the installed instructions file as `path`, its registered `passages` and any `excludedProjects` IDs. Each lifecycle event checks the active parent provider against that file's actual launch flag. A switch to a different profile stops those reminders.
 
+For art briefs, `briefSourceTerms` optionally maps a lead thread ID to lowercase subject words such as `["sleeve", "collar"]`. When the lead attributes a direction to the owner, the first design or implementation run can see matching sentences from the latest direct phone or web message before that attribution in the lead’s run. A correction can update the source. Excerpts over 640 characters in total, quotations already supplied, and reviewer assignments are skipped. Word overlap locates evidence and cannot verify intent. Remove the entry to disable this on that seat.
+
 On Windows, create the registry directory under the session user's private T3
 home with its inheritable user permissions. An elevated Python process creating
 it with mode `0o700` can leave the ordinary T3 session unable to open it.

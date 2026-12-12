@@ -452,6 +452,78 @@ class Support(unittest.TestCase):
         self.db.commit()
         self.assertNotIn(str(new), support.render(self.home, "child", inbox_summary=True))
 
+    def test_attributed_direction_gets_its_independent_source_at_the_time_of_issue(self):
+        self.commission()
+        self.db.executescript("""
+            ALTER TABLE orchestration_v2_projection_subagents ADD COLUMN run_id;
+            ALTER TABLE orchestration_v2_projection_subagents ADD COLUMN started_at;
+            ALTER TABLE orchestration_v2_projection_turn_items ADD COLUMN turn_item_id;
+        """)
+
+        def say(key, at, text, sender=False, run="parent", **kw):
+            thread = "child" if sender else "a"
+            data = dict(createdBy="agent", creationSource="mcp", senderThreadId="a") if sender else dict(
+                createdBy="user", creationSource="mobile")
+            data.update(kw)
+            self.db.execute("INSERT INTO orchestration_v2_projection_messages VALUES (?,?,'user',?,?,?)",
+                            (thread, key, at, json.dumps(dict(data, text=text)), "run" if sender else run))
+            self.db.execute("""INSERT INTO orchestration_v2_projection_turn_items
+                               VALUES (?,?,?,'user_message','{}',?)""", (thread, run, at, "turn-item:message:" + key))
+            self.db.commit()
+
+        def assign(note, role="design"):
+            brief = f"Act as the {role} sub-agent for this task.\n\n{note}"
+            self.db.execute("""UPDATE orchestration_v2_projection_subagents SET run_id='parent',
+                               started_at=10, payload_json=?""", (json.dumps(dict(prompt=brief)),))
+            self.db.execute("DELETE FROM orchestration_v2_projection_messages WHERE message_id='job'")
+            say("job", 11, brief, True)
+
+        quote = "In the drawing the waist seems wider, I think."
+        say("feedback", 1, "Unrelated. " + quote + " Separate topic.")
+        say("other", 2, "Old waist.", run="earlier")
+        say("peer", 3, "Peer waist.", senderThreadId="someone")
+        say("timer", 4, "Scheduled waist.", scheduledTaskId="timer")
+        say("tool", 5, "Tool waist.", createdBy="agent")
+        say("later", 12, "Keep the waist as is.", creationSource="web")
+        direction = "The owner's target is a thick-waisted figure."
+        assign(direction)
+        event = dict(session_id="native", hook_event_name="UserPromptSubmit")
+        hook = lambda: support.hook_context(self.home, None, event)
+        self.assertNotIn(quote, hook())
+        self.config["briefSourceTerms"] = {"a": ["waist", "sleeve"]}
+        (self.home / "workflow-support/registry.json").write_text(json.dumps(self.config))
+        first = hook()
+        self.assertIn(quote, first)
+        self.assertIn("rule out the lead’s proposed edit", first)
+        self.assertNotIn("thick-waisted", first)
+        self.assertEqual(1, first.count("waist"))
+        self.assertNotIn("Unrelated", first)
+        self.assertIn(quote, support.render(self.home, "a", recipient="child"))
+        self.assertNotIn(quote, support.render(self.home, "a", inbox_summary=True))
+        self.assertNotIn(quote, support.render(self.home, "child", "elsewhere", inbox_summary=True))
+        self.assertEqual("", hook())
+        say("production", 13, "The camera is ready.", True)
+        self.assertEqual("", hook())
+        say("correction", 14, "Owner clarification about the waist.", True)
+        changed = hook()
+        self.assertNotIn(quote, changed)
+        self.assertIn("Keep the waist as is.", changed)
+        for kind in ("resume", "compact"):
+            self.assertEqual(changed, support.hook_context(self.home, None, dict(
+                event, hook_event_name="SessionStart", source=kind)))
+            self.assertEqual("", hook())
+        self.db.execute("DELETE FROM orchestration_v2_projection_messages WHERE created_at>11")
+        for role, note in [("review", direction), ("design", "Owner mentioned sleeves."),
+                           ("design", "Fit the waist."), ("implementation", "Owner said " + quote)]:
+            assign(note, role)
+            self.assertNotIn("Owner feedback", support.render(self.home, "a", recipient="child"))
+        assign(direction, "implementation")
+        self.assertIn(quote, hook())
+        self.db.execute("""INSERT INTO orchestration_v2_projection_runs VALUES
+                           ('child','other',2,'running','{}')""")
+        self.db.commit()
+        self.assertNotIn(quote, support.render(self.home, "a", recipient="child"))
+
     def test_read_only_stock_steer_receipts(self):
         ledger, _ = self.commission()
         before = ledger.read_bytes()

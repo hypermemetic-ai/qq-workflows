@@ -329,6 +329,84 @@ def steer_receipts(db, parent, child, request=None):
     return receipts
 
 
+def brief_source(db, parent, child, session, terms):
+    """Look up the basis for an attributed art direction, independently of the lead's wording."""
+    if not terms or not child or child == parent:
+        return ""
+    task = db.execute("""
+        SELECT a.run_id, a.started_at, json_extract(a.payload_json,'$.prompt'), r.run_id,
+               json_extract(p.payload_json,'$.nativeThreadRef.nativeId'), r.ordinal,
+               coalesce(json_extract(r.payload_json,'$.delegatedTaskId'),a.subagent_id)=a.subagent_id
+          FROM orchestration_v2_projection_threads t
+          JOIN orchestration_v2_projection_provider_threads p
+            ON p.thread_id=t.thread_id AND p.provider_thread_id=t.active_provider_thread_id
+          JOIN orchestration_v2_projection_runs r ON r.thread_id=t.thread_id
+          JOIN orchestration_v2_projection_subagents a ON a.child_thread_id=t.thread_id
+           AND a.thread_id=? AND a.origin='app_owned'
+           AND a.subagent_id=json_extract(t.payload_json,'$.forkedFrom.nodeId')
+         WHERE t.thread_id=? AND t.deleted_at IS NULL AND t.archived_at IS NULL
+           AND json_extract(t.payload_json,'$.lineage.parentThreadId')=a.thread_id
+           AND json_extract(t.payload_json,'$.lineage.relationshipToParent')='subagent'
+           AND json_extract(p.payload_json,'$.nativeThreadRef.strength')='strong'
+           AND r.status<>'queued' ORDER BY r.ordinal DESC LIMIT 1
+        """, (parent, child)).fetchone()
+    if not task:
+        return ""
+    run, at, brief, child_run, native, ordinal, same_job = task
+    if ordinal != 1 or not same_job or not native or (session and session != native) or native_thread(db, native) != child:
+        return ""
+    if not re.match(r"Act as the (design|implementation) sub-agent for this task\.\s", brief or ""):
+        return ""
+
+    # A subsequent turn can commission a different job. Never carry an earlier source into it.
+    messages = db.execute("""
+        SELECT created_at, json_extract(payload_json,'$.text') FROM orchestration_v2_projection_messages
+         WHERE thread_id=? AND run_id=? AND role='user'
+           AND json_extract(payload_json,'$.senderThreadId')=?
+           AND json_extract(payload_json,'$.createdBy')='agent'
+           AND json_extract(payload_json,'$.creationSource')='mcp'
+         ORDER BY created_at, message_id
+        """, (child, child_run, parent)).fetchall()
+    if not messages or messages[0][1] != brief:
+        return ""
+    # Shared terms locate evidence only. No claim about agreement or intent follows from a match.
+    def topics(text):
+        words = set(re.findall(r"[^\W_]+", text.casefold()))
+        return {term for term in terms if words.intersection((term, term + "ed", term + "s"))}
+
+    # Routine production notes leave the source of the last attribution intact.
+    messages[0] = (at, brief)
+    for at, brief in reversed(messages):
+        claims = [s for s in re.split(r"(?<=[.!?])\s+", brief or "") if re.search(r"\bowner\b", s, re.I)]
+        if claims:
+            break
+    subjects = topics(" ".join(claims))
+    if not subjects:
+        return ""
+    row = db.execute("""
+        SELECT m.message_id, json_extract(m.payload_json,'$.text')
+          FROM orchestration_v2_projection_messages m
+          JOIN orchestration_v2_projection_turn_items i
+            ON i.thread_id=m.thread_id AND i.run_id=m.run_id AND i.turn_item_id='turn-item:message:' || m.message_id
+         WHERE m.thread_id=? AND m.run_id=? AND m.created_at<=? AND m.role='user' AND i.type='user_message'
+           AND json_extract(m.payload_json,'$.createdBy')='user'
+           AND json_extract(m.payload_json,'$.creationSource') IN ('mobile','web')
+           AND json_extract(m.payload_json,'$.senderThreadId') IS NULL
+           AND json_extract(i.payload_json,'$.senderThreadId') IS NULL
+           AND json_extract(m.payload_json,'$.scheduledTaskId') IS NULL
+           AND json_extract(i.payload_json,'$.scheduledTaskId') IS NULL
+         ORDER BY m.created_at DESC, m.message_id DESC LIMIT 1
+        """, (parent, run, at)).fetchone()
+    if not row or not isinstance(row[1], str):
+        return ""
+    excerpts = [s for s in re.split(r"(?<=[.!?])\s+", row[1].strip()) if topics(s) & subjects]
+    if not excerpts or sum(map(len, excerpts)) > 640 or all(s in brief for s in excerpts):
+        return ""
+    return (f"Owner feedback before this brief ({row[0]}, excerpts only).\n"
+            "You can rule out the lead’s proposed edit. Keep the original and test the cause on a copy.\n"
+            + "\n".join(json.dumps(s, ensure_ascii=False) for s in excerpts))
+
+
 def render(home, thread=None, session=None, inbox_summary=False, recipient=None, strict=False):
     """The seat's disclosure. Past CAP characters it is still delivered; only an inspection (strict) refuses it."""
     config = registry(home)
@@ -346,6 +424,11 @@ def render(home, thread=None, session=None, inbox_summary=False, recipient=None,
                 parts.append(passage(source))
             except (ValueError, OSError) as exc:
                 parts.append(f"Standing decision unavailable for {source['scope']}. Recover the source before relying on this decision. {exc}")
+        if (inbox_summary and not recipient) or (recipient and thread == bound):
+            evidence = brief_source(db, bound, recipient or thread, None if recipient else session,
+                                    config.get("briefSourceTerms", {}).get(bound))
+            if evidence:
+                parts.append(evidence)
         if inbox_summary and not recipient and thread not in config["seats"]:
             methods = {line.removeprefix("Method: ") for part in parts for line in part.splitlines()
                        if line.startswith("Method: ")}

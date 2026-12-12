@@ -1,6 +1,6 @@
 # Character modeling
 
-Start from the character. What should the player sense? Keep the owner’s words in the brief. Distinguish what they noticed from what they chose.
+Start from the character. What should the player sense? When the cause is open, commission a comparison. If the figure looks broader in a drawing, try the clothing on the same body. If the cut explains the width, leave the build alone.
 
 Bring rough changes into one editable figure early. Try connected changes together, like a knee and its supporting foot. Recover the earlier body wherever a fit distorted it. Judge the whole at game size against the design and what the owner liked. The owner’s taste decides the look.
 
