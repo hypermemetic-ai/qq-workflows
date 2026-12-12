@@ -32,6 +32,14 @@ Line up the played contact with the reference’s visible contact. Step from jus
 
 Test a shared reaction where its entry changes. The same high recoil can read immediately from guard and late out of a punch.
 
+### What registers at contact?
+
+For a hit, counter or block effect, play each choice in the outgoing match view at normal size and speed. Before pointing out the cue or asking for a preference, ask what caught the eye and when. Could the viewer pick out the contact itself, only the trail, or neither? Can they still follow the fighters?
+
+If visibility is uncertain, step through every displayed picture around contact beside a similar reference. Mark how long the defining flash, stroke or spray stands out in each, separately from its fading debris. Count holds in elapsed time and skip ticks the player never shows. A sampled grid can land on the brightest instant or miss the entire flash.
+
+Test a suspected cause in isolation. For duration, keep peak brightness, action, framing and sound fixed and replay at 1×. Check against light and dark backgrounds. Frame counts describe exposure. They cannot tell you what someone noticed.
+
 ### When the timing works but the action reads wrong
 
 Which part of the movement catches your eye? Compare the shape and rhythm around that moment with the reference. A straight jab can reach its target with the elbow still tucked low. On a clean miss, look at the line from shoulder to fist. It can stay long as the hand starts home. A knee strike needs a different silhouette. The folded shin keeps it from reading as a kick.

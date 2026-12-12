@@ -4,7 +4,9 @@ Give one independent reviewer the intended result, the reference, the candidate 
 
 > What, if anything, would you change? Show me where it matters in play.
 
-See the whole at playing size first. For motion, watch the film at game speed. Then use matched stills, a close-up or another angle where it helps. One judgment covers the whole and the detail. A tie or leaving it alone is fine.
+See the whole at playing size first. For motion, start with the game-speed film in Video Understanding. Cover brief events at full cadence where available. Then use matched details where helpful. If you have only ordered frames, say what they show and leave what registers at speed open. A tie or leaving it alone is fine.
+
+If the version changes after review, the lead checks the affected judgment in the outgoing view.
 
 The artist can experiment, inspect their own work and show labelled progress directly. The lead checks the owner’s open concerns against the result and keeps the owner’s decisions. The owner has the final artistic call.
 

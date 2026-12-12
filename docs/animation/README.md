@@ -8,6 +8,8 @@ Test that reading [across angles](reference-review.md#compare-across-angles) and
 
 Show intent early and give the strike a distinct peak. On hit, counter or guard, can you see the blow land and change the receiver’s motion [at contact](reference-review.md#when-does-the-blow-register) without the effect? A late start fails rule 10 however far the recoil goes.
 
+Choosing an effect? At game speed, [what registers at contact](reference-review.md#what-registers-at-contact) before the trail? Neither option may read.
+
 Watch both fighters into idle. Do the arms return with the body? Does each step serve a purpose beyond fixing spacing? Show who can act first on the game clock. Let the return flow through that handoff.
 
 Watch your drawing in play through recovery, starting with the fight camera.
