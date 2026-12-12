@@ -10,6 +10,8 @@ Show intent early and give the strike a distinct peak. On hit, counter or guard,
 
 Choosing an effect? At game speed, [what registers at contact](reference-review.md#what-registers-at-contact) before the trail? Neither option may read.
 
+Changed model or stance? [Trace both fighters’ paths to the new guard](reference-review.md#changing-model-or-stance). Resolve any failure that could affect what you’re showing, even if it also occurs on the control.
+
 Watch both fighters into idle. Do the arms return with the body? Does each step serve a purpose beyond fixing spacing? Show who can act first on the game clock. Let the return flow through that handoff.
 
 Watch your drawing in play through recovery, starting with the fight camera.
