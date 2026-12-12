@@ -12,7 +12,9 @@ Check the original pictures for repeats, gaps, camera shake and hit-stop. A join
 
 ## Revise a passage
 
-The artist chooses how to draw it. A frame in which a hand misses can reflect the other fighter’s travel. Look at the exchange before locking one actor or part. If the same problem keeps coming back, question the constraint or the starting take.
+The artist chooses how to draw it. A frame in which a hand misses can reflect the other fighter’s travel. Look at the exchange before locking one actor or part.
+
+If the same problem survives local fixes, question what you held fixed. Try an overlay from the same side, matched once for scale, starting position and a shared beat. Let both plays run through recovery without realigning them. Look for a change in the order of movement. Does the fist pass the elbow at the same point in the step? Keep deliberate differences in guard and the game clock in view.
 
 ### When the timing works but the action reads wrong
 

@@ -1,12 +1,16 @@
 # Animation from reference to play
 
-Start from our fighter’s own guard. Keep the owner’s choices and the reference’s rhythm, weight and travel over the floor.
+Start from our fighter’s own guard. Keep the owner’s choices and the reference’s rhythm, weight and travel over the floor. Judge the whole move beside the reference at game speed before comparing revisions.
 
-**What makes this move unmistakable at game speed?** Give that gesture the clearest shape and the strongest accent. A jab can hit its mark and still read as a grab if the pullback dominates. A clean miss reveals the full stroke when contact cuts it short. Both fighters sell the impact.
+**What makes the move unmistakable?** Give that gesture the clearest shape and strongest accent. Watch what leads, what follows and where the weight goes. A jab can hit its mark and still read as a grab if the pullback dominates. A clean miss reveals the full stroke. Both fighters sell the impact.
 
 Make the response readable early, give a strike a distinct peak and carry the reaction smoothly through recovery. The player should see who can act first on the game’s clock. Let the return flow through that handoff.
 
-Watch your drawing in play against the reference at game speed. Use the fight camera for the impression and a revealing angle or matched detail for a doubt. Keep the editable take and replay. Show progress while the owner can steer, on the move’s review page with its playable views.
+Watch your drawing in play through recovery. Start with the fight camera. Use another angle or matched detail for a doubt.
+
+Give [one fresh reviewer](../creative-review.md) the finished take, reference, intent, game constraints and owner’s choices. Leave the last complaint and scope of the edit out of the first look. Unchanged parts are fair game. The lead checks the complaint against the result.
+
+Keep the editable take and replay. Show progress while the owner can steer, on the move’s review page with its playable views.
 
 ## What the game requires
 
@@ -16,7 +20,6 @@ Time a move from how it should look. If the game clock forces a different perfor
 
 ## When useful
 
-- [One independent review](../creative-review.md) for the finished take.
 - [Reference and playback](reference-review.md) for timing, contact, fitted motion or a disputed passage.
 - [Cascadeur](cascadeur.md) for the editor, rig and export.
 - The private move notebook holds the latest chosen source, binding decisions, runnable inputs, reference and rule card.
