@@ -1,8 +1,10 @@
 # Character modeling
 
-Start from the character. For a new look, what should the player sense about them? If a game inspired the design, study what creates that impression in play. Try a sketch or rough view. Which version, if any, conveys it?
+Start from the character. What should the player sense in play? Bring rough changes into one editable figure early. Try connected changes together, like a knee and the foot carrying it. Recover the earlier body wherever a fit distorted it.
 
-Preserve what the owner liked and the editable source. Judge silhouette, expression and weight in the game view, in motion where it matters. References inform construction. The owner’s taste decides the look.
+Judge the whole at game size against the design and what the owner liked. What improved, and what did we lose? The owner’s taste decides the look.
+
+For a new look, try a sketch first. If a game inspired it, study what creates that impression in play. Judge silhouette, expression and weight in motion where it matters.
 
 For a fitted outfit, let the rig carry it into new poses. Repair a bad attachment once or edit the garment on the posed body. Drape only where the hang is unknown. Check a shared correction in a pose that loads it differently. Keep cloth still when the body holds and preserve chosen exceptions.
 
@@ -13,4 +15,4 @@ For a fitted outfit, let the rig carry it into new poses. Repair a bad attachmen
 - [Editable tools and examples](blender-tools.md), including [posed corrections](blender-tools.md#editing-a-fitted-garment-in-motion) and [physical drape](blender-tools.md#settling-sewn-cotton-with-zozo)
 - [Assembly, comparison and one fresh review](review.md)
 
-Keep the current character, reference, editable source, owner decisions and shortest route back to the game together in the private handoff. Show a useful trial while it can still change. Identify older parts in view.
+Keep the current character, editable sources, reference, owner decisions and route into play together in the private handoff. In a whole-character assignment, show a useful part trial and keep the rest moving. Identify older parts in view.

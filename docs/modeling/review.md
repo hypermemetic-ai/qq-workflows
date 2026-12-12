@@ -8,9 +8,13 @@ Use the intended renderer, camera and size. Compare the whole character to the d
 
 Use [one fresh look](../creative-review.md) for a finished candidate. When comparing designs, ask what each tells you about the character in play. A clear favourite can still miss the brief. Match light, pose and scale with neutral labels. If the difference disappears in play, keeping the control is fine.
 
-### Assemble parallel garment changes
+<a id="assemble-parallel-garment-changes"></a>
 
-Keep one outfit record and one integrator. Give parallel makers the current assembly. When choosing a change, assign its integration then. Distinguish a selected part, a built assembly and the version verified in play. Check which inputs the renderer actually loaded for each pose. A cached file can silently bring back an older belt.
+### Assemble the rough character
+
+The lead owns the whole comparison as the work develops. Give makers the same editable base. Bring their changes into one working copy as they arrive. If a hand was shaped on the old arm, try it on the new arm while both are still easy to change. Keep useful experiments separate when the combined result loses something important.
+
+Keep one outfit record and one integrator. Distinguish a selected part, a built assembly and the version verified in play. Check what the renderer loaded for each pose. A cached file can silently bring back an older belt.
 
 <a id="an-estimate-names-its-scope"></a>
 

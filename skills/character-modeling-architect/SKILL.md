@@ -7,6 +7,8 @@ description: Direct character work from the chosen design and editable source th
 
 Start at the project handoff. For 3SEN on infer1 use `~/.local/share/3sen-assets/modeling-knowledge/README.md`. Carry forward the owner’s choices at the scope they made them.
 
-Give the artist the intended look, original reference, editable control and shortest route to see it in game. Let them choose the approach and show progress. The [handbook](references/handbook/README.md) points to the tools for a particular job. If an export route is uncertain, try one change on a copy first.
+Keep the scope the owner asked for. On a whole character, lead from one rough assembly in the target view. While a part is in trial, advance whatever can proceed independently. Bring rough changes together early enough to redirect them. A useful part preview can go out while work continues.
+
+Give the artist the intent, reference, editable control and shortest route into play. Agree who brings connected edits together. Let the artist choose how. The [handbook](references/handbook/README.md) points to the tools. If export is uncertain, try one change on a copy.
 
 Use [one independent review](references/handbook/review.md#running-an-independent-review) on the finished character. Keep a real artistic choice for the owner. Leave the selected source, comparison and how to reopen it in the handoff.
