@@ -125,7 +125,7 @@ class InstallTest(unittest.TestCase):
             return ("dir",)
         return {str(p.relative_to(self.home)): file_info(p) for p in self.home.rglob("*")}
 
-    def add_thread(self, thread, *, born=None, project=WF, instance="codex", model="gpt-6.2-astra",
+    def add_thread(self, thread, *, born=None, project=WF, instance="codex", model="gpt-6.3-astra",
                    effort="high", lineage=None, delegated=None, db=None, event=True):
         if db is None:
             with closing(sqlite3.connect(self.dbpath)) as db:
@@ -477,7 +477,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
             self.assertIn("planner live", self.role("company"))
         self.add_thread("low", effort="low")
         self.assertIn("planner live", self.role("low"))
-        for model, role in (("gpt-6.2-sol", "ordinary:"), ("gpt-6.2-astra", "planner live")):
+        for model, role in (("gpt-6.2-sol", "ordinary:"), ("gpt-6.3-astra", "planner live")):
             self.add_thread("primary", model=model, event=False)
             self.assertTrue(self.role("primary").startswith(role))
         self.add_thread("different-instance", instance="codexOther")
@@ -545,15 +545,25 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         self.invoke("--rollback")
         self.assertEqual(read(self.settings)["defaultModelSelection"]["model"], "chosen later")
 
-    def test_opus_takes_planner_defaults_and_keeps_worker_profile(self):
+    def test_migrate_owned_opus_defaults_without_reactivating_old_planner(self):
         self.release()
         self.invoke("--all-projects", "--exclude", "other")
-        self.invoke("--opus")
+        manifest = read(self.manifest)
+        settings = read(self.settings)
+        old = {"instanceId": "claudeAgent", "model": "claude-opus-5-5",
+               "options": [{"id": "effort", "value": "xhigh"}]}
+        manifest.pop("ordinaryLeads")
+        manifest["plannerDefault"] = settings["defaultModelSelection"] = old
+        settings["projectSettingsOverrides"][WF]["defaultModelSelection"] = old
+        write(self.settings, settings)
+        write(self.manifest, manifest)
+        self.invoke()
         self.invoke("--check")
         settings = read(self.settings)
-        self.assertEqual(settings["defaultModelSelection"], installer.OPUS_DEFAULT)
-        self.assertEqual(settings["projectSettingsOverrides"][WF]["defaultModelSelection"], installer.OPUS_DEFAULT)
-        self.assertIn("Opus owns", self.role("previous-astra"))
+        self.assertEqual(settings["defaultModelSelection"], installer.DEFAULT)
+        self.assertEqual(settings["projectSettingsOverrides"][WF]["defaultModelSelection"], installer.DEFAULT)
+        self.add_thread("previous-astra")
+        self.assertIn("ordinary: use gpt-6.3-astra on codex", self.role("previous-astra"))
         self.assertTrue((self.private / "profile/WORKER.md").is_file())
         self.invoke("--rollback")
         self.assertEqual(read(self.settings), self.initial)
@@ -572,7 +582,7 @@ runpy.run_path(sys.argv[0], run_name="__main__")
         self.invoke()
         self.invoke("--check")
         settings = read(self.settings)
-        expected = [{"id": "reasoningEffort", "value": "max"}]
+        expected = [{"id": "reasoningEffort", "value": "xhigh"}]
         self.assertEqual(settings["defaultModelSelection"]["options"], expected)
         self.assertEqual(settings["projectSettingsOverrides"][WF]["defaultModelSelection"]["options"], expected)
         self.assertEqual(read(self.manifest)["all"]["boundary"], manifest["all"]["boundary"])

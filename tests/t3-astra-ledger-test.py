@@ -285,9 +285,29 @@ class LedgerTest(unittest.TestCase):
         self.call("dispatch", **args, workerRevision="r0", workerDigest="outdated", error="pins")
         send = self.call("dispatch", **args, **PINS)
         payload = send["payload"]
-        self.assertEqual(payload["target"], {"model": "gpt-6.2-sol", "options": {"reasoningEffort": "xhigh"}})
+        self.assertEqual(payload["target"], {"providerInstanceId": "codex", "model": "gpt-6.3-astra", "options": {"reasoningEffort": "high"}})
         self.assertNotIn("token_budget", payload["task"])
         self.assertIn(PINS["workerDigest"], payload["task"])
+
+    def test_reject_stale_worker_routes(self):
+        version = self.display()
+        self.approve(version)
+        for target in ({"model": "claude-opus-5-5"}, {"model": "gpt-6.2-sol"},
+                       {"providerInstanceId": "claudeAgent"}, {"driverKind": "claudeAgent"}):
+            self.call("dispatch", row="cuff", version=version, base="abc", **PINS,
+                      payload={"role": "implementation", "target": target}, error="on codex")
+        self.assertEqual(len(self.call("show")["sends"]), 0)
+
+    def test_recover_old_receipts_without_resending_to_the_old_model(self):
+        payload = self.intent()["payload"]
+        key = payload["clientRequestId"]
+        state = json.loads(self.path.read_bytes())
+        old = state["sends"][key]["payload"]
+        old["target"] = {"model": "gpt-6.2-sol"}
+        self.path.write_text(json.dumps(state))
+        self.call("reconcile", request=key, error="on codex")
+        self.t3.send("prior", "delegate-task", old)
+        self.assertIn("receipt", self.call("reconcile", request=key))
 
     def bound_thread(self):
         workflow = self.home / "modeling-workflow.md"

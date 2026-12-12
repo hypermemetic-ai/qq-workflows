@@ -19,9 +19,15 @@ GOAL_REQUEST = ("I explicitly request one Codex goal for this brief with token_b
                 "At the limit, report verified progress, unmet criteria and preserved state. "
                 "Claim completion only when the assigned endpoint passes.")
 
-# Owner, 7 Dec 2026: every delegate runs Sol at extra-high effort on the Codex provider.
-WORKER_MODEL = "gpt-6.2-sol"
-WORKER_EFFORT = "xhigh"
+WORKER_MODEL = "gpt-6.3-astra"
+WORKER_EFFORT = "high"
+
+
+def current_route(payload):
+    target = payload.get("target", {})
+    require(target.get("providerInstanceId") == "codex" and target.get("model") == WORKER_MODEL
+            and target.get("driverKind", "codex") == "codex",
+            f"use {WORKER_MODEL} on codex; reconcile old requests before reissuing")
 
 
 def digest(text):
@@ -251,6 +257,8 @@ def dispatch(state, row, version, base, workerRevision, workerDigest, payload, c
             # A retry replays the saved packet, even if a pinned file has changed since.
             require(not send.get("withdrawal"), "dispatch withdrawn; obtain a newly agreed brief")
             require(send["inputs"] == inputs, "dispatch already recorded with different arguments")
+            if pending(send):
+                current_route(send["payload"])
             return send
     worker = Path(__file__).absolute().with_name("WORKER.md")
     require(nonempty(workerRevision) and hashlib.sha256(worker.read_bytes()).hexdigest() == workerDigest,
@@ -262,14 +270,16 @@ def dispatch(state, row, version, base, workerRevision, workerDigest, payload, c
         task.append(decisions)
     payload = payload.copy()
     target = dict(payload.get("target", {}))
-    require(target.setdefault("model", WORKER_MODEL) == WORKER_MODEL, f"this brief requires {WORKER_MODEL}")
+    target.setdefault("providerInstanceId", "codex")
+    target.setdefault("model", WORKER_MODEL)
+    current_route({"target": target})
     options = target.setdefault("options", {"reasoningEffort": WORKER_EFFORT})
     if isinstance(options, list):
         efforts = [option["value"] for option in options if option["id"] == "reasoningEffort"]
-        require(efforts == [WORKER_EFFORT], f"use {WORKER_EFFORT} reasoning effort")
+        require(efforts in (["high"], ["xhigh"]), "use high or xhigh reasoning effort")
     else:
-        require(isinstance(options, dict) and options.get("reasoningEffort") == WORKER_EFFORT,
-                f"use {WORKER_EFFORT} reasoning effort")
+        require(isinstance(options, dict) and options.get("reasoningEffort") in ("high", "xhigh"),
+                "use high or xhigh reasoning effort")
     payload["target"] = target
     if role == "implementation":
         require(payload.setdefault("isolation", "worktree") == "worktree", "use an isolated worktree")
@@ -445,6 +455,8 @@ def reconcile(state, db, request, caller=None, drainProof=None):
     receipt = find_receipt(db, state, old, request)
     if receipt:
         return {"receipt": acknowledge(state, request, receipt)}
+    if old["operation"] == "delegate-task":
+        current_route(old["payload"])
     if "briefRow" in old:
         current_brief(state, old["briefRow"], old["brief"]["version"])
     require(caller is None or nonempty(caller), "omit the caller namespace when unknown")
