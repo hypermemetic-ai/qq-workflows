@@ -164,10 +164,11 @@ def deliver(home, support, inbox, packet, source):
     if source == inbox["environmentId"] and thread == inbox["threadId"]:
         return  # A report about handling this inbox must never wake itself.
     advisor = packet.get("advisor", "Astra")
-    if advisor not in ("Astra", "Fable"):
+    if advisor not in ("Astra", "Fable", "Helper"):
         raise ValueError("unknown advisor")
-    header = f"[workflow case] {advisor} advisor {key}"
-    report = (f"{header}\nReporter: {advisor} advisor for thread {thread} in environment {source}"
+    label = "Advisor helper" if advisor == "Helper" else f"{advisor} advisor"
+    header = f"[workflow case] {label} {key}"
+    report = (f"{header}\nReporter: {label} for thread {thread} in environment {source}"
               f"\nRun: {limited(packet['run'], 512) if packet['run'] is not None else 'unavailable'}"
               f"\nSource draft (on reporting host): {limited(packet['draft'], 4096)}"
               f"\nTopic: {topic}"

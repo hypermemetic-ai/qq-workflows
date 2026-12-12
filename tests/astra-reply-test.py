@@ -103,6 +103,25 @@ class ReplyTest(unittest.TestCase):
     def payload(self):
         return self.invoke.call_args.args[3]
 
+    def test_temporary_state_denial_reuses_session_and_inbox_cannot_wake_itself(self):
+        path = self.folder / "state.json"
+        reporter = Mock(advice_only=True, local_only=False)
+        with patch.object(astra.time, "sleep"), patch.object(
+                Path, "read_text", side_effect=[PermissionError(), '{"session":"prior"}']):
+            self.assertEqual(astra.read_state(path, reporter, self.snap, "draft"), {"session":"prior"})
+        reporter.local_only = True
+        with patch.object(Path, "read_text", side_effect=PermissionError), self.assertRaises(PermissionError):
+            astra.read_state(path, reporter, self.snap, "draft")
+        reporter.enqueue.assert_not_called()
+
+    def test_missing_outbox_metadata_cannot_turn_a_denied_read_into_a_new_session(self):
+        reporter = Mock(advice_only=True, local_only=False)
+        reporter.enqueue.side_effect = FileNotFoundError("environment-id")
+        with patch.object(astra.time, "sleep"), patch.object(Path, "read_text", side_effect=PermissionError):
+            with self.assertRaisesRegex(FileNotFoundError, "environment-id"):
+                astra.read_state(self.folder / "state.json", reporter, self.snap, "draft")
+        self.assertFalse((self.folder / "state.denied").exists())
+
     def test_advice_only_is_separate_from_writing_and_can_report_privately(self):
         self.review(answer={"reply": "Old reply."})
         reporter = Mock(advice_only=True, history=[], thread="art", lead_title="[3SEN] visuals", goal=None)
