@@ -6,7 +6,7 @@ Start from our fighter’s own guard. Keep the owner’s choices and the referen
 
 Test that reading [across angles](reference-review.md#compare-across-angles) and between key poses. Reuse the reconstruction for the same reference. When the reference changes, which parts of the old take still fit?
 
-Show intent early and give the strike a distinct peak. On hit, counter or guard, can you see the blow land and change the receiver’s motion [at contact](reference-review.md#when-does-the-blow-register) without the effect? A late start fails rule 10 however far the recoil goes.
+Show intent early and give the strike a distinct peak. On hit, counter or guard, can you see the blow land and change the receiver’s motion [at contact](reference-review.md#when-does-the-blow-register) without the effect? A late start fails rule 10 however far the recoil goes. When a move is interrupted, [trace the whole receiver, including both feet](reference-review.md#interrupting-a-move), from the last incoming pose.
 
 Choosing an effect? At game speed, [what registers at contact](reference-review.md#what-registers-at-contact) before the trail? Neither option may read.
 

@@ -30,7 +30,13 @@ Watch the exchange without impact effects. Can you see what hit what, and how it
 
 Line up the played contact with the reference’s visible contact. Step from just before it through the next two pictures that advance the action. Keep held pictures in elapsed time. Use the rule card to check what changed on the contact tick itself, separating the struck part’s motion from the hips’ travel. A small change in the numbers can still be invisible at game speed.
 
-Test a shared reaction where its entry changes. The same high recoil can read immediately from guard and late out of a punch.
+### Interrupting a move
+
+Play the strike into each move the reaction can interrupt, from both seats. Catch a step early and late if the supporting foot changes. For a string, locate the blow that actually interrupts. Record which entries you covered and which remain unseen.
+
+Start the joint comparison one step before impact. Include the change **into** the first reaction pose and follow each tick until the incoming movement has handed over. The rule card shows both feet separately and points to abrupt changes across the body. A gap alone misses two feet shifting together.
+
+Watch the flagged moment in play. Does the planted foot hold until it gives up the weight? Can you follow the other foot through its step? A high hit can snap the head back while the legs keep moving. The late-recovery limit in rule 7 applies to a different phase.
 
 ### What registers at contact?
 
