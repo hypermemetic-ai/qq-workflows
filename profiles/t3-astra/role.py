@@ -47,8 +47,8 @@ def resolve(home, thread):
     install = json.loads((private / "install.json").read_bytes())
     if not env or env != install["environmentId"] or (install["owner"], install["version"]) != ("t3-astra", 1):
         return "ordinary: environment mismatch"
-    if install.get("plannerDefault", {}).get("instanceId") == "claudeAgent":
-        return "ordinary: Opus owns planner sessions"
+    if install.get("ordinaryLeads") or install.get("plannerDefault", {}).get("instanceId") == "claudeAgent":
+        return "ordinary: use gpt-6.3-astra on codex for new workers and reviewers"
     uri = (data / "statev2.sqlite").resolve().as_uri() + "?mode=ro"
     with closing(sqlite3.connect(uri, uri=True)) as db:
         rows = db.execute("""
@@ -75,7 +75,7 @@ def resolve(home, thread):
     selection = meta["modelSelection"]
     if (selection["instanceId"] not in install["instances"]
             or selection["instanceId"] not in ("codex", "codexComp")
-            or selection["model"] != "gpt-6.2-astra"):
+            or selection["model"] != "gpt-6.3-astra"):
         return "ordinary: selected instance or model"
     lineage = meta["lineage"]
     if (lineage["parentThreadId"] is not None or lineage["relationshipToParent"] is not None

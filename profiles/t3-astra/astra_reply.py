@@ -13,7 +13,7 @@ import time
 from uuid import UUID
 
 BRIEF = Path(__file__).resolve().with_name("astra-reply.md")
-MODEL = "gpt-6.2-sol"  # owner, 7 Dec 2026: Astra traffic runs on Sol at extra-high effort
+MODEL = "gpt-6.3-astra"
 EFFORT = "xhigh"
 MAX_MESSAGES = 12
 MAX_CHARS = 24_000

@@ -44,9 +44,8 @@ WORKFLOWS = "f222c9ae-9138-4e9e-aed8-ac655b6ee144"
 THREE_SEN = "0066156a-1000-46c9-8490-c2e34d1319bc"
 LEGACY_DEFAULT = {"instanceId": "codex", "model": "gpt-6.2-astra",
                   "options": [{"id": "reasoningEffort", "value": "high"}]}
-DEFAULT = {**LEGACY_DEFAULT, "options": [{"id": "reasoningEffort", "value": "max"}]}
-OPUS_DEFAULT = {"instanceId": "claudeAgent", "model": "claude-opus-5-5",
-                "options": [{"id": "effort", "value": "xhigh"}]}
+DEFAULT = {"instanceId": "codex", "model": "gpt-6.3-astra",
+           "options": [{"id": "reasoningEffort", "value": "xhigh"}]}
 OVERRIDE = "T3CODE_CODEX_LAUNCH_ARGS"
 LINK_PROFILE = os.name != "nt"
 MISSING = object()
@@ -656,7 +655,10 @@ def install(args, home, private):
                "files": {name: digest(value) for name, value in files.items()}, "executables": executables,
                "createdDirectories": created,
                "instances": list(old["instances"]) if old else ["codex"] if os.name == "nt" else ["codex", "codexComp"],
-               "environmentId": env, "scope": scope, "boundary": boundary, "plannerDefault": (OPUS_DEFAULT if args.opus or (old and old.get("plannerDefault") == OPUS_DEFAULT) else DEFAULT),
+               "environmentId": env, "scope": scope, "boundary": boundary, "plannerDefault": DEFAULT,
+               # Changing models must not reactivate the retired planner ceremony in existing environments.
+               "ordinaryLeads": bool(old and (old.get("ordinaryLeads") or
+                                              old.get("plannerDefault", {}).get("instanceId") == "claudeAgent")),
                "projects": copy.deepcopy(old["projects"]) if old else {}, "launch": {},
                "instancesAbsent": old["instancesAbsent"] if old else "providerInstances" not in before,
                "overridesAbsent": (old["overridesAbsent"] if old and old["projects"] else
@@ -733,7 +735,6 @@ def main():
     mode.add_argument("--migration", nargs=2, metavar=("THREAD_ID", "STATE"))
     mode.add_argument("--all-projects", action="store_true",
                       help="make the planner the environment default for every project except --exclude")
-    parser.add_argument("--opus", action="store_true", help="transfer planner defaults to routed Opus xhigh and retain the worker ledger")
     parser.add_argument("--exclude", action="append", default=[], metavar="PROJECT_ID")
     parser.add_argument("--loaded", action="append", default=[], metavar="INSTANCE=GATE_SHA256")
     args = parser.parse_args()
