@@ -305,6 +305,23 @@ class ReplyTest(unittest.TestCase):
         self.assertNotIn("latest_owner_message_again", self.payload)
         self.assertEqual(self.invoke.call_count, 3)
 
+    def test_revised_finish_question_reopens_cached_visual_clearance(self):
+        reporter = astra.CaseReporter(self.folder, "lead", advice_only=True)
+        self.snap["messages"] = [message(1, "Keep the original stance and improve the coat.")]
+        def finish():
+            return astra.review(self.folder, self.snap, "Art",
+                                "Reviewed A. Sending B with a better sleeve angle.",
+                                None, reporter=reporter, finish=True)
+        self.invoke.return_value = ("session", '{"ready":"The angle improved."}', {})
+        with patch.object(astra, "FINISH_DECISION", "Is the study done?"):
+            self.assertIn("ready", finish())
+        self.invoke.return_value = ("session", '{"reconsider":"Compare B with the original stance."}', {})
+        self.assertIn("reconsider", finish())
+        self.assertIn("which version was reviewed", self.payload["decision"])
+        self.assertIn("earlier strengths at risk", self.payload["decision"])
+        self.assertIn("reconsider", finish())
+        self.assertEqual(self.invoke.call_count, 2)
+
     def test_completion_cannot_be_a_generic_proceed_or_writer_approval(self):
         r = astra.CaseReporter(self.folder, "lead", advice_only=True, goal={"status":"unknown"})
         self.invoke.return_value = ("session", '{"proceed":"proceed"}', {})

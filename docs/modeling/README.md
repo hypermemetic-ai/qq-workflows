@@ -6,7 +6,9 @@ Bring rough changes into one editable figure early. Try connected changes togeth
 
 For a new look, try a sketch first. If a game inspired it, study what creates that impression in play. Judge silhouette, expression and weight in motion where it matters.
 
-For a fitted outfit, let the rig carry it into new poses. Repair a bad attachment once or edit the garment on the posed body. Drape only where the hang is unknown. Check a shared correction in a pose that loads it differently. Keep cloth still when the body holds and preserve chosen exceptions.
+For a fitted outfit, study the intended hang before changing the cut. Compare the design with real cloth in a similar pose. Where does it pull taut, buckle or fall free? Vary the suspected cause of the main fold on the same pose. Judge the whole outline.
+
+Let the rig carry the fit into new poses. Repair a bad attachment once or edit the garment on the posed body. Drape only where the hang is unknown. Check a shared correction in a pose that loads it differently. Keep cloth still when the body holds and preserve chosen exceptions.
 
 ## At the bench
 
@@ -15,4 +17,4 @@ For a fitted outfit, let the rig carry it into new poses. Repair a bad attachmen
 - [Editable tools and examples](blender-tools.md), including [posed corrections](blender-tools.md#editing-a-fitted-garment-in-motion) and [physical drape](blender-tools.md#settling-sewn-cotton-with-zozo)
 - [Assembly, comparison and one fresh review](review.md)
 
-Keep the current character, editable sources, reference, owner decisions and route into play together in the private handoff. In a whole-character assignment, show a useful part trial and keep the rest moving. Identify older parts in view.
+Keep the current character, editable sources, reference, owner decisions and route into play together in the private handoff. Give the finished proposal one fresh look. If it changes afterward, compare the outgoing figure with what was reviewed, the design and the earlier strengths at risk. Tell the advisor what you saw. Show a useful part trial and keep the rest moving. Identify older parts in view.
