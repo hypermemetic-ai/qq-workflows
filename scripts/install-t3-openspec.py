@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install the OpenSpec Architect profile for T3 Code's Claude provider on Opus.
+"""Install the OpenSpec Architect profile for T3 Code's existing Claude sessions.
 
 T3's Claude instance keeps the user's normal Claude login and configuration.
 The installer adds a private profile directory whose `.claude/skills` holds
@@ -37,7 +37,7 @@ OWNER = "t3-openspec-architect"
 MARKER_VERSION = 2
 INSTANCE = "claudeAgent"
 DISPLAY_NAME = "OpenSpec Architect"
-MODEL = "claude-opus-5-5"
+MODEL = "gpt-6.3-astra"
 # Commit messages, branch names and titles are short one-shot writes.
 TEXT_GENERATION_MODEL = "claude-haiku-5-5"
 # Compact well before Opus's 1M-token window to keep long sessions focused.
@@ -232,8 +232,8 @@ def install(args):
     astra = t3_home / "astra-planner/install.json"
     astra_owns_default = astra.is_file() and bool(json_object(astra).get("all"))
     if not astra_owns_default:
-        settings["defaultModelSelection"] = {"instanceId": INSTANCE, "model": MODEL,
-                                             "options": [{"id": "effort", "value": "xhigh"}]}
+        settings["defaultModelSelection"] = {"instanceId": "codex", "model": MODEL,
+                                             "options": [{"id": "reasoningEffort", "value": "xhigh"}]}
     settings.update(
         defaultRuntimeMode="full-access", defaultThreadEnvMode="worktree",
         textGenerationModelSelection={"instanceId": INSTANCE, "model": TEXT_GENERATION_MODEL,
@@ -248,7 +248,7 @@ def install(args):
     config.update(binaryPath=str(binary), autoCompactWindow=AUTO_COMPACT_WINDOW,
                   launchArgs=launch_args(config.get("launchArgs", ""), owned))
     marker = {"owner": OWNER, "version": MARKER_VERSION, "sourceCheckout": str(checkout),
-              "profile": str(profile), "instance": INSTANCE, "model": MODEL,
+              "profile": str(profile), "instance": INSTANCE, "threadDefault": settings.get("defaultModelSelection"),
               "textGenerationModel": TEXT_GENERATION_MODEL}
     settings_bytes = (settings_path.read_bytes()
                       if settings_path.exists() and current_settings == settings
@@ -288,7 +288,7 @@ def install(args):
         instructions_path.unlink()
     for path, target in missing_links.items():
         path.symlink_to(target, target_is_directory=target.is_dir())
-    print(f"Configured T3 OpenSpec Architect on {MODEL}: {profile}")
+    print(f"Configured T3 OpenSpec Architect profile: {profile}")
     print(f"Updated {len(changed)} files and linked {len(missing_links)} skills and instructions.")
     if backup:
         print(f"Private backups: {backup}")

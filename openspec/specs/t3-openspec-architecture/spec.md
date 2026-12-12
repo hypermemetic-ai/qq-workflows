@@ -60,7 +60,7 @@ that round.
 
 ### Requirement: T3-specific activation
 The installation SHALL make the architect adapter and unchanged OpenSpec core
-skills discoverable to T3's Claude provider running Claude Opus, through a
+skills discoverable to T3's Claude provider through a
 private profile added to each session, reusing the existing Claude login and
 configuration without writing them, leaving T3's Codex provider enabled or
 disabled as it found it and preserving unrelated T3 settings and providers.
@@ -68,8 +68,13 @@ disabled as it found it and preserving unrelated T3 settings and providers.
 #### Scenario: Installation activates the dedicated profile
 - **WHEN** the installer completes successfully
 - **THEN** T3's Claude provider discovers the adapter and all six core skills
-- **AND** new threads select Claude Opus and T3's text generation selects Claude Haiku
+- **AND** new managed threads select `gpt-6.3-astra` on Codex and T3's text generation selects Claude Haiku
 - **AND** the Claude home and unrelated T3 providers remain unchanged
+
+#### Scenario: Delegation from a long-running thread
+- **WHEN** an existing lead receives the changed delegation policy
+- **THEN** new worker and independent review assignments use Astra 6.3 on Codex
+- **AND** the lead keeps its existing role
 
 #### Scenario: The Codex profile is retired
 - **WHEN** the installer runs where the Codex profile was installed
@@ -86,7 +91,7 @@ disabled as it found it and preserving unrelated T3 settings and providers.
 - **THEN** the settings remain valid and skill registrations do not duplicate
 
 ### Requirement: Astra writes every Fable and Opus architect reply
-Opus and Fable SHALL share the same architect role. Astra at medium effort SHALL write the owner's messages and independently review consequential plans from the owner's perspective. The architect SHALL retain responsibility for execution, verification and technical decisions.
+Opus and Fable SHALL share the same architect role. Astra at high effort SHALL write the owner's messages and independently review consequential plans from the owner's perspective. The architect SHALL retain responsibility for execution, verification and technical decisions.
 
 #### Scenario: A plan may pursue the wrong outcome
 - **WHEN** the architect is about to commit a consequential assignment or another costly iteration

@@ -89,6 +89,19 @@ class Support(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("workflow registry missing", result.stderr)
 
+    def test_claude_delegate_cannot_inherit_or_request_opus(self):
+        event = {"hook_event_name": "PreToolUse", "tool_name": "mcp__t3-code__delegate_task"}
+        for role in ("review", "implementation"):
+            for target in (None, {"model": "claude-opus-5-5", "providerInstanceId": "claudeAgent"},
+                           {"model": "gpt-6.3-astra", "providerInstanceId": "claudeAgent"}):
+                event["tool_input"] = {"role": role, "target": target}
+                result = support.delegate_guard(event)["hookSpecificOutput"]
+                self.assertEqual("deny", result["permissionDecision"])
+                self.assertIn("gpt-6.3-astra", result["permissionDecisionReason"])
+            event["tool_input"]["target"] = {"model": "gpt-6.3-astra", "providerInstanceId": "codex"}
+            self.assertIsNone(support.delegate_guard(event))
+        self.assertIsNone(support.delegate_guard({"tool_name": "mcp__t3-code__t3_thread_send"}))
+
     def test_a_worker_instruction_with_a_time_ahead_is_not_sent(self):
         now = datetime(2026, 12, 11, 6, 23, 30, tzinfo=timezone.utc)
         send = {"hook_event_name": "PreToolUse", "tool_name": "mcp__t3-code__t3_thread_send",
@@ -102,7 +115,8 @@ class Support(unittest.TestCase):
         # Through the hook entry point: the refusal is printed, and nothing else runs.
         ahead = (datetime.now(timezone.utc).replace(second=0) + __import__("datetime").timedelta(minutes=9))
         event = {"hook_event_name": "PreToolUse", "tool_name": "mcp__t3-code__delegate_task",
-                 "tool_input": {"task": f"Dispatched {ahead:%H:%M}Z: build the board."}}
+                 "tool_input": {"task": f"Dispatched {ahead:%H:%M}Z: build the board.",
+                                "target": {"model": "gpt-6.3-astra", "providerInstanceId": "codex"}}}
         result = subprocess.run([sys.executable, "-I", str(path), "hook"], input=json.dumps(event), text=True,
                                 capture_output=True, env={**os.environ, "T3CODE_HOME": str(self.home)})
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -244,6 +258,35 @@ class Support(unittest.TestCase):
         self.db.execute("UPDATE orchestration_v2_projection_threads SET project_id='art', provider_instance_id='codex' WHERE thread_id='parent'")
         self.db.commit()
         self.assertNotIn("Parent only", support.hook_context(self.home, None, event))
+
+    def test_ordinary_parent_receives_delegation_change_without_becoming_an_advisor(self):
+        self.db.executescript("""
+            INSERT INTO orchestration_v2_projection_threads
+              VALUES ('sound',NULL,'{}','s',NULL,'codex','art');
+            INSERT INTO orchestration_v2_projection_provider_threads
+              VALUES ('sound','{"nativeThreadRef":{"nativeId":"ss","strength":"strong"}}','s','codex');
+            UPDATE orchestration_v2_projection_provider_threads SET provider_instance_id='codex';
+            UPDATE orchestration_v2_projection_threads SET provider_instance_id='codex',project_id='art';
+        """)
+        self.db.commit()
+        (self.home / "userdata/settings.json").write_text(json.dumps({
+            "providerInstances":{"codex":{"driver":"codex"}}}))
+        source = dict(self.config["seats"]["a"][0], scope="Delegation")
+        profile = {"delegation": source}
+        self.config["architectProfile"] = profile
+        (self.home / "workflow-support/registry.json").write_text(json.dumps(self.config))
+        event = {"session_id":"ss", "hook_event_name":"UserPromptSubmit"}
+        self.assertIn("current rule", support.hook_context(self.home, None, event))
+        self.doc.write_text("start\nAstra for reviewers\nend")
+        self.assertIn("Astra for reviewers", support.hook_context(self.home, None, event))
+        self.assertEqual("", support.hook_context(self.home, None, event))
+        for source in ("compact", "resume"):
+            self.assertIn("Astra for reviewers", support.hook_context(self.home, None,
+                          {**event, "hook_event_name":"SessionStart", "source":source}))
+        self.assertEqual((None, []), support.architect_binding(self.home,self.db,"sound","ss",profile))
+        self.assertNotIn("Delegation", support.render(self.home,"child",inbox_summary=True))
+        self.assertNotIn("Delegation", support.render(self.home,"sound","old",inbox_summary=True))
+        self.assertEqual("", support.render(self.home,"sound"))
 
     def test_private_advice_follows_only_registered_codex_leads(self):
         self.db.executescript("""

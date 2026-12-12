@@ -89,7 +89,7 @@ class InstallerTests(unittest.TestCase):
                                             "enabled": True, "config": dict(owned)}}})
         return codex
 
-    def test_fresh_install_configures_opus_profile_and_adds_no_codex_instance(self):
+    def test_new_threads_default_to_astra_and_reuse_the_builtin_codex_provider(self):
         home_before = self.snapshot(self.home)
         checkout_before = self.snapshot(self.checkout)
         code, output, error = self.invoke()
@@ -109,8 +109,8 @@ class InstallerTests(unittest.TestCase):
         settings = self.settings()
         self.assertEqual(settings["defaultRuntimeMode"], "full-access")
         self.assertEqual(settings["defaultThreadEnvMode"], "worktree")
-        self.assertEqual(settings["defaultModelSelection"], {"instanceId": "claudeAgent", "model": "claude-opus-5-5",
-                                                              "options": [{"id": "effort", "value": "xhigh"}]})
+        self.assertEqual(settings["defaultModelSelection"], {"instanceId": "codex", "model": "gpt-6.3-astra",
+                                                              "options": [{"id": "reasoningEffort", "value": "xhigh"}]})
         self.assertEqual(settings["textGenerationModelSelection"],
                          {"instanceId": "claudeAgent", "model": "claude-haiku-5-5",
                           "options": [{"id": "effort", "value": "low"}]})

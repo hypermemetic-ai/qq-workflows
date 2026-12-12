@@ -150,8 +150,7 @@ def inbox_rows(home, config, db):
     return [(key, body, closed.get(key)) for key, body in rows]
 
 
-def architect_binding(home, db, thread, session, profile):
-    """Bind reminders to the active parent. Codex advice never imports the Claude writer."""
+def active_parent(db, thread, session, profile):
     row = db.execute("""
         SELECT t.provider_instance_id, p.provider_instance_id, t.project_id,
                json_extract(p.payload_json, '$.nativeThreadRef.nativeId'),
@@ -160,10 +159,19 @@ def architect_binding(home, db, thread, session, profile):
             ON p.provider_thread_id=t.active_provider_thread_id AND p.thread_id=t.thread_id
          WHERE t.thread_id=? AND t.deleted_at IS NULL AND t.archived_at IS NULL
            AND coalesce(json_extract(t.payload_json, '$.lineage.relationshipToParent'), '') != 'subagent'
+           AND json_extract(t.payload_json, '$.delegatedFrom') IS NULL
         """, (thread,)).fetchone()
     if not row or row[0] != row[1] or row[2] in profile.get('excludedProjects', []):
-        return None, []
+        return None
     if session and row[3] and row[3] != session:
+        return None
+    return row
+
+
+def architect_binding(home, db, thread, session, profile):
+    """Bind reminders to the active parent. Codex advice never imports the Claude writer."""
+    row = active_parent(db, thread, session, profile)
+    if not row:
         return None, []
     settings = json.loads((home / "userdata/settings.json").read_text(encoding="utf-8-sig"))
     instance = settings.get("providerInstances", {}).get(row[0], {})
@@ -195,7 +203,11 @@ def actor_sources(home, db, config, bound, thread, session, lifecycle):
     sources = [source for source in config["seats"].get(bound, [])
                if not source.get("seatOnly") or (lifecycle and thread == bound)]
     if lifecycle and config.get("architectProfile"):
-        sources.extend(architect_passages(home, db, thread, session, config["architectProfile"]))
+        profile = config["architectProfile"]
+        sources.extend(architect_passages(home, db, thread, session, profile))
+        # An ordinary lead also delegates. Keep this independent of writer/advisor eligibility.
+        if profile.get("delegation") and active_parent(db, thread, session, profile):
+            sources.append(profile["delegation"])
     return sources
 
 
@@ -415,6 +427,20 @@ def stamp_guard(event, now=None):
             "write a plan as one (\"by\", \"due\", \"will\"), then send it again.")}}
 
 
+def delegate_guard(event):
+    """The existing Claude send hook must not let a new task inherit a Claude parent."""
+    if event.get("tool_name") != "mcp__t3-code__delegate_task":
+        return None
+    target = (event.get("tool_input") or {}).get("target") or {}
+    if (target.get("model") == "gpt-6.3-astra" and target.get("providerInstanceId") == "codex"
+            and target.get("driverKind", "codex") == "codex"):
+        return None
+    return {"hookSpecificOutput": {
+        "hookEventName": "PreToolUse", "permissionDecision": "deny",
+        "permissionDecisionReason": "Use target.model gpt-6.3-astra and target.providerInstanceId codex "
+                                    "for workers and reviewers. If unavailable, report it and wait."}}
+
+
 def hook_output(home, thread, event, now=None):
     """The passages when they are due, then the time. The time is last so the text before it stays cacheable."""
     return "\n\n".join(filter(None, [hook_context(home, thread, event),
@@ -526,7 +552,7 @@ def main():
     if args.operation == "hook":
         event = json.load(sys.stdin.buffer)
         if event.get("hook_event_name") == "PreToolUse":
-            decision = stamp_guard(event)
+            decision = delegate_guard(event) or stamp_guard(event)
             if decision:
                 print(json.dumps(decision))
             return
