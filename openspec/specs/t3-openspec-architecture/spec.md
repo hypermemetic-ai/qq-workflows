@@ -68,7 +68,7 @@ disabled as it found it and preserving unrelated T3 settings and providers.
 #### Scenario: Installation activates the dedicated profile
 - **WHEN** the installer completes successfully
 - **THEN** T3's Claude provider discovers the adapter and all six core skills
-- **AND** new managed threads select `gpt-6.3-astra` on Codex and T3's text generation selects Claude Haiku
+- **AND** new managed threads and T3's short text generation use `gpt-6.3-astra` on Codex
 - **AND** the Claude home and unrelated T3 providers remain unchanged
 
 #### Scenario: Delegation from a long-running thread

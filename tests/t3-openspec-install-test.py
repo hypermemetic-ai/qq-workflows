@@ -112,8 +112,8 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(settings["defaultModelSelection"], {"instanceId": "codex", "model": "gpt-6.3-astra",
                                                               "options": [{"id": "reasoningEffort", "value": "xhigh"}]})
         self.assertEqual(settings["textGenerationModelSelection"],
-                         {"instanceId": "claudeAgent", "model": "claude-haiku-5-5",
-                          "options": [{"id": "effort", "value": "low"}]})
+                         {"instanceId": "codex", "model": "gpt-6.3-astra",
+                          "options": [{"id": "reasoningEffort", "value": "low"}]})
         claude = settings["providerInstances"]["claudeAgent"]
         self.assertEqual((claude["driver"], claude["enabled"], claude["displayName"]),
                          ("claudeAgent", True, "OpenSpec Architect"))
@@ -261,13 +261,13 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(self.snapshot(self.root), before)
         self.assertEqual(self.settings_path().stat().st_mtime_ns, mtime)
 
-        normalized["textGenerationModelSelection"]["instanceId"] = "codex"
+        normalized["textGenerationModelSelection"] = {"instanceId": "claudeAgent", "model": "claude-opus-5-5"}
         self.settings_path().write_text(json.dumps(normalized))
         reverted = self.settings_path().read_bytes()
         self.assertEqual(self.invoke("--check")[0], 1)
         self.assertEqual(self.settings_path().read_bytes(), reverted)
         self.assertEqual(self.invoke()[0], 0)
-        self.assertEqual(self.settings()["textGenerationModelSelection"]["instanceId"], "claudeAgent")
+        self.assertEqual(self.settings()["textGenerationModelSelection"]["instanceId"], "codex")
         self.assertEqual(self.invoke("--check")[0], 0)
 
     def test_refuses_conflicting_links_and_skill_directories_without_mutation(self):

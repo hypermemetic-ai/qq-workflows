@@ -104,8 +104,7 @@ the instructions forbid Claude's native Agent tool, whose subagents T3 cannot sh
 
 The planner installer owns the default wherever it has been rolled out. T3's own
 text generation (commit messages, pull request text, branch names and thread
-titles) is a separate one-shot model setting; it uses `claude-haiku-5-5` at low
-effort. T3 otherwise defaults text generation to Codex. The instance's
+titles) uses `gpt-6.3-astra` on Codex at low effort. The Claude instance’s
 auto-compact window is 300,000 tokens, well below Opus's 1M-token context. The `codex`
 instance stays enabled or disabled as the installer finds it.
 
@@ -162,8 +161,8 @@ with a restoration manifest. No credentials are read, printed or committed.
 The skills and instructions are links, so edits to their sources apply to new
 sessions without reinstalling. `--check` reports drift without writes. The verifier checks T3's settings, then
 starts Claude Code with the instance's profile arguments in each workspace and
-sends only the initialize control request. That reports the account, whether it
-offers `claude-haiku-5-5`, all seven discovered skills and the effective
+sends only the initialize control request. That reports the account,
+all seven discovered skills and the effective
 permission mode. It makes no model turn. Multiple workspace paths may be supplied.
 
 T3 watches `~/.t3/userdata/settings.json`. If a particular version does not adopt
