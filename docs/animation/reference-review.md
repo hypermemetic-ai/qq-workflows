@@ -22,13 +22,13 @@ Check the original pictures for repeats, gaps, camera shake and hit-stop. A join
 
 The artist chooses how to draw it. A frame in which a hand misses can reflect the other fighter’s travel. Look at the exchange before locking one actor or part.
 
-If the same problem survives local fixes, question what you held fixed. Try a matched overlay. Does the fist pass the elbow at the same point in the step? Keep deliberate differences in guard and the game clock in view.
+If the same problem survives local fixes, question what you held fixed. In a matched overlay, does the fist pass the elbow at the same point in the step? Trace the first difference from the reference through the authored keys to play. Keep deliberate differences in guard and the game clock in view.
 
 ### When the timing works but the action reads wrong
 
 Which part of the movement catches your eye? Compare the shape and rhythm around that moment with the reference. A straight jab can reach its target with the elbow still tucked low. On a clean miss, look at the line from shoulder to fist. It can stay long as the hand starts home. A knee strike needs a different silhouette. The folded shin keeps it from reading as a kick.
 
-If the film skips the peak, use the exact game tick to distinguish a missing picture from a weak pose. Judge the result at the cadence the player sees.
+If the film skips the peak, use the exact game tick to distinguish a missing picture from a weak pose. Judge the result at the cadence the player sees. Would the check catch the rejected take? A test of the first frame back on a miss says little about how long the arm stays extended on a hit.
 
 ### When the owner names how something moves
 
