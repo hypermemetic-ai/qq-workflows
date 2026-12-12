@@ -271,6 +271,12 @@ class Support(unittest.TestCase):
         def recipient(name):
             return module.CaseReporter.for_parent(self.home, name)
         self.assertTrue(recipient("a").advice_only)
+        self.assertIsNone(recipient("a").lead_title)
+        self.db.execute("""UPDATE orchestration_v2_projection_threads
+                              SET payload_json=json_set(payload_json,'$.title','[3SEN] models')
+                            WHERE thread_id='a'""")
+        self.db.commit()
+        self.assertEqual(recipient("a").lead_title, "[3SEN] models")
         for thread in ("other", "child", "b", "qq"):
             self.assertIsNone(recipient(thread))
         event = {"session_id":"lead-session","hook_event_name":"UserPromptSubmit"}
