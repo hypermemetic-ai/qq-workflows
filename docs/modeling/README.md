@@ -1,6 +1,8 @@
 # Character modeling
 
-Start from the character the owner chose and the source that made it. Preserve the features they liked. Judge the silhouette, expression and weight in the actual game view. Watch the character move if the change affects motion. A reference can settle construction while the owner’s preferred tailoring still decides the look.
+Start from the character. For a new look, what should the player sense about them? If a game inspired the design, study what creates that impression in play. Try a sketch or rough view. Which version, if any, conveys it?
+
+Preserve what the owner liked and the editable source. Judge silhouette, expression and weight in the game view, in motion where it matters. References inform construction. The owner’s taste decides the look.
 
 For a fitted outfit, let the rig carry it into new poses. Repair a bad attachment once or edit the garment on the posed body. Drape only where the hang is unknown. Check a shared correction in a pose that loads it differently. Keep cloth still when the body holds and preserve chosen exceptions.
 
