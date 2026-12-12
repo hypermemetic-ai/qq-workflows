@@ -39,10 +39,8 @@ INSTANCE = "claudeAgent"
 DISPLAY_NAME = "OpenSpec Architect"
 MODEL = "gpt-6.3-astra"
 # Commit messages, branch names and titles are short one-shot writes.
-TEXT_GENERATION_MODEL = "claude-haiku-5-5"
-# Compact well before Opus's 1M-token window to keep long sessions focused.
+TEXT_GENERATION_OPTIONS = [{"id": "reasoningEffort", "value": "low"}]
 AUTO_COMPACT_WINDOW = "300000"
-TEXT_GENERATION_OPTIONS = [{"id": "effort", "value": "low"}]
 # Flags T3 forwards to the Claude Agent SDK as extraArgs, one value per flag.
 OWNED_FLAGS = ("add-dir", "append-system-prompt-file")
 # Codex settings written by the retired Codex profile installer.
@@ -236,7 +234,7 @@ def install(args):
                                              "options": [{"id": "reasoningEffort", "value": "xhigh"}]}
     settings.update(
         defaultRuntimeMode="full-access", defaultThreadEnvMode="worktree",
-        textGenerationModelSelection={"instanceId": INSTANCE, "model": TEXT_GENERATION_MODEL,
+        textGenerationModelSelection={"instanceId": "codex", "model": MODEL,
                                       "options": copy.deepcopy(TEXT_GENERATION_OPTIONS)})
     retire_codex(settings, legacy_home)
     # Delivery ends with a merged pull request; T3 then removes the clean worktree.
@@ -249,7 +247,7 @@ def install(args):
                   launchArgs=launch_args(config.get("launchArgs", ""), owned))
     marker = {"owner": OWNER, "version": MARKER_VERSION, "sourceCheckout": str(checkout),
               "profile": str(profile), "instance": INSTANCE, "threadDefault": settings.get("defaultModelSelection"),
-              "textGenerationModel": TEXT_GENERATION_MODEL}
+              "textGenerationModel": MODEL}
     settings_bytes = (settings_path.read_bytes()
                       if settings_path.exists() and current_settings == settings
                       else (json.dumps(settings, indent=2, ensure_ascii=False) + "\n").encode())
