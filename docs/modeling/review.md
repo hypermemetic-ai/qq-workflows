@@ -6,7 +6,9 @@ Use the intended renderer, camera and size. Compare the whole character to the d
 
 ## Running an independent review
 
-Use [one fresh look](../creative-review.md) for a finished candidate. When comparing designs, ask what each tells you about the character in play. A clear favourite can still miss the brief. Match light, pose and scale with neutral labels. If the difference disappears in play, keeping the control is fine.
+Use [one fresh look](../creative-review.md) for a finished candidate. Ask what comes across in play and what creates that impression. When the owner has rejected a similar version, bring it back after the first look. What visibly changed where they saw the problem? A favourite can still miss the brief.
+
+Match light, pose and scale with neutral labels. If the difference disappears in play, keeping the control is fine.
 
 <a id="assemble-parallel-garment-changes"></a>
 

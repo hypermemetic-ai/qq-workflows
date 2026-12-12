@@ -10,6 +10,8 @@ Export the groom in the target engine's representation and test alpha coverage, 
 
 ## Body and garment
 
+A heavyweight can look powerful through his bearing and the way the shoulders, trunk and legs carry his weight. A belted jacket shows the combined shape of the athlete, the cut and the folds. It leaves the waist underneath uncertain. If the build is in doubt, compare rough bodies in the same pose, kit and framing. See what the garment adds on the same body.
+
 When a dressed character becomes the starting body, recover the editable figure from before the fit. Restoring hidden faces can expose a waist narrowed for a belt or an arm tucked inside a sleeve. Compare the positions and weights with the earlier body on the same rig. Carry forward intentional sculpting. Where the source is missing, reconstruct the affected volume before tailoring around it.
 
 Try the pose and build together. A higher hip can open the knee while the planted foot still points the old way. A change at the shoulder can crowd the jaw and turn the palm. Check the profile and back. Separate the silhouette of the body from the space inside a sleeve, a rolled lapel or the squeeze of a belt. Use a close study to explain a difference, then put the change back on the whole figure.
