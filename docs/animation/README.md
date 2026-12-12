@@ -8,7 +8,9 @@ Test that reading [across angles](reference-review.md#compare-across-angles) and
 
 Make the response readable early, give a strike a distinct peak and carry the reaction smoothly through recovery. The player should see who can act first on the game’s clock. Let the return flow through that handoff.
 
-Watch your drawing in play through recovery. Start with the fight camera.
+Watch your drawing in play through recovery, starting with the fight camera.
+
+When asked to make or revise a move, keep going after diagnosis. Revise, play and review until you have a take worth showing. Keep working between updates unless you’re blocked or need the owner’s decision.
 
 Give [one fresh reviewer](../creative-review.md) the finished take, reference, intent, game constraints and owner’s choices. Leave the last complaint and scope of the edit out of the first look. Unchanged parts are fair game. The lead checks the complaint against the result.
 
