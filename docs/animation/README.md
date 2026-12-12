@@ -1,6 +1,10 @@
 # Animation from reference to play
 
-Start from our fighter’s own guard. Preserve what the owner chose for this move. Take the action, rhythm and weight from its reference, including how both fighters travel over the floor. Make the response readable early, give a strike a distinct peak and carry the reaction through recovery. The player should see contact, its effect and who can act first on the game’s clock. Let the return flow through that handoff.
+Start from our fighter’s own guard. Keep the owner’s choices and the reference’s rhythm, weight and travel over the floor.
+
+**What makes this move unmistakable at game speed?** Give that gesture the clearest shape and the strongest accent. A jab can hit its mark and still read as a grab if the pullback dominates. A clean miss reveals the full stroke when contact cuts it short. Both fighters sell the impact.
+
+Make the response readable early, give a strike a distinct peak and carry the reaction smoothly through recovery. The player should see who can act first on the game’s clock. Let the return flow through that handoff.
 
 Watch your drawing in play against the reference at game speed. Use the fight camera for the impression and a revealing angle or matched detail for a doubt. Keep the editable take and replay. Show progress while the owner can steer, on the move’s review page with its playable views.
 
