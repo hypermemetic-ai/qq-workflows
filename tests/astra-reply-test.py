@@ -322,6 +322,29 @@ class ReplyTest(unittest.TestCase):
         self.assertIn("reconsider", finish())
         self.assertEqual(self.invoke.call_count, 2)
 
+    def test_finish_distinguishes_a_render_from_an_observation_of_that_render(self):
+        reporter = astra.CaseReporter(self.folder, "lead", advice_only=True)
+        self.snap["messages"] = [message(1, "Make the new symbol read clearly on the phone.")]
+        def send(draft, finish):
+            return astra.review(self.folder, self.snap, "Design", draft, None,
+                                reporter=reporter, finish=finish)
+
+        proof = "Same build rendered at three widths. Tap and animation checks pass."
+        self.invoke.return_value = ("session", '{"proceed":"proceed"}', {})
+        self.assertIn("proceed", send(proof, False))
+        self.assertNotIn("decision", self.payload)
+        self.invoke.return_value = ("session", '{"reconsider":"How does it read on the whole piece?"}', {})
+        self.assertIn("reconsider", send(proof, True))
+        self.assertIn("whole outgoing result at viewing size", self.payload["decision"])
+        self.assertIn("If it is missing, use reconsider", self.payload["decision"])
+        self.assertEqual(self.payload["latest_owner_message_again"]["text"], self.snap["messages"][0]["text"])
+
+        seen = proof + " At pocket size the outline stays open and matches the other symbols."
+        self.invoke.return_value = ("session", '{"ready":"The gap stays visible at pocket size."}', {})
+        self.assertIn("ready", send(seen, True))
+        self.assertEqual(self.payload["draft"], seen)
+        self.assertEqual(self.invoke.call_count, 3)
+
     def test_completion_cannot_be_a_generic_proceed_or_writer_approval(self):
         r = astra.CaseReporter(self.folder, "lead", advice_only=True, goal={"status":"unknown"})
         self.invoke.return_value = ("session", '{"proceed":"proceed"}', {})
