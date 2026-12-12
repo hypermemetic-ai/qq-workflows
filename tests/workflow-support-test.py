@@ -369,6 +369,19 @@ class Support(unittest.TestCase):
         shortened = read_goal(dict(active, objective="begin " + "x"*2000 + " end"))["objective"]
         self.assertLessEqual(len(shortened), 1200)
         self.assertTrue(shortened.startswith("begin ") and shortened.endswith(" end"))
+        # The outbox timer can notice a goal ending after the lead's last reply.
+        reports = module.sibling("advisor_reports")
+        def sample():
+            self.assertEqual(reports.source_exchange(self.home, {
+                "inbox":self.config["inbox"],"source":self.config["environmentId"],"ack":[]}), [])
+        read_goal(active)
+        sample()
+        read_goal({"status":"complete"})
+        sample()
+        read_goal({"status":"active","objective":"Sleeve comparison"})
+        lead = recipient("a")
+        lead.observe()
+        self.assertEqual([entry["goal"] for entry in lead.history], [active,{"status":"complete"}])
         self.db.execute("""UPDATE orchestration_v2_projection_threads
                               SET payload_json=json_set(payload_json,'$.title','[3SEN] models')
                             WHERE thread_id='a'""")

@@ -102,6 +102,30 @@ class Delivery(unittest.TestCase):
         self.assertIn("Run: run-2", self.calls[1])
         self.assertEqual(reports.recent(self.home, "architect"), ["tool MISSED on input"])
 
+    def test_fable_report_preserves_case_id_and_attribution(self):
+        key = reports.enqueue(self.home, "art", "run", self.private, self.topic, self.finding, advisor="Fable")
+        with patch.object(reports.subprocess,"run",side_effect=self.send):
+            reports.drain(self.home,False)
+        self.assertIn(f"Fable advisor {key}",self.calls[0])
+        self.assertIn("Reporter: Fable advisor for thread art",self.calls[0])
+        with support.database(self.home) as db:
+            self.assertEqual(support.cases(self.home,support.registry(self.home),db),[(key,self.calls[0])])
+
+    def test_goal_observations_collapse_and_are_private_and_bounded(self):
+        def observe(status, **kw):
+            return reports.observe_goal(self.home,"art",dict(status=status,**kw))
+        self.assertFalse(observe("active",objective="Fit the whole"))
+        self.assertFalse(observe("active",objective="Fit the whole"))
+        self.assertEqual(observe("complete")[0]["goal"]["objective"],"Fit the whole")
+        self.assertEqual(len(observe("unknown")),2)
+        past=observe("active",objective="Show a sleeve")
+        self.assertEqual([v["goal"]["status"] for v in past],["active","complete"])
+        for i in range(7):
+            past=observe("active",objective=str(i))
+        self.assertEqual([v["goal"]["objective"] for v in past],["2","3","4","5"])
+        self.assertFalse(reports.observe_goal(self.home,"other",dict(status="active")))
+        self.assertEqual(self.pending(self.home),0)
+
     def test_no_receipt_after_projection_retries_once_and_closes_stable_id(self):
         case = self.enqueue(self.peer, run=None)
         def transport(host, request):

@@ -104,7 +104,7 @@ class ReplyTest(unittest.TestCase):
 
     def test_advice_only_is_separate_from_writing_and_can_report_privately(self):
         self.review(answer={"reply": "Old reply."})
-        reporter = Mock(advice_only=True, thread="art", lead_title="[3SEN] visuals", goal=None)
+        reporter = Mock(advice_only=True, history=[], thread="art", lead_title="[3SEN] visuals", goal=None)
         reporter.recent.return_value = []
         self.snap["thread"]["activeRunId"] = "current"
         self.invoke.return_value = ("separate", json.dumps({"reconsider": "The miss still folds early.",
@@ -128,7 +128,7 @@ class ReplyTest(unittest.TestCase):
             astra.review(self.folder, self.snap, "Visuals", "writer", [], reporter=reporter)
 
     def test_advice_attribution_precedes_cache_lookup(self):
-        reporter = Mock(advice_only=True, thread="art", lead_title=None, goal=None)
+        reporter = Mock(advice_only=True, history=[], thread="art", lead_title=None, goal=None)
         reporter.recent.return_value = []
         self.invoke.return_value = ("session", '{"proceed":"proceed"}', {})
         def advise():
@@ -142,10 +142,73 @@ class ReplyTest(unittest.TestCase):
         advise()
         self.assertEqual(self.invoke.call_count, 2)
 
+    def test_fable_route_is_tool_free_and_confirms_returned_model(self):
+        def answer(args, **options):
+            self.assertTrue(args[0].endswith(("claude-router","claude-router.exe")))
+            for flag, value in (("--model","claude-fable-5-2"), ("--effort","high"), ("--tools","")):
+                self.assertEqual(args[args.index(flag)+1], value)
+            self.assertIn("--strict-mcp-config", args)
+            self.assertEqual(options["env"]["CLAUDE_ROUTER_ADVISOR"], "off")
+            sid = args[args.index("--resume" if "--resume" in args else "--session-id")+1]
+            return Mock(returncode=0, stdout=json.dumps({"session_id":sid,"subtype":"success",
+                        "modelUsage":{model:{}},"result":'{"proceed":"proceed"}'}).encode())
+        model = "claude-fable-5-2"
+        with patch.object(astra.subprocess, "run", side_effect=answer) as run:
+            sid, _, _ = invoke(None, self.folder, None, {}, brief=astra.ADVICE)
+            self.assertEqual(invoke(None, self.folder, sid, {}, brief=astra.ADVICE)[0], sid)
+            self.assertIn("--resume",run.call_args.args[0])
+            model = "wrong-model"
+            with self.assertRaisesRegex(RuntimeError,"Expected Fable"):
+                invoke(None, self.folder, sid, {}, brief=astra.ADVICE)
+
+    def test_refusal_needs_confirmed_exhaustion_including_overflow(self):
+        full = dict(authType="oauth",state="ok",available=True,fable={"full":True})
+        spare = dict(authType="apiKey",state="ok",available=True,allowFable=True)
+        self.assertFalse(astra.exhausted([]))
+        self.assertFalse(astra.exhausted([full, spare]))
+        self.assertFalse(astra.exhausted([dict(full, fable={"full":False})]))
+        self.assertFalse(astra.exhausted([dict(full,state="dead")]))
+        self.assertTrue(astra.exhausted([full, dict(spare,allowFable=False)]))
+        self.assertTrue(astra.exhausted([full, dict(spare,state="capped",available=False)]))
+        cooling = dict(spare,state="cooldown",available=False)
+        self.assertFalse(astra.exhausted([full,cooling]))
+        self.assertTrue(astra.exhausted([full,dict(cooling,credit={"exhausted":True})]))
+        with patch.object(astra.http.client,"HTTPConnection") as network:
+            response = network.return_value.getresponse.return_value
+            response.status = 200
+            astra.check_refusal("authentication failed")
+            network.assert_not_called()
+            response.read.return_value = json.dumps({"accounts":[full,spare]})
+            astra.check_refusal("429")
+            response.read.return_value = json.dumps({"accounts":[full]})
+            with self.assertRaises(astra.FableExhausted):
+                astra.check_refusal("no Claude Router account is available")
+            network.return_value.request.side_effect = OSError("offline")
+            astra.check_refusal("429")
+
+    def test_astra_fallback_rebuilds_owner_history_and_returns_to_fable(self):
+        history = [{"observed":"earlier","goal":{"status":"complete"}}]
+        r = Mock(advice_only=True, history=history, thread="art", lead_title="Art",
+                 goal={"status":"active","objective":"fit"}, home=self.folder)
+        r.recent.return_value = []
+        ok = ("fable-session", '{"proceed":"proceed"}', {})
+        self.invoke.side_effect = [ok, astra.FableExhausted(), ("astra-session",'{"proceed":"proceed"}',{}),
+                                   ok, RuntimeError("failed connection")]
+        with patch.object(astra,"codex_command",return_value=["codex"]) as command:
+            for draft in ("first", "fallback", "next"):
+                astra.review(self.folder,self.snap,"Art",draft,None,reporter=r)
+                self.assertEqual(self.payload["owner_messages"][0]["text"], "First request")
+                self.assertEqual(self.payload["prior_goal_observations"],history)
+                self.assertIsNone(self.invoke.call_args.args[2])
+                self.assertEqual(self.invoke.call_args.kwargs["fallback"],draft=="fallback")
+            with self.assertRaisesRegex(RuntimeError,"failed connection"):
+                astra.review(self.folder,self.snap,"Art","broken",None,reporter=r)
+            command.assert_called_once_with(self.folder,allow_override=False)
+
     def test_same_handoff_reconsidered_when_continuation_changes(self):
         self.review(answer={"reply":"Progress"})
         self.assertNotIn("lead_goal_at_last_sync", self.payload)
-        reporter = Mock(advice_only=True, thread="art", lead_title="Art")
+        reporter = Mock(advice_only=True, history=[], thread="art", lead_title="Art")
         reporter.recent.return_value = []
         self.invoke.return_value = ("session", '{"proceed":"proceed"}', {})
         for goal in ({"status":"complete"}, {"status":"active","objective":"Fit the sleeve"},

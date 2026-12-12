@@ -1,8 +1,9 @@
-"""Return Astra's reply as JSON. One local Codex conversation per T3 parent thread."""
+"""Return private Fable advice for registered art leads or Astra replies for writers."""
 import argparse
 import contextlib
 from datetime import datetime, timezone
 import hashlib
+import http.client
 import importlib.util
 import json
 import math
@@ -14,7 +15,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from uuid import UUID
+from uuid import UUID, uuid4
 
 # The advisor is asked for 1600 characters; some models run longer, and a
 # dropped case loses the incident, so the reporter accepts more than it asks.
@@ -35,18 +36,19 @@ ADVICE = BRIEF.with_name("art-advisor.md")
 
 MODEL = "gpt-6.3-astra"
 EFFORT = "high"
+ADVISOR = {"model": "claude-fable-5-2", "effort": "high"}
 
 
 def digest(value):
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
-def codex_command(t3_home):
+def codex_command(t3_home, *, allow_override=True):
     # An owner-local replacement for Codex, e.g. a bridge to an API grant when the
     # subscriptions are spent: a JSON list naming a program that accepts the same
     # `exec` arguments and prints the same events.
     override = t3_home / "astra-reply/command.json"
-    if override.exists():
+    if allow_override and override.exists():
         command = json.loads(override.read_text(encoding="utf-8"))
         if not (isinstance(command, list) and command and all(isinstance(x, str) and x for x in command)):
             raise ValueError("astra-reply/command.json must be a nonempty list of strings")
@@ -273,7 +275,86 @@ def failure(proc):
 INVISIBLE = dict.fromkeys(map(ord, "\u200b\u2060\ufeff"))
 
 
-def invoke(command, cwd, session, payload, *, brief=None):
+class FableExhausted(RuntimeError):
+    pass
+
+
+def exhausted(accounts):
+    """The router tries subscriptions and Fable-enabled overflow before refusing."""
+    limited = False
+    for a in accounts:
+        if a["authType"] == "apiKey" and a["allowFable"] is False:
+            continue
+        if a["state"] == "dead":
+            continue
+        if a["authType"] == "oauth" and a["fable"]["full"] is True:
+            limited = True
+        elif a["available"] is False and a["state"] == "capped":
+            limited = True
+        elif a["available"] is False and a["state"] == "cooldown" and (
+                (a.get("credit") or {}).get("exhausted") is True or any(
+                    (a.get(k, {}).get("utilization") or 0) >= 1 and (a[k].get("resetInMs") or 0) > 0
+                    for k in ("fiveHour", "sevenDay"))):
+            # The router also uses cooldown for overload. Require actual exhaustion.
+            limited = True
+        else:
+            return False
+    return limited
+
+
+def check_refusal(detail):
+    # A single plan's refusal, a transport failure or a bad reply is insufficient.
+    if not re.search(r"rate.limit|usage limit|credit balance exhausted|no Claude Router account is available|\b429\b",
+                     detail, re.I):
+        return
+    conn = http.client.HTTPConnection("127.0.0.1", 8787, timeout=2)
+    try:
+        conn.request("GET", "/status")
+        reply = conn.getresponse()
+        if reply.status == 200 and exhausted(json.load(reply)["accounts"]):
+            raise FableExhausted("Router has exhausted Fable routes")
+    except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):
+        pass
+    finally:
+        conn.close()
+
+
+def fable_advice(cwd, session, payload):
+    """One isolated, tool-free routed conversation per art lead. No fallback model."""
+    router = Path.home() / ".local/bin" / ("claude-router.exe" if os.name == "nt" else "claude-router")
+    config = cwd / "fable"
+    config.mkdir(mode=0o700, exist_ok=True)
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith(("CLAUDE_", "ANTHROPIC_", "CODEX_", "OPENAI_")) and k != "CLAUDECODE"}
+    env.update(CLAUDE_CONFIG_DIR=str(config), CLAUDE_CODE_DISABLE_CLAUDE_MDS="1",
+               CLAUDE_CODE_DISABLE_AUTO_MEMORY="1", CLAUDE_ROUTER_ADVISOR="off")
+    sid = str(UUID(session) if session else uuid4())
+    args = [str(router), "-p", "--model", ADVISOR["model"], "--effort", ADVISOR["effort"],
+            "--output-format", "json", "--tools", "", "--strict-mcp-config",
+            "--disable-slash-commands", "--setting-sources", "", "--system-prompt-file", str(ADVICE),
+            "--resume" if session else "--session-id", sid]
+    proc = subprocess.run(args, cwd=cwd, env=env, input=json.dumps(payload, ensure_ascii=False).encode(),
+                          capture_output=True, timeout=420)
+    if proc.returncode:
+        detail = (proc.stdout + proc.stderr).decode(errors="replace")[-2000:]
+        check_refusal(detail)
+        raise RuntimeError("Fable failed: " + failure(proc))
+    result = json.loads(proc.stdout)
+    models = result.get("modelUsage") or {}
+    if result.get("is_error"):
+        check_refusal(str(result.get("result", "")))
+    if result.get("is_error") or result.get("subtype") != "success" or result.get("session_id") != sid:
+        raise RuntimeError("Fable did not complete the requested advisor session")
+    if set(models) != {ADVISOR["model"]}:
+        raise RuntimeError(f"Expected Fable advisor, received {list(models)}")
+    text = result["result"].strip()
+    fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", text, re.S)
+    return sid, fenced[1] if fenced else text, {}
+
+
+def invoke(command, cwd, session, payload, *, brief=None, fallback=False):
+    if brief == ADVICE and not fallback:
+        return fable_advice(cwd, session, payload)
     output = cwd / "last-reply.txt"
     output.unlink(missing_ok=True)
     args = [*command, "-a", "never", "exec", "--ignore-user-config", "--skip-git-repo-check",
@@ -355,6 +436,7 @@ class CaseReporter:
         self.advice_only = advice_only
         self.lead_title = lead_title
         self.goal = goal
+        self.history = []
         self.reports = sibling("advisor_reports")
 
     @classmethod
@@ -382,9 +464,12 @@ class CaseReporter:
     def recent(self):
         return self.reports.recent(self.home, self.thread)
 
+    def observe(self):
+        self.history = self.reports.observe_goal(self.home, self.thread, self.goal)
+
     def enqueue(self, report):
         self.reports.enqueue(self.home, self.thread, report["run"], report["draft_path"],
-                             report["topic"], report["finding"])
+                             report["topic"], report["finding"], advisor=report.get("advisor", "Astra"))
 
 
 def queue_findings(path, state, reporter):
@@ -575,8 +660,17 @@ def clock_line(found, now):
     return line
 
 
-def review(folder, snapshot, architect, draft, command, *, consult=False, saved_draft=None, reporter=None,
-           notes=None, workers=None, running=None):
+def review(folder, snapshot, architect, draft, command, **options):
+    try:
+        return _review(folder, snapshot, architect, draft, command, **options)
+    except FableExhausted:
+        # Rebuild the owner context on the other provider, never resume its peer's session.
+        direct = codex_command(options["reporter"].home, allow_override=False)
+        return _review(folder, snapshot, architect, draft, direct, fallback=True, **options)
+
+
+def _review(folder, snapshot, architect, draft, command, *, consult=False, saved_draft=None, reporter=None,
+            notes=None, workers=None, running=None, fallback=False):
     advice = reporter is not None and reporter.advice_only is True
     if advice and reporter.lead_title:
         # A plan can be right for one lead and out of scope for another.
@@ -598,7 +692,10 @@ def review(folder, snapshot, architect, draft, command, *, consult=False, saved_
         context = [run, architect, draft, hashes, consult, brief_hash, snapshot is not None,
                    reporter is not None, notes, workers]
         if advice:
-            context.append(reporter.goal)
+            provider = {"model": MODEL, "effort": EFFORT} if fallback else ADVISOR
+            context.extend([provider, reporter.goal, reporter.history])
+            if state.get("advisor") != provider:
+                state = {"pending_findings": state.get("pending_findings", [])}
         key = digest(json.dumps(context))
         if snapshot is not None and state.get("key") == key:
             return state["result"]
@@ -631,6 +728,8 @@ def review(folder, snapshot, architect, draft, command, *, consult=False, saved_
         if snapshot is not None:
             if advice:
                 payload["lead_goal_at_last_sync"] = reporter.goal
+                if reporter.history and (not session or state.get("goal_history") != reporter.history):
+                    payload["prior_goal_observations"] = reporter.history
             earlier = messages[:history_from]
             payload["owner_history"] = {
                 "complete_from": messages[history_from]["at"] if history_from < len(messages) else None,
@@ -677,7 +776,7 @@ def review(folder, snapshot, architect, draft, command, *, consult=False, saved_
         pending = state.get("pending_findings", [])
         origin = reporter.thread if reporter else state.get("source_thread")
         write_state(path, {"pending_findings": pending, "source_thread": origin})
-        session, reply, usage = invoke(command, folder, session, payload, brief=brief)
+        session, reply, usage = invoke(command, folder, session, payload, brief=brief, fallback=fallback)
         answer = json.loads(reply)
         finding = answer.pop("workflow_case", None) if isinstance(answer, dict) else None
         if (not isinstance(answer, dict) or len(answer) != 1 or not set(answer) <= allowed
@@ -691,7 +790,8 @@ def review(folder, snapshot, architect, draft, command, *, consult=False, saved_
             if (isinstance(finding, dict) and set(finding) == {"topic", "finding"}
                     and all(isinstance(v, str) and v.strip() and "\x00" not in v for v in finding.values())
                     and len(finding["topic"]) <= 120 and len(finding["finding"]) <= FINDING_LIMIT):
-                pending.append({**finding, "run": snapshot["thread"].get("activeRunId") if snapshot else None,
+                pending.append({**finding, "advisor": "Fable" if advice and not fallback else "Astra",
+                                "run": snapshot["thread"].get("activeRunId") if snapshot else None,
                                 "draft_path": str(source)})
             else:
                 print("Discarded malformed optional advisor case", file=sys.stderr)
@@ -701,6 +801,9 @@ def review(folder, snapshot, architect, draft, command, *, consult=False, saved_
             "owner_history": hashes, "recall": recall, "whole_from": history_from, "brief_hash": brief_hash,
             "key": key, "result": result, "usage": usage, "draft_chars": draft_chars,
         }
+        if advice:
+            state["advisor"] = provider
+            state["goal_history"] = reporter.history
         write_state(path, state)
         queue_findings(path, state, reporter)
         return result
@@ -743,9 +846,14 @@ def main():
         if args.advise and (not reporter or not reporter.advice_only or snapshot is None):
             raise RuntimeError("The private advisor needs the registered lead and its owner history.")
         advice = reporter is not None and reporter.advice_only
+        if advice:
+            try:
+                reporter.observe()
+            except (OSError, ValueError, sqlite3.Error) as exc:
+                print(f"Goal history unavailable: {exc}", file=sys.stderr)
         notes = owner_notes(home, thread) if snapshot is not None else None
         stopped, running = (None, None) if advice else seat_workers(home, thread)
-        result = review(folder, snapshot, args.architect, draft, codex_command(home),
+        result = review(folder, snapshot, args.architect, draft, None if advice else codex_command(home),
                         consult=args.consult, saved_draft=source, reporter=reporter, notes=notes,
                         workers=stopped, running=running)
         late = arrived_since(home, thread, snapshot)

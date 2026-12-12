@@ -128,7 +128,7 @@ def cases(home, config, db):
         # A transport retry can carry the same incident under a new T3 message
         # ID. Its original case and disposition keep the source's stable ID.
         if from_cli:
-            marker = re.match(r"\[workflow case\] Astra advisor (advisor-[0-9a-f]{64})\n", body or "")
+            marker = re.match(r"\[workflow case\] (?:Astra|Fable) advisor (advisor-[0-9a-f]{64})\n", body or "")
             if marker:
                 key = marker[1]
         reports.setdefault(key, body)
