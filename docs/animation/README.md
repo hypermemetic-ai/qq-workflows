@@ -4,9 +4,11 @@ Start from our fighter’s own guard. Keep the owner’s choices and the referen
 
 **What makes the move unmistakable?** Give that gesture the clearest shape and strongest accent. Watch what leads, what follows and where the weight goes. A jab can hit its mark and still read as a grab if the pullback dominates. A clean miss reveals the full stroke. Both fighters sell the impact.
 
+When one view hides the path or the turn, [compare play and reference across angles](reference-review.md#compare-across-angles). Reuse the move’s reconstruction as the drawing changes.
+
 Make the response readable early, give a strike a distinct peak and carry the reaction smoothly through recovery. The player should see who can act first on the game’s clock. Let the return flow through that handoff.
 
-Watch your drawing in play through recovery. Start with the fight camera. Use another angle or matched detail for a doubt.
+Watch your drawing in play through recovery. Start with the fight camera.
 
 Give [one fresh reviewer](../creative-review.md) the finished take, reference, intent, game constraints and owner’s choices. Leave the last complaint and scope of the edit out of the first look. Unchanged parts are fair game. The lead checks the complaint against the result.
 
