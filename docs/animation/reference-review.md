@@ -48,6 +48,14 @@ If the film skips the peak, use the exact game tick to distinguish a missing pic
 
 Would the regression test catch the original fault in that outcome without ruling out a convincing alternative?
 
+### Changing model or stance
+
+Which parts of the old stance did the move borrow? Compare the two guards and find where the changed joints still follow the old keys. Include both fighters and shared reactions. Check the landing and the fold. The final key can be right while a hand folds to the old guard and reaches out again.
+
+Follow each path in play through contact corrections, gaze tracking and the blend to idle. Where does the hand turn relative to the guard it actually reaches? A point-blank block can stop it short of guard, so moving forward can be the direct way home.
+
+Before showing the transfer, trace relevant failing checks to the setup, instant and visible consequence. A failure in both builds can predate the edit and still spoil the result. A crowded block and a walk-in hit can share a symptom for different reasons. Reproduce the disputed passage itself. Fix a material fault before recommending the transfer. An explicitly requested diagnostic can show the fault.
+
 ### When the owner names how something moves
 
 Hold on to the owner’s words and compare the disputed passage in context. A hand can get back on time by taking a conspicuous detour. Matched details across that interval show the route. Replay the whole to judge whether it matters.
