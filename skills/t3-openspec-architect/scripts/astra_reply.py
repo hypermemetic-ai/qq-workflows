@@ -1,4 +1,4 @@
-"""Return private Fable advice for registered art leads or Astra replies for writers."""
+"""Private Fable advice for project architects and the existing Claude reply writer."""
 import argparse
 import contextlib
 from datetime import datetime, timezone
@@ -320,7 +320,7 @@ def check_refusal(detail):
 
 
 def fable_advice(cwd, session, payload):
-    """One isolated, tool-free routed conversation per art lead. No fallback model."""
+    """One isolated, tool-free routed conversation per architect. No implicit fallback."""
     router = Path.home() / ".local/bin" / ("claude-router.exe" if os.name == "nt" else "claude-router")
     config = cwd / "fable"
     config.mkdir(mode=0o700, exist_ok=True)
@@ -430,10 +430,13 @@ def projected_goal(db, thread):
 
 class CaseReporter:
     """The advisor can submit text only to this host's registered private route."""
-    def __init__(self, home, thread, *, advice_only=False, lead_title=None, goal=None):
+    def __init__(self, home, thread, *, advice_only=False, lead_title=None, goal=None,
+                 needs_writer=False, local_only=False):
         self.home = home
         self.thread = thread
         self.advice_only = advice_only
+        self.needs_writer = needs_writer
+        self.local_only = local_only
         self.lead_title = lead_title
         self.goal = goal
         self.history = []
@@ -443,7 +446,10 @@ class CaseReporter:
     def for_parent(cls, home, thread):
         support = sibling("workflow_support")
         config = support.registry(home)
-        if not config.get("architectProfile") or config["inbox"]["threadId"] == thread:
+        if not config.get("architectProfile"):
+            return None
+        inbox = config["inbox"]["threadId"] == thread
+        if inbox and not config["architectProfile"].get("projectAdvisors"):
             return None
         title = None
         goal = None
@@ -452,14 +458,16 @@ class CaseReporter:
             role, passages = support.architect_binding(home, db, thread, None, config["architectProfile"])
             if not passages:
                 return None
-            if role == "advice":
+            advice = role in ("advice", "advised-writer")
+            if advice:
                 goal = projected_goal(db, thread)
                 row = db.execute("""SELECT json_extract(payload_json, '$.title')
                                       FROM orchestration_v2_projection_threads WHERE thread_id=?""",
                                  (thread,)).fetchone()
                 if row and isinstance(row[0], str):
                     title = row[0].strip()
-        return cls(home, thread, advice_only=role == "advice", lead_title=title, goal=goal)
+        return cls(home, thread, advice_only=advice, lead_title=title, goal=goal,
+                   needs_writer=role == "advised-writer", local_only=inbox)
 
     def recent(self):
         return self.reports.recent(self.home, self.thread)
@@ -670,7 +678,7 @@ def review(folder, snapshot, architect, draft, command, **options):
 
 
 def _review(folder, snapshot, architect, draft, command, *, consult=False, saved_draft=None, reporter=None,
-            notes=None, workers=None, running=None, fallback=False):
+            notes=None, workers=None, running=None, fallback=False, wording_only=False):
     advice = reporter is not None and reporter.advice_only is True
     if advice and reporter.lead_title:
         # A plan can be right for one lead and out of scope for another.
@@ -689,7 +697,7 @@ def _review(folder, snapshot, architect, draft, command, *, consult=False, saved
         brief_hash = digest(brief.read_text(encoding="utf-8"))
         if snapshot is None:
             notes = None
-        context = [run, architect, draft, hashes, consult, brief_hash, snapshot is not None,
+        context = [run, architect, draft, hashes, consult, wording_only, brief_hash, snapshot is not None,
                    reporter is not None, notes, workers]
         if advice:
             provider = {"model": MODEL, "effort": EFFORT} if fallback else ADVISOR
@@ -758,6 +766,9 @@ def _review(folder, snapshot, architect, draft, command, *, consult=False, saved
             # Named for what it is, like the worker lists above.
             payload["draft_times_later_than_now_or_with_a_digit_left_open"] = [text for text, _ in unreached]
         allowed = {"check", "reconsider", "ask_owner", "proceed" if consult else "reply"}
+        if wording_only:
+            payload["mode"] = "wording only"
+            allowed = {"reply"}
         payload["response_format"] = "Return one JSON string field: " + ", ".join(sorted(allowed))
         topics = state.get("report_topics", []) if session else []
         if reporter:
@@ -790,9 +801,13 @@ def _review(folder, snapshot, architect, draft, command, *, consult=False, saved
             if (isinstance(finding, dict) and set(finding) == {"topic", "finding"}
                     and all(isinstance(v, str) and v.strip() and "\x00" not in v for v in finding.values())
                     and len(finding["topic"]) <= 120 and len(finding["finding"]) <= FINDING_LIMIT):
-                pending.append({**finding, "advisor": "Fable" if advice and not fallback else "Astra",
-                                "run": snapshot["thread"].get("activeRunId") if snapshot else None,
-                                "draft_path": str(source)})
+                if reporter.local_only is True:
+                    # The receiving architect can act on the finding here. Never wake itself.
+                    result["local_finding"] = finding
+                else:
+                    pending.append({**finding, "advisor": "Fable" if advice and not fallback else "Astra",
+                                    "run": snapshot["thread"].get("activeRunId") if snapshot else None,
+                                    "draft_path": str(source)})
             else:
                 print("Discarded malformed optional advisor case", file=sys.stderr)
         state = {
@@ -813,7 +828,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("architect", nargs="?", default="Architect", help="optional attribution for existing callers")
     parser.add_argument("--consult", action="store_true", help="privately review a direction before acting")
-    parser.add_argument("--advise", action="store_true", help="require a registered private advisor, never a writer")
+    parser.add_argument("--advise", action="store_true", help="require a project architect, never a writer")
     args = parser.parse_args()
     thread = os.environ.get("T3CODE_THREAD_ID")
     if not thread:
@@ -843,9 +858,9 @@ def main():
             reporter = CaseReporter.for_parent(home, thread)
         except (ImportError, OSError, ValueError, KeyError, sqlite3.Error):
             reporter = None
-        if args.advise and (not reporter or not reporter.advice_only or snapshot is None):
-            raise RuntimeError("The private advisor needs the registered lead and its owner history.")
         advice = reporter is not None and reporter.advice_only
+        if (args.advise and not advice) or (advice and snapshot is None):
+            raise RuntimeError("The private advisor needs a project architect and its owner history.")
         if advice:
             try:
                 reporter.observe()
@@ -856,12 +871,20 @@ def main():
         result = review(folder, snapshot, args.architect, draft, None if advice else codex_command(home),
                         consult=args.consult, saved_draft=source, reporter=reporter, notes=notes,
                         workers=stopped, running=running)
+        if advice and reporter.needs_writer and not (args.consult or args.advise):
+            # The existing Claude writer handles wording. Only the advisor can file a case.
+            private = {k: v for k, v in result.items() if k in RESULT_KINDS or k == "local_finding"}
+            stopped, running = seat_workers(home, thread)
+            result = review(folder / "writer", snapshot, args.architect, draft, codex_command(home),
+                            notes=notes, workers=stopped, running=running, wording_only=True)
+            result = {**result, "private_advice": private}
+            advice = False
         late = arrived_since(home, thread, snapshot)
         if late:
             result = {**result, "owner_wrote_while_this_was_written": late}
         if advice:
             print(json.dumps({k: v for k, v in result.items()
-                              if k in RESULT_KINDS or k == "owner_wrote_while_this_was_written"}))
+                              if k in RESULT_KINDS or k in ("local_finding", "owner_wrote_while_this_was_written")}))
             return
         # Never stored with the result: a repeated draft gets the present clock.
         now = datetime.now(timezone.utc)

@@ -25,17 +25,15 @@ collection nor project-local source files are patched.
 
 The workflow registry’s optional `architectProfile.delegation` passage points to the global model and effort lines. Existing T3 parents get a changed passage on their next prompt and again on resume or compaction. This includes ordinary Codex leads without a project reminder. It confers no writer or advisor role.
 
-## Private advice for Codex art leads
+## The project architect’s advisor
 
-Before replying to the owner, the Visuals and Models leads consult Fable once via `SLOT_LANE=light ~/.local/bin/qq-job -- python3 -I ~/projects/qq-workflows/skills/t3-openspec-architect/scripts/astra_reply.py --advise`. For sustained work, set or reuse a goal for the requested result in play and how to verify it. After corrections, check what is still owed before closing. Send the draft, decisive evidence and any continuation on stdin. The lead decides.
+Before replying, each project architect consults [Fable 5.2 high](../skills/t3-openspec-architect/references/art-advisor.md) once. Send the draft, decisive evidence and what continues. The architect decides. Codex leads use the installed `scripts/astra_reply.py --advise` with input on stdin and write their own replies. An existing Claude architect’s reply helper includes the advice. Workers and reviewers have no advisor step.
 
-The [advisor](../skills/t3-openspec-architect/references/art-advisor.md) uses routed Fable 5.2 high. Only a refusal with exhausted Fable routes permits Astra 6.3 high for that call. The next consultation tries Fable again. A provider change starts fresh from the owner’s words and recent goal observations. The existing report timer samples changes between replies without calling a model. It can miss changes between samples.
+A goal for sustained work names the requested outcome and how to demonstrate it. When a candidate fails, carry the reason into the next authorized attempt in the same turn. If the owner commissioned a review alone, the review completes it. Respect a pause, blocker or decision reserved for the owner.
 
-For example, when the owner wants an outfit fitted, a sleeve comparison is progress. The goal covers the assembled outfit against the chosen drawing in the game. If the owner commissioned only the comparison, delivering it finishes that assignment. A genuine dependency, pause or change of direction takes precedence.
+The helper can return `proceed`, `check`, `reconsider` or `ask_owner`. Only a refusal with all routed Fable options exhausted permits Astra 6.3 high for that consultation. Next time try Fable first. A provider change rebuilds context from the owner’s words and recent goal observations. The report timer samples goal changes without calling a model and can miss changes between samples. Report failures privately and keep the work moving.
 
-The advisor returns `proceed` unless a concrete concern warrants `check`, `reconsider` or `ask_owner`. Any answer can carry a private report to Workflows. The artist and independent reviewer have no advisor step. A preview still needs no art review. If the advisor is unavailable, raise the failure privately with Workflows and keep the work moving.
-
-On infer1, `architectProfile.codexAdvisors` in the workflow registry maps exact lead thread IDs to project IDs under `threads` and supplies the short reminder under `passages`. The active provider and selected provider must agree on a Codex parent using 6.3 Astra. A handover re-evaluates the role. Register a successor explicitly. The helper rejects `--advise` without this binding or owner history. A changed role starts a new advisor context from the owner's own messages. The same private case queue serves both roles.
+On each host set `architectProfile.projectAdvisors` in the workflow registry with the local No project ID in `scratchProject` and the Codex reminder in `passages`. This replaces the two-seat `codexAdvisors` mapping. Each current Codex project parent or installed Claude architect gets its own advisor. The active session, provider, project and lineage are checked again on transfer. Workers, scratch threads and excluded projects stay outside the role. The Workflows inbox sees its own findings locally so it cannot send itself a new turn.
 
 ## Astra writes every Fable and Opus reply
 
@@ -52,7 +50,7 @@ removed, so a routing change checks it on every host that runs architects.
 Each parent conversation gets its own saved Codex session.
 The helper reads the owner's mobile and web messages from the parent’s T3 history. For answers to T3 questions, it matches the resolved question in that same thread and keeps the lead’s question separate from the owner’s words. It supplies recent originals, recalls earlier excerpts relevant to the draft and sends new words on subsequent calls. Heavy worker traffic does not displace that history. A changed history or a long accumulation of architect drafts starts a fresh owner-based context between decisions. If the history is temporarily unavailable the writer gets that limitation explicitly.
 
-Existing Opus and Fable architects share the same role. Use the same writer privately with `--consult` before a consequential assignment or another costly round. It can clear the direction, challenge its fit with the owner's intent, request a factual check, or write a focused question when only the owner can settle a consequential preference. The architect acts on the result and owns technical decisions. Independent work continues during an owner decision. Routine work needs no extra advisor turn. In either mode Astra can attach a private workflow finding. The helper queues it locally, a separate delivery job routes it to the configured Workflows inbox, and the architect receives the ordinary answer. Workflows verifies what happened before proposing a change. See the [architect instructions](t3-architect-instructions.md).
+Use `--consult` for private advice before consequential assignments. The normal Claude helper returns `private_advice` beside the separate Astra wording. Only the advisor files private cases with Workflows. See the [architect instructions](t3-architect-instructions.md).
 
 ## Start a conversation
 

@@ -1,5 +1,6 @@
 """Owner provenance, memory across turns, and the two advisor entry points."""
 import importlib.util
+import io
 import json
 import sqlite3
 import tempfile
@@ -126,6 +127,45 @@ class ReplyTest(unittest.TestCase):
         self.invoke.return_value = ("separate", '{"reply":"I will do it."}', {})
         with self.assertRaisesRegex(ValueError, "advisor result"):
             astra.review(self.folder, self.snap, "Visuals", "writer", [], reporter=reporter)
+
+    def test_inbox_handles_its_own_finding_without_waking_itself(self):
+        reporter = astra.CaseReporter(self.folder, "inbox", advice_only=True, local_only=True)
+        case = {"topic":"lost outcome", "finding":"The work stopped at the first rejected option."}
+        self.invoke.return_value = ("s",json.dumps({"reconsider":"Continue the trial.","workflow_case":case}),{})
+        with patch.object(reporter, "enqueue") as send:
+            result = astra.review(self.folder, self.snap, "Inbox", "ready", None, reporter=reporter)
+            self.assertEqual(result["local_finding"], case)
+            self.assertEqual(json.loads((self.folder/"state.json").read_text())["pending_findings"], [])
+            send.assert_not_called()
+
+    def test_claude_receives_advice_separately_from_wording(self):
+        reporter = astra.CaseReporter(self.folder, "lead", advice_only=True, needs_writer=True,
+                                      goal={"status":"unknown"})
+        case = {"topic":"lost goal", "finding":"The design paused at a rejected candidate."}
+        self.invoke.side_effect = [
+            ("advisor",json.dumps({"reconsider":"Test a replacement.","workflow_case":case}),{}),
+            ("writer",'{"reply":"The candidate is withdrawn."}',{})]
+        output = io.StringIO()
+        with (patch.object(astra.CaseReporter,"for_parent",return_value=reporter),
+              patch.dict(astra.os.environ,T3CODE_THREAD_ID="lead",T3CODE_HOME=str(self.folder)),
+              patch.object(astra.sys,"argv",["astra_reply.py"]),
+              patch.object(astra.sys,"stdin",io.TextIOWrapper(io.BytesIO(b"candidate withdrawn"))),
+              patch.object(astra.sys,"stdout",output),
+              patch.object(astra,"conversation",return_value=self.snap),
+              patch.object(astra,"owner_notes",return_value=None),
+              patch.object(astra,"seat_workers",return_value=(None,None)),
+              patch.object(astra,"codex_command",return_value=["writer"]),
+              patch.object(reporter,"enqueue") as send):
+            astra.main()
+        result = json.loads(output.getvalue())
+        self.assertEqual(result["private_advice"], {"reconsider":"Test a replacement."})
+        self.assertEqual(result["reply"], "The candidate is withdrawn.")
+        self.assertEqual([c.kwargs["brief"] for c in self.invoke.call_args_list],[astra.ADVICE,astra.BRIEF])
+        self.assertNotEqual(*[c.args[1] for c in self.invoke.call_args_list])
+        self.assertEqual(self.payload["mode"], "wording only")
+        self.assertEqual(self.payload["response_format"], "Return one JSON string field: reply")
+        send.assert_called_once()
+        self.assertEqual(send.call_args.args[0]["advisor"],"Fable")
 
     def test_advice_attribution_precedes_cache_lookup(self):
         reporter = Mock(advice_only=True, history=[], thread="art", lead_title=None, goal=None)
