@@ -736,6 +736,22 @@ def finish_question(payload, messages):
     payload["decision"] = FINISH_DECISION
 
 
+def finish_response(result, goal):
+    """Return the decision to the lead without changing or caching the advisor's words."""
+    if "reconsider" not in result and "check" not in result:
+        return result
+    decision = {
+        "before_stopping": (
+            "If the owner's concern still stands, continue and verify the repair. "
+            "Disclosing a miss leaves it open. If you disagree, record what in the outgoing "
+            "result answers the objection. A review covers only what was seen. "
+            "Respect a pause, blocker or owner decision.")
+    }
+    if goal and goal.get("status") == "active" and goal.get("objective"):
+        decision["objective"] = goal["objective"]
+    return {**result, "lead_decision": decision}
+
+
 def _review(folder, snapshot, architect, draft, command, *, consult=False, saved_draft=None, reporter=None,
             notes=None, workers=None, running=None, fallback=False, wording_only=False, finish=False):
     advice = reporter is not None and reporter.advice_only is True
@@ -938,9 +954,11 @@ def main():
         result = review(folder, snapshot, args.architect, draft, None if advice else codex_command(home),
                         consult=args.consult, saved_draft=source, reporter=reporter, notes=notes,
                         workers=stopped, running=running, finish=args.finish)
+        if args.finish:
+            result = finish_response(result, reporter.goal)
         if advice and reporter.needs_writer and not (args.consult or args.advise):
             # The existing Claude writer handles wording. Only the advisor can file a case.
-            private = {k: v for k, v in result.items() if k in RESULT_KINDS or k == "local_finding"}
+            private = {k: v for k, v in result.items() if k in RESULT_KINDS or k in ("local_finding", "lead_decision")}
             stopped, running = seat_workers(home, thread)
             result = review(folder / "writer", snapshot, args.architect, draft, codex_command(home),
                             notes=notes, workers=stopped, running=running, wording_only=True)
@@ -951,7 +969,7 @@ def main():
             result = {**result, "owner_wrote_while_this_was_written": late}
         if advice:
             print(json.dumps({k: v for k, v in result.items()
-                              if k in RESULT_KINDS or k in ("local_finding", "owner_wrote_while_this_was_written")}))
+                              if k in RESULT_KINDS or k in ("local_finding", "owner_wrote_while_this_was_written", "lead_decision")}))
             return
         # Never stored with the result: a repeated draft gets the present clock.
         now = datetime.now(timezone.utc)

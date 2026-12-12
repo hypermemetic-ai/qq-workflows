@@ -331,22 +331,47 @@ class ReplyTest(unittest.TestCase):
             astra.review(self.folder, self.snap, "Writer", "Done", [], finish=True)
         self.assertEqual(self.invoke.call_count, 1)
 
-    def test_finish_flag_reuses_the_single_private_consultation(self):
-        r = astra.CaseReporter(self.folder, "lead", advice_only=True, goal={"status":"active"})
-        verdict = {"ready":"The owner commissioned only the matched views and both are supplied."}
+    def consult_lead(self, verdict, *flags):
+        r = astra.CaseReporter(self.folder, "lead", advice_only=True,
+                               goal={"status":"active", "objective":"Resolve the whole standing fit."})
         self.invoke.return_value = ("session", json.dumps(verdict), {})
         output = io.StringIO()
         with (patch.object(astra.CaseReporter, "for_parent", return_value=r),
               patch.dict(astra.os.environ, T3CODE_THREAD_ID="lead", T3CODE_HOME=str(self.folder)),
-              patch.object(astra.sys, "argv", ["astra_reply.py", "--advise", "--finish"]),
+              patch.object(astra.sys, "argv", ["astra_reply.py", "--advise", *flags]),
               patch.object(astra.sys, "stdin", io.TextIOWrapper(io.BytesIO(b"Both views supplied."))),
               patch.object(astra.sys, "stdout", output),
               patch.object(astra, "conversation", return_value=self.snap),
               patch.object(astra, "owner_notes", return_value=None)):
             astra.main()
-        self.assertEqual(json.loads(output.getvalue()), verdict)
+        return json.loads(output.getvalue())
+
+    def test_finish_flag_reuses_the_single_private_consultation(self):
+        verdict = {"ready":"The owner commissioned only the matched views and both are supplied."}
+        self.assertEqual(self.consult_lead(verdict, "--finish"), verdict)
         self.assertEqual(self.payload["mode"], "proposed completion")
         self.invoke.assert_called_once()
+
+    def test_challenged_finish_returns_the_actual_goal_even_on_replay(self):
+        verdict = {"reconsider":"The reader saw the earlier sleeve. The new cuff still pulls."}
+        result = self.consult_lead(verdict, "--finish")
+        self.assertEqual(result["reconsider"], verdict["reconsider"])
+        self.assertEqual(result["lead_decision"]["objective"], "Resolve the whole standing fit.")
+        self.assertIn("outgoing result", result["lead_decision"]["before_stopping"])
+        self.assertEqual(self.consult_lead(verdict, "--finish"), result)
+        self.invoke.assert_called_once()
+        self.assertNotIn("lead_decision", self.payload)
+
+    def test_progress_advice_has_no_completion_instruction(self):
+        verdict = {"reconsider":"Compare both sleeves."}
+        self.assertEqual(self.consult_lead(verdict), verdict)
+
+    def test_decision_cannot_revive_a_cleared_goal_or_override_a_question(self):
+        goal = {"status":"none", "objective":"An obsolete request."}
+        check = astra.finish_response({"check":"Which version was shown?"}, goal)
+        self.assertNotIn("objective", check["lead_decision"])
+        question = {"ask_owner":"Which of these different directions?"}
+        self.assertEqual(astra.finish_response(question, goal), question)
 
     def test_private_case_survives_interrupted_handoff(self):
         reporter = Mock()
