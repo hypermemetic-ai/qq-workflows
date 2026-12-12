@@ -10,7 +10,26 @@ Use [one fresh look](../creative-review.md) on the assembled proposal. Ask how t
 
 Keep the framing and light fixed. If the pose changes, compare the underlying figure from the design’s angle before fitting it. Use visible landmarks where clothing hides the body. Check the dressed result from both seats.
 
-The review covers the version seen. After a repair the lead can switch between the reviewed and outgoing frames beside the design. Follow the change beyond the part edited. A sleeve can hang better because the hand moved away from the chest. In the completion consultation name both versions, what held up against the earlier work and what still falls short. Continue on a visible miss within the brief.
+The review covers the version seen. In the completion consultation name what changed afterward, what held up against the earlier work and what still falls short. Continue on a visible miss within the brief.
+
+## Comparing a fitting
+
+A sleeve can hang better because the hand moved away from the chest. Keep the last version shown to the owner, even if rejected, and the one the reader saw. Compare each with the actual outgoing build. Lead with the owner's open concerns beside the design. Bring back stronger earlier details that both recent versions might have lost.
+
+For a held pose, [fit_check.py](fit_check.py) uses Python 3.11+ to read a v2 pose and a 120 Hz game export with camera and joint positions. Record each version once using its own files. Save matching frames from both seats. Keep the snapshots with the sheet.
+
+```sh
+python3 -I fit_check.py record outgoing --pose guard.json --rows rows.json --tick 430 \
+  --fixed player ./player --fixed replay round.bin --asset mesh fighter.mesh \
+  --view front front.png --view back back.png
+python3 -I fit_check.py compare outgoing --seen shown --reviewed read \
+  --design drawing.png --sheet comparison --concern 'How does the sleeve hang?' front \
+  --strength 'Knot and belt line' belt.png front@386,485,328,201
+```
+
+Use whichever baselines exist. Add fixed inputs for lighting or other controls. Check that the captures actually use those files. Optional `@x,y,width,height` on a view or earlier PNG frames a detail in pixels. Open `comparison/index.html` locally. Each detail links to the full picture.
+
+Exit 2 means the comparison could not be made. Exit 3 lists differences in authored channels, played positions or file hashes. Account for changed joints in the handoff, keeping deliberate changes with their reason and repairing unintended ones. Exit 0 means the recorded inputs match. Both versions can still miss the drawing.
 
 <a id="assemble-parallel-garment-changes"></a>
 

@@ -8,6 +8,8 @@ For a new look, try a sketch first. If a game inspired it, study what creates th
 
 For a fitted outfit, study the intended hang before changing the cut. Compare the design with real cloth in a similar pose. Where does it pull taut, buckle or fall free? Vary the suspected cause of the main fold on the same pose. Judge the whole outline.
 
+Before showing a fit or stance, [compare the outgoing pose](review.md#comparing-a-fitting) with the last one shown and the one reviewed. Trace unexpected movement back to its source.
+
 Let the rig carry the fit into new poses. Repair a bad attachment once or edit the garment on the posed body. Drape only where the hang is unknown. Check a shared correction in a pose that loads it differently. Keep cloth still when the body holds and preserve chosen exceptions.
 
 ## At the bench
