@@ -24,7 +24,7 @@ FINDING_LIMIT = 4000
 # Refresh from the owner timeline after a long run of architect drafts. Finish
 # the current decision first, so a private challenge retains its context.
 DRAFT_REFRESH_CHARS = 32000
-RESULT_KINDS = ("reply", "check", "reconsider", "ask_owner", "proceed")
+RESULT_KINDS = ("reply", "check", "reconsider", "ask_owner", "proceed", "ready")
 
 # The most recent owner messages sent whole when an advisor session starts;
 # anything earlier arrives only as word-matched excerpts. Busy seats' last
@@ -677,9 +677,26 @@ def review(folder, snapshot, architect, draft, command, **options):
         return _review(folder, snapshot, architect, draft, direct, fallback=True, **options)
 
 
+def finish_question(payload, messages):
+    payload["mode"] = "proposed completion"
+    # A resumed conversation usually has no new owner text. Put the owner's
+    # own words next to the proposed substitution for the original brief.
+    if messages and not payload["owner_messages"]:
+        payload["latest_owner_message_again"] = excerpt(messages[-1], 2400)
+    payload["decision"] = (
+        "The lead proposes to stop here. What did the owner ask to have resolved? "
+        "Compare each material concern with the evidence in the whole result. "
+        "An active goal, passing checks and work since your last objection do not settle that question. "
+        "If the lead narrowed the outcome or left a material concern unaccounted for, "
+        "identify it and what would resolve it. Respect an explicitly limited assignment. "
+        "Use ready only with a short reason the evidence justifies ending the work.")
+
+
 def _review(folder, snapshot, architect, draft, command, *, consult=False, saved_draft=None, reporter=None,
-            notes=None, workers=None, running=None, fallback=False, wording_only=False):
+            notes=None, workers=None, running=None, fallback=False, wording_only=False, finish=False):
     advice = reporter is not None and reporter.advice_only is True
+    if finish and (not advice or snapshot is None or wording_only):
+        raise ValueError("Completion advice requires a project architect and owner history.")
     if advice and reporter.lead_title:
         # A plan can be right for one lead and out of scope for another.
         architect = reporter.lead_title
@@ -701,7 +718,7 @@ def _review(folder, snapshot, architect, draft, command, *, consult=False, saved
                    reporter is not None, notes, workers]
         if advice:
             provider = {"model": MODEL, "effort": EFFORT} if fallback else ADVISOR
-            context.extend([provider, reporter.goal, reporter.history])
+            context.extend([provider, reporter.goal, reporter.history, finish])
             if state.get("advisor") != provider:
                 state = {"pending_findings": state.get("pending_findings", [])}
         key = digest(json.dumps(context))
@@ -713,7 +730,7 @@ def _review(folder, snapshot, architect, draft, command, *, consult=False, saved
         # Discard the mixed-message legacy context, or a session whose transcript
         # was edited or rolled back. A temporary read failure cannot assert intent.
         last_result = state.get("result", {})
-        settled = "reply" in last_result or "proceed" in last_result
+        settled = any(k in last_result for k in ("reply", "proceed", "ready"))
         if (snapshot is None or state.get("brief_hash") != brief_hash
                 or hashes[:len(previous)] != previous
                 or (settled and state.get("draft_chars", 0) >= DRAFT_REFRESH_CHARS)):
@@ -766,6 +783,10 @@ def _review(folder, snapshot, architect, draft, command, *, consult=False, saved
             # Named for what it is, like the worker lists above.
             payload["draft_times_later_than_now_or_with_a_digit_left_open"] = [text for text, _ in unreached]
         allowed = {"check", "reconsider", "ask_owner", "proceed" if consult else "reply"}
+        if finish:
+            finish_question(payload, messages)
+            allowed.remove("proceed")
+            allowed.add("ready")
         if wording_only:
             payload["mode"] = "wording only"
             allowed = {"reply"}
@@ -829,6 +850,7 @@ def main():
     parser.add_argument("architect", nargs="?", default="Architect", help="optional attribution for existing callers")
     parser.add_argument("--consult", action="store_true", help="privately review a direction before acting")
     parser.add_argument("--advise", action="store_true", help="require a project architect, never a writer")
+    parser.add_argument("--finish", action="store_true", help="assess ending the assignment in this consultation")
     args = parser.parse_args()
     thread = os.environ.get("T3CODE_THREAD_ID")
     if not thread:
@@ -859,7 +881,7 @@ def main():
         except (ImportError, OSError, ValueError, KeyError, sqlite3.Error):
             reporter = None
         advice = reporter is not None and reporter.advice_only
-        if (args.advise and not advice) or (advice and snapshot is None):
+        if ((args.advise or args.finish) and not advice) or (advice and snapshot is None):
             raise RuntimeError("The private advisor needs a project architect and its owner history.")
         if advice:
             try:
@@ -870,7 +892,7 @@ def main():
         stopped, running = (None, None) if advice else seat_workers(home, thread)
         result = review(folder, snapshot, args.architect, draft, None if advice else codex_command(home),
                         consult=args.consult, saved_draft=source, reporter=reporter, notes=notes,
-                        workers=stopped, running=running)
+                        workers=stopped, running=running, finish=args.finish)
         if advice and reporter.needs_writer and not (args.consult or args.advise):
             # The existing Claude writer handles wording. Only the advisor can file a case.
             private = {k: v for k, v in result.items() if k in RESULT_KINDS or k == "local_finding"}
