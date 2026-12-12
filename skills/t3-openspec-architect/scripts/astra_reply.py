@@ -715,19 +715,25 @@ def review(folder, snapshot, architect, draft, command, **options):
         return _review(folder, snapshot, architect, draft, direct, fallback=True, **options)
 
 
+FINISH_DECISION = (
+    "The lead proposes to stop here. What did the owner ask to have resolved? "
+    "Compare each material concern with the evidence in the whole result. "
+    "An active goal, passing checks and work since your last objection do not settle that question. "
+    "For a visual judgment, which version was reviewed and which will the owner see? "
+    "If only measurements or an earlier review support the claim, ask what the lead saw "
+    "comparing the outgoing version with the design and the earlier strengths at risk. "
+    "If the lead narrowed the outcome or left a material concern unaccounted for, "
+    "identify it and what would resolve it. Respect an explicitly limited assignment. "
+    "Use ready only with a short reason the evidence justifies ending the work.")
+
+
 def finish_question(payload, messages):
     payload["mode"] = "proposed completion"
     # A resumed conversation usually has no new owner text. Put the owner's
     # own words next to the proposed substitution for the original brief.
     if messages and not payload["owner_messages"]:
         payload["latest_owner_message_again"] = excerpt(messages[-1], 2400)
-    payload["decision"] = (
-        "The lead proposes to stop here. What did the owner ask to have resolved? "
-        "Compare each material concern with the evidence in the whole result. "
-        "An active goal, passing checks and work since your last objection do not settle that question. "
-        "If the lead narrowed the outcome or left a material concern unaccounted for, "
-        "identify it and what would resolve it. Respect an explicitly limited assignment. "
-        "Use ready only with a short reason the evidence justifies ending the work.")
+    payload["decision"] = FINISH_DECISION
 
 
 def _review(folder, snapshot, architect, draft, command, *, consult=False, saved_draft=None, reporter=None,
@@ -756,7 +762,8 @@ def _review(folder, snapshot, architect, draft, command, *, consult=False, saved
                    reporter is not None, notes, workers]
         if advice:
             provider = {"model": MODEL, "effort": EFFORT} if fallback else ADVISOR
-            context.extend([provider, reporter.goal, reporter.history, finish])
+            # A previous ready verdict answered the question in force at the time.
+            context.extend([provider, reporter.goal, reporter.history, FINISH_DECISION if finish else False])
             if state.get("advisor") != provider:
                 state = {"pending_findings": state.get("pending_findings", [])}
         key = digest(json.dumps(context))

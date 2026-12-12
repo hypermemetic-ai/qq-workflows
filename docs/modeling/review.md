@@ -6,9 +6,11 @@ Use the intended renderer, camera and size. Compare the whole character to the d
 
 ## Running an independent review
 
-Use [one fresh look](../creative-review.md) for a finished candidate. Ask what comes across in play and what creates that impression. When the owner has rejected a similar version, bring it back after the first look. What visibly changed where they saw the problem? A favourite can still miss the brief.
+Use [one fresh look](../creative-review.md) on the assembled proposal. Ask how the figure stands and reads beside the design. Then bring back a stronger earlier example or a rejected version. What survived? What still misses?
 
-Match light, pose and scale with neutral labels. If the difference disappears in play, keeping the control is fine.
+Keep the framing and light fixed. If the pose changes, compare the underlying figure from the design’s angle before fitting it. Use visible landmarks where clothing hides the body. Check the dressed result from both seats.
+
+The review covers the version seen. After a repair the lead can switch between the reviewed and outgoing frames beside the design. Follow the change beyond the part edited. A sleeve can hang better because the hand moved away from the chest. In the completion consultation name both versions, what held up against the earlier work and what still falls short. Continue on a visible miss within the brief.
 
 <a id="assemble-parallel-garment-changes"></a>
 
