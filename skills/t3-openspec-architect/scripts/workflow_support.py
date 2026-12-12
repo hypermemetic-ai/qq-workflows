@@ -150,24 +150,31 @@ def inbox_rows(home, config, db):
     return [(key, body, closed.get(key)) for key, body in rows]
 
 
-def architect_passages(home, db, thread, session, profile):
-    """Only a parent running the configured T3 architect profile gets its reminders."""
+def architect_binding(home, db, thread, session, profile):
+    """Bind reminders to the active parent. Codex advice never imports the Claude writer."""
     row = db.execute("""
         SELECT t.provider_instance_id, p.provider_instance_id, t.project_id,
-               json_extract(p.payload_json, '$.nativeThreadRef.nativeId')
+               json_extract(p.payload_json, '$.nativeThreadRef.nativeId'),
+               json_extract(t.payload_json, '$.modelSelection.model')
           FROM orchestration_v2_projection_threads t JOIN orchestration_v2_projection_provider_threads p
             ON p.provider_thread_id=t.active_provider_thread_id AND p.thread_id=t.thread_id
          WHERE t.thread_id=? AND t.deleted_at IS NULL AND t.archived_at IS NULL
            AND coalesce(json_extract(t.payload_json, '$.lineage.relationshipToParent'), '') != 'subagent'
         """, (thread,)).fetchone()
     if not row or row[0] != row[1] or row[2] in profile.get('excludedProjects', []):
-        return []
+        return None, []
     if session and row[3] and row[3] != session:
-        return []
+        return None, []
     settings = json.loads((home / "userdata/settings.json").read_text(encoding="utf-8-sig"))
     instance = settings.get("providerInstances", {}).get(row[0], {})
+    if instance.get("driver") == "codex":
+        advice = profile.get("codexAdvisors", {})
+        if (row[2] and row[3] and row[4] == "gpt-6.3-astra"
+                and advice.get("threads", {}).get(thread) == row[2]):
+            return "advice", advice["passages"]
+        return None, []
     if instance.get("driver") != "claudeAgent":
-        return []
+        return None, []
     args = shlex.split(instance.get("config", {}).get("launchArgs", ""))
     selected = ""
     for i, arg in enumerate(args):
@@ -176,8 +183,12 @@ def architect_passages(home, db, thread, session, profile):
         elif arg.startswith("--append-system-prompt-file="):
             selected = arg.split("=", 1)[1]
     if not selected or Path(selected).resolve() != Path(profile["path"]).resolve():
-        return []
-    return profile["passages"]
+        return None, []
+    return "writer", profile["passages"]
+
+
+def architect_passages(home, db, thread, session, profile):
+    return architect_binding(home, db, thread, session, profile)[1]
 
 
 def actor_sources(home, db, config, bound, thread, session, lifecycle):
