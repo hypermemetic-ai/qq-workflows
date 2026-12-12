@@ -243,8 +243,11 @@ ordinary user's T3 shell. This checks the installed route and registered
 passages and exercises the directory used for delivery receipts.
 
 After installing the skill, run `scripts/install-workflow-hooks.py` with the
-host's Python. Use `--codex-home` for each routed account and `--check` to
-verify installation. In Codex review and trust the two workflow hook definitions.
+host's Python and `--codex-home` for each routed home. Review the two workflow
+hooks in Codex for each home. Trust follows the path even when homes share a
+file. After installation or a home switch, repeat with `--check`. It also checks
+T3's selected Codex home and reads enabled and trusted status without changing
+either. Confirm delivery on the next normal turn with the session receipt.
 Claude settings also get `owner_notes.py hook` as its own `SessionStart` entry
 (matcher `^compact$`): after a compaction it points the seat to the owner's
 whole words and lists the thread's open owner notes.

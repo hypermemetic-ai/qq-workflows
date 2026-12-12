@@ -2,6 +2,7 @@
 reminder after a Claude compaction, the notice that a worker has stopped, and Claude's check
 that a worker instruction gives no time the clock has not reached."""
 import argparse
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,72 @@ import tempfile
 
 
 SEND_TOOLS = "^mcp__t3-code__(t3_thread_send|delegate_task)$"
+SESSION_MATCHER = "^(startup|resume|compact|fork|clear)$"
+
+
+async def codex_hooks(binary, folder):
+    """Ask a private stdio server how Codex sees this home. No thread or turn."""
+    server = await asyncio.create_subprocess_exec(
+        binary, "app-server", env={**os.environ, "CODEX_HOME": str(folder)},
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, limit=4 * 1024 * 1024)
+
+    async def request(method, params, number=None):
+        message = {"method": method, "params": params}
+        if number:
+            message["id"] = number
+        server.stdin.write(json.dumps(message).encode() + b"\n")
+        await server.stdin.drain()
+        if number:
+            while line := await server.stdout.readline():
+                reply = json.loads(line)
+                if reply.get("id") == number and "method" not in reply:
+                    if "error" in reply:
+                        raise ValueError(f"Codex {method} failed for {folder}: {reply['error']['message']}")
+                    return reply["result"]
+            raise ValueError(f"Codex ended before {method} replied for {folder}")
+
+    try:
+        await request("initialize", {"clientInfo": {"name": "workflow_check", "version": "1"},
+                                     "capabilities": {"experimentalApi": True}}, 1)
+        await request("initialized", {})
+        result = await request("hooks/list", {"cwds": [str(Path.cwd())]}, 2)
+        return [hook for row in result["data"] for hook in row["hooks"]]
+    finally:
+        server.stdin.close()
+        try:
+            await asyncio.wait_for(server.wait(), 4)
+        except asyncio.TimeoutError:
+            server.kill()
+            await server.wait()
+
+
+async def check_codex(home, folders, command):
+    settings = home / "userdata/settings.json"
+    data = json.loads(settings.read_text(encoding="utf-8-sig")) if settings.is_file() else {}
+    config = data.get("providerInstances", {}).get("codex", {}).get("config", {})
+    selected = config.get("shadowHomePath") or config.get("homePath")
+    # Trust keys contain the logical home, even when hooks.json is a symlink.
+    paths = [Path(selected)] if selected else []
+    for folder in dict.fromkeys(p.expanduser().absolute() for p in paths + folders):
+        source = folder / "hooks.json"
+        install(source, command, True)
+        try:
+            hooks = await asyncio.wait_for(codex_hooks(config.get("binaryPath") or "codex", folder), 12)
+        except asyncio.TimeoutError:
+            raise ValueError(f"Timed out checking Codex hooks in {folder}") from None
+        problems = []
+        for event, matcher in (("sessionStart", SESSION_MATCHER), ("userPromptSubmit", None)):
+            matches = [h for h in hooks if h.get("command") == command and h.get("eventName") == event
+                       and h.get("matcher") == matcher and Path(h.get("sourcePath") or "") == source]
+            if len(matches) != 1:
+                problems.append(f"{event} has {len(matches)} matching commands")
+            elif not matches[0].get("enabled"):
+                problems.append(f"{event} disabled")
+            elif matches[0].get("trustStatus") != "trusted":
+                problems.append(f"{event} {matches[0].get('trustStatus') or 'trust unknown'}")
+        if problems:
+            raise ValueError(f"Review workflow hooks in Codex for {folder}: {', '.join(problems)}")
+        print(f"Codex reports both workflow hooks enabled and trusted for {folder}")
 
 
 def check_access(home, script):
@@ -46,7 +113,7 @@ def install(path, command, check, notes_command=None, watch_command=None, stamp_
     for event in ("SessionStart", "UserPromptSubmit"):
         group = {"hooks": [{"type": "command", "command": command, "timeout": 5}]}
         if event == "SessionStart":
-            group["matcher"] = "^(startup|resume|compact|fork|clear)$"
+            group["matcher"] = SESSION_MATCHER
         wanted.append((event, group, "workflow_support.py"))
     if notes_command:
         # Its own entry, so its output after compaction stays separate from the passages.
@@ -57,7 +124,7 @@ def install(path, command, check, notes_command=None, watch_command=None, stamp_
         for event in ("SessionStart", "UserPromptSubmit"):
             group = {"hooks": [{"type": "command", "command": watch_command, "timeout": 5}]}
             if event == "SessionStart":
-                group["matcher"] = "^(startup|resume|compact|fork|clear)$"
+                group["matcher"] = SESSION_MATCHER
             wanted.append((event, group, "worker_watch.py"))
     if stamp_guard:
         # Claude only: refuse a worker instruction that gives a time the clock has not reached.
@@ -72,7 +139,7 @@ def install(path, command, check, notes_command=None, watch_command=None, stamp_
         changed = True
         groups.append(group)
     if not changed:
-        print(f"Verified {path}")
+        print(f"Verified definitions in {path}")
         return
     if check:
         raise ValueError(f"workflow hooks are absent from {path}")
@@ -93,7 +160,7 @@ def install(path, command, check, notes_command=None, watch_command=None, stamp_
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--check", action="store_true")
+    mode.add_argument("--check", action="store_true", help="verify settings and Codex hook trust, including T3's active home")
     mode.add_argument("--check-access", action="store_true", help="verify the installed registry from the session user's shell")
     parser.add_argument("--codex-home", type=Path, action="append")
     args = parser.parse_args()
@@ -117,7 +184,11 @@ if __name__ == "__main__":
         # The owner-notes reminder follows a Claude compaction; Codex gets the passages only.
         install(Path(os.getenv("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "settings.json", command,
                 args.check, hook_command(notes), hook_command(watch), stamp_guard=True)
-        for folder in args.codex_home or [Path(os.getenv("CODEX_HOME") or Path.home() / ".codex")]:
-            install(folder / "hooks.json", command, args.check)
+        folders = args.codex_home or [Path(os.getenv("CODEX_HOME") or Path.home() / ".codex")]
+        if args.check:
+            asyncio.run(check_codex(home, folders, command))
+        else:
+            for folder in folders:
+                install(folder / "hooks.json", command, False)
     except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"{error}\n")
