@@ -352,6 +352,23 @@ class Support(unittest.TestCase):
             return module.CaseReporter.for_parent(self.home, name)
         self.assertTrue(recipient("a").advice_only)
         self.assertIsNone(recipient("a").lead_title)
+        self.assertEqual(recipient("a").goal, {"status":"unknown"})
+        self.db.execute("""INSERT INTO orchestration_v2_projection_provider_threads
+            VALUES ('a','{"goal":{"status":"active","objective":"Old work"}}','former','codex')""")
+        def read_goal(value):
+            self.db.execute("""UPDATE orchestration_v2_projection_provider_threads
+                SET payload_json=json_set(payload_json,'$.goal',json(?)) WHERE provider_thread_id='lead'""",
+                (json.dumps(value),))
+            self.db.commit()
+            return recipient("a").goal
+        self.assertEqual(read_goal(None), {"status":"none"})
+        self.assertEqual(read_goal({"status":"complete","objective":"Show a study"}), {"status":"complete"})
+        self.assertEqual(read_goal({"status":"new_state"}), {"status":"unknown"})
+        active = {"status":"active","objective":"Finish the jacket"}
+        self.assertEqual(read_goal(dict(active, tokensUsed=100)), active)
+        shortened = read_goal(dict(active, objective="begin " + "x"*2000 + " end"))["objective"]
+        self.assertLessEqual(len(shortened), 1200)
+        self.assertTrue(shortened.startswith("begin ") and shortened.endswith(" end"))
         self.db.execute("""UPDATE orchestration_v2_projection_threads
                               SET payload_json=json_set(payload_json,'$.title','[3SEN] models')
                             WHERE thread_id='a'""")

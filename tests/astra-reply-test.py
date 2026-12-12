@@ -104,7 +104,7 @@ class ReplyTest(unittest.TestCase):
 
     def test_advice_only_is_separate_from_writing_and_can_report_privately(self):
         self.review(answer={"reply": "Old reply."})
-        reporter = Mock(advice_only=True, thread="art", lead_title="[3SEN] visuals")
+        reporter = Mock(advice_only=True, thread="art", lead_title="[3SEN] visuals", goal=None)
         reporter.recent.return_value = []
         self.snap["thread"]["activeRunId"] = "current"
         self.invoke.return_value = ("separate", json.dumps({"reconsider": "The miss still folds early.",
@@ -128,7 +128,7 @@ class ReplyTest(unittest.TestCase):
             astra.review(self.folder, self.snap, "Visuals", "writer", [], reporter=reporter)
 
     def test_advice_attribution_precedes_cache_lookup(self):
-        reporter = Mock(advice_only=True, thread="art", lead_title=None)
+        reporter = Mock(advice_only=True, thread="art", lead_title=None, goal=None)
         reporter.recent.return_value = []
         self.invoke.return_value = ("session", '{"proceed":"proceed"}', {})
         def advise():
@@ -141,6 +141,21 @@ class ReplyTest(unittest.TestCase):
         self.assertEqual(self.invoke.call_args.args[2], "session")
         advise()
         self.assertEqual(self.invoke.call_count, 2)
+
+    def test_same_handoff_reconsidered_when_continuation_changes(self):
+        self.review(answer={"reply":"Progress"})
+        self.assertNotIn("lead_goal_at_last_sync", self.payload)
+        reporter = Mock(advice_only=True, thread="art", lead_title="Art")
+        reporter.recent.return_value = []
+        self.invoke.return_value = ("session", '{"proceed":"proceed"}', {})
+        for goal in ({"status":"complete"}, {"status":"active","objective":"Fit the sleeve"},
+                     {"status":"active","objective":"Fit the whole jacket"}):
+            reporter.goal = goal
+            calls = self.invoke.call_count
+            for _ in range(2):
+                astra.review(self.folder, self.snap, "Art", "Keep the sleeve", [], reporter=reporter)
+            self.assertEqual(self.invoke.call_count, calls + 1)
+            self.assertEqual(self.payload["lead_goal_at_last_sync"], goal)
 
     def test_private_case_survives_interrupted_handoff(self):
         reporter = Mock()

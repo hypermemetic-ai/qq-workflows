@@ -327,13 +327,34 @@ def sibling(name):
     return module
 
 
+def projected_goal(db, thread):
+    """Only the current provider's goal. Its status says nothing about owner acceptance."""
+    row = db.execute("""
+        SELECT json_type(p.payload_json, '$.goal'), json_extract(p.payload_json, '$.goal.status'),
+               json_extract(p.payload_json, '$.goal.objective')
+          FROM orchestration_v2_projection_threads t JOIN orchestration_v2_projection_provider_threads p
+            ON p.thread_id=t.thread_id AND p.provider_thread_id=t.active_provider_thread_id
+         WHERE t.thread_id=? AND p.provider_instance_id=t.provider_instance_id
+    """, (thread,)).fetchone()
+    if row and row[0] == "null":
+        return {"status": "none"}
+    if not row or row[1] not in ("active", "complete", "blocked", "paused", "usage_limited", "budget_limited"):
+        return {"status": "unknown"}
+    goal = {"status": row[1]}
+    if row[1] == "active" and isinstance(row[2], str):
+        # Keep the endpoint, which often comes last. Leave past objectives out.
+        goal["objective"] = row[2] if len(row[2]) <= 1200 else row[2][:600] + " … " + row[2][-590:]
+    return goal
+
+
 class CaseReporter:
     """The advisor can submit text only to this host's registered private route."""
-    def __init__(self, home, thread, *, advice_only=False, lead_title=None):
+    def __init__(self, home, thread, *, advice_only=False, lead_title=None, goal=None):
         self.home = home
         self.thread = thread
         self.advice_only = advice_only
         self.lead_title = lead_title
+        self.goal = goal
         self.reports = sibling("advisor_reports")
 
     @classmethod
@@ -343,17 +364,20 @@ class CaseReporter:
         if not config.get("architectProfile") or config["inbox"]["threadId"] == thread:
             return None
         title = None
+        goal = None
         with support.database(home) as db:
+            db.execute("BEGIN")
             role, passages = support.architect_binding(home, db, thread, None, config["architectProfile"])
             if not passages:
                 return None
             if role == "advice":
+                goal = projected_goal(db, thread)
                 row = db.execute("""SELECT json_extract(payload_json, '$.title')
                                       FROM orchestration_v2_projection_threads WHERE thread_id=?""",
                                  (thread,)).fetchone()
                 if row and isinstance(row[0], str):
                     title = row[0].strip()
-        return cls(home, thread, advice_only=role == "advice", lead_title=title)
+        return cls(home, thread, advice_only=role == "advice", lead_title=title, goal=goal)
 
     def recent(self):
         return self.reports.recent(self.home, self.thread)
@@ -571,8 +595,11 @@ def review(folder, snapshot, architect, draft, command, *, consult=False, saved_
         brief_hash = digest(brief.read_text(encoding="utf-8"))
         if snapshot is None:
             notes = None
-        key = digest(json.dumps([run, architect, draft, hashes, consult, brief_hash, snapshot is not None,
-                                 reporter is not None, notes, workers]))
+        context = [run, architect, draft, hashes, consult, brief_hash, snapshot is not None,
+                   reporter is not None, notes, workers]
+        if advice:
+            context.append(reporter.goal)
+        key = digest(json.dumps(context))
         if snapshot is not None and state.get("key") == key:
             return state["result"]
 
@@ -602,6 +629,8 @@ def review(folder, snapshot, architect, draft, command, *, consult=False, saved_
                    # Without the present, the owner's last message reads as current however old it is.
                    "now": datetime.now(timezone.utc).isoformat(timespec="seconds")}
         if snapshot is not None:
+            if advice:
+                payload["lead_goal_at_last_sync"] = reporter.goal
             earlier = messages[:history_from]
             payload["owner_history"] = {
                 "complete_from": messages[history_from]["at"] if history_from < len(messages) else None,

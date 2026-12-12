@@ -27,7 +27,7 @@ The workflow registry’s optional `architectProfile.delegation` passage points 
 
 ## Private advice for Codex art leads
 
-Before replying to the owner, the Visuals and Models leads send their proposed answer and any decisive evidence on stdin to `SLOT_LANE=light ~/.local/bin/qq-job -- python3 -I ~/projects/qq-workflows/skills/t3-openspec-architect/scripts/astra_reply.py --advise`. Weigh a material objection, then write the reply yourself. The advisor reports process failures privately. One consultation suffices. The lead decides.
+Before replying to the owner, the Visuals and Models leads send their proposed answer and any decisive evidence on stdin to `SLOT_LANE=light ~/.local/bin/qq-job -- python3 -I ~/projects/qq-workflows/skills/t3-openspec-architect/scripts/astra_reply.py --advise`. For a partial recommendation, tell the advisor what will keep the rest moving after the reply. The advisor reports process failures privately. One consultation suffices. The lead decides.
 
 The [advisor](../skills/t3-openspec-architect/references/art-advisor.md) returns `proceed` unless a concrete concern warrants `check`, `reconsider` or `ask_owner`. Any answer can carry a private report to Workflows, including a lesson the next artist would otherwise have to rediscover. The artist and independent reviewer have no advisor step. A preview still needs no art review. If the advisor is unavailable, raise the failure privately with Workflows and keep the work moving.
 
