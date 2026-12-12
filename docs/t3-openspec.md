@@ -27,9 +27,13 @@ The workflow registry’s optional `architectProfile.delegation` passage points 
 
 ## Private advice for Codex art leads
 
-Before replying to the owner, the Visuals and Models leads send their proposed answer and any decisive evidence on stdin to `SLOT_LANE=light ~/.local/bin/qq-job -- python3 -I ~/projects/qq-workflows/skills/t3-openspec-architect/scripts/astra_reply.py --advise`. For a partial recommendation, tell the advisor what will keep the rest moving after the reply. The advisor reports process failures privately. One consultation suffices. The lead decides.
+Before replying to the owner, the Visuals and Models leads consult Fable once via `SLOT_LANE=light ~/.local/bin/qq-job -- python3 -I ~/projects/qq-workflows/skills/t3-openspec-architect/scripts/astra_reply.py --advise`. For sustained work, set or reuse a goal for the requested result in play and how to verify it. After corrections, check what is still owed before closing. Send the draft, decisive evidence and any continuation on stdin. The lead decides.
 
-The [advisor](../skills/t3-openspec-architect/references/art-advisor.md) returns `proceed` unless a concrete concern warrants `check`, `reconsider` or `ask_owner`. Any answer can carry a private report to Workflows, including a lesson the next artist would otherwise have to rediscover. The artist and independent reviewer have no advisor step. A preview still needs no art review. If the advisor is unavailable, raise the failure privately with Workflows and keep the work moving.
+The [advisor](../skills/t3-openspec-architect/references/art-advisor.md) uses routed Fable 5.2 high. Only a refusal with exhausted Fable routes permits Astra 6.3 high for that call. The next consultation tries Fable again. A provider change starts fresh from the owner’s words and recent goal observations. The existing report timer samples changes between replies without calling a model. It can miss changes between samples.
+
+For example, when the owner wants an outfit fitted, a sleeve comparison is progress. The goal covers the assembled outfit against the chosen drawing in the game. If the owner commissioned only the comparison, delivering it finishes that assignment. A genuine dependency, pause or change of direction takes precedence.
+
+The advisor returns `proceed` unless a concrete concern warrants `check`, `reconsider` or `ask_owner`. Any answer can carry a private report to Workflows. The artist and independent reviewer have no advisor step. A preview still needs no art review. If the advisor is unavailable, raise the failure privately with Workflows and keep the work moving.
 
 On infer1, `architectProfile.codexAdvisors` in the workflow registry maps exact lead thread IDs to project IDs under `threads` and supplies the short reminder under `passages`. The active provider and selected provider must agree on a Codex parent using 6.3 Astra. A handover re-evaluates the role. Register a successor explicitly. The helper rejects `--advise` without this binding or owner history. A changed role starts a new advisor context from the owner's own messages. The same private case queue serves both roles.
 

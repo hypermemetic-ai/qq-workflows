@@ -9,6 +9,7 @@ import sqlite3
 import subprocess
 import sys
 from contextlib import closing
+from datetime import datetime, timezone
 from pathlib import Path
 
 
@@ -65,10 +66,25 @@ def occurrence_of(packet):
     return value
 
 
-def enqueue(home, thread, run, draft_path, topic, finding):
+def observe_goal(home, thread, goal):
+    """Keep a short local history, including changes after the last reply."""
+    with closing(outbox(home)) as db, db:
+        db.execute("""CREATE TABLE IF NOT EXISTS goal_history (
+                      thread TEXT PRIMARY KEY, observations TEXT NOT NULL)""")
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT observations FROM goal_history WHERE thread=?", (thread,)).fetchone()
+        history = json.loads(row[0]) if row else []
+        if goal["status"] != "unknown" and (not history or history[-1]["goal"] != goal):
+            history = history[-4:] + [{"observed": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                                       "goal": goal}]
+            db.execute("INSERT OR REPLACE INTO goal_history VALUES (?,?)", (thread,json.dumps(history)))
+        return history[:-1] if history and history[-1]["goal"] == goal else history
+
+
+def enqueue(home, thread, run, draft_path, topic, finding, *, advisor="Astra"):
     environment = (home / "userdata/environment-id").read_text(encoding="utf-8-sig").strip()
     topic = " ".join(limited(topic, 120).split())
-    packet = dict(environment=limited(environment, 256), thread=limited(thread, 512),
+    packet = dict(environment=limited(environment, 256), thread=limited(thread, 512), advisor=advisor,
                   run=limited(run, 512) if run is not None else None,
                   draft=limited(str(draft_path), 4096), topic=topic, finding=limited(finding, 4000))
     with closing(outbox(home)) as db, db:
@@ -106,7 +122,16 @@ def source_exchange(home, request):
     if not isinstance(ack, list) or len(ack) > BATCH or not all(CASE_ID.fullmatch(k) for k in ack):
         raise ValueError("invalid advisor report acknowledgement")
     if not ack:
-        sibling("astra_reply").recover_findings(home)
+        writer = sibling("astra_reply")
+        writer.recover_findings(home)
+        # Piggyback on the existing local drain. No model call, wake or goal mutation.
+        for thread in config.get("architectProfile", {}).get("codexAdvisors", {}).get("threads", {}):
+            try:
+                reporter = writer.CaseReporter.for_parent(home, thread)
+                if reporter and reporter.advice_only:
+                    reporter.observe()
+            except (OSError, ValueError, KeyError, sqlite3.Error) as exc:
+                print(f"Goal observation unavailable: {exc}", file=sys.stderr)
     with closing(outbox(home)) as db, db:
         db.executemany("UPDATE reports SET delivered=1 WHERE id=?", [(key,) for key in ack])
         rows = [] if ack else db.execute(
@@ -133,8 +158,11 @@ def deliver(home, support, inbox, packet, source):
         raise ValueError("advisor report identity differs from its source")
     if source == inbox["environmentId"] and thread == inbox["threadId"]:
         return  # A report about handling this inbox must never wake itself.
-    header = f"[workflow case] Astra advisor {key}"
-    report = (f"{header}\nReporter: Astra advisor for thread {thread} in environment {source}"
+    advisor = packet.get("advisor", "Astra")
+    if advisor not in ("Astra", "Fable"):
+        raise ValueError("unknown advisor")
+    header = f"[workflow case] {advisor} advisor {key}"
+    report = (f"{header}\nReporter: {advisor} advisor for thread {thread} in environment {source}"
               f"\nRun: {limited(packet['run'], 512) if packet['run'] is not None else 'unavailable'}"
               f"\nSource draft (on reporting host): {limited(packet['draft'], 4096)}"
               f"\nTopic: {topic}"
