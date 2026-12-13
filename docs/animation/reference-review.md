@@ -16,6 +16,19 @@ Match the opening once for scale and position. Project each played revision besi
 
 ### Where does the reach come from?
 
+Before drawing, ask how much ground this blow should cover. Check which values are provisional in the rules the player loads. An eased step makes up the distance between the strike’s standing reach against guard and its declared reach. A drawn step supplies its own travel.
+
+Compare neighbouring moves with the matching simulation’s `rules_json` reader. Set `READER` to that executable and `RULES` to the player’s rules file. The columns give the move, declared reach and full step in mm, step duration in ticks and first active tick. The table includes moves the current inputs may never trigger.
+
+```sh
+"$READER" --rules "$RULES" | jq -er '
+  . as $r | .moves | to_entries[] | select(.value.first_active) |
+  [.key, (($r.sections[.key].reach | numbers) / 10 // "drawn"),
+   ((.value.travel | add // 0) / 10), (.value.travel | length), .value.first_active] | @tsv'
+```
+
+Check actual ground travel in play. In a string, stop after the preceding blow, then continue from the same opening. Measure what the next blow adds on an unobstructed miss in both seats. If the step changes the character of the move, show Logic where the tradeoff starts. Vary only the disputed rule and try spacings on either side of the last contact. Which follow-ups still reach?
+
 Two punches can put the fist in the same place on the same beat. Scrub both seats from the step through withdrawal. At the widest step, how do the knee and hips take the weight? At delivery, how much comes from the body travelling, the shoulder coming round and the arm opening?
 
 On Ju’s jab, if the front leg locks to make the distance and the punching shoulder catches up as the hand comes back, rework the delivery. Check the shoulder against both the floor and the hips. When the hand drives on with it, you may be seeing a purposeful follow-through. Compare the full stroke on a clear miss with what happens in close. Use the side for travel and the overhead for turn.
