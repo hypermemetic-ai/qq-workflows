@@ -1,18 +1,18 @@
 # Animation from reference to play
 
-Start from our fighter’s guard. Keep the owner’s choices and the reference’s rhythm, weight and travel. Show requested comparisons before posing. [Vary defenders, same blow](reference-review.md#establish-the-motion). Watch both at 1×.
+Start from our fighter’s guard. Keep owner choices and reference rhythm, weight and travel. Show requested comparisons before posing. [Vary defenders, same blow](reference-review.md#establish-the-motion). Watch both at 1×.
 
 Before drawing, [run `card.py first-play`](reference-review.md#where-does-the-reach-come-from). Check clear miss travel. Resolve Rule 6 conflicts with Logic before review.
 
-Trace both fighters’ weight through impact to guard before marking landmarks. Revise defining beats that fail in play.
+Trace both fighters’ weight through impact to guard before marking poses. Revise beats that fail in play.
 
 Test [across angles](reference-review.md#compare-across-angles) and between poses. Short on block? [Check both sides](reference-review.md#short-on-block). [Test stops and continuations](reference-review.md#between-blows). What sets up the next blow?
 
-Reuse the reconstruction. New source? Recheck inherited tracks.
+Reuse the reconstruction. Recheck tracks on source changes.
 
 Show intent early and a distinct peak. Check Rule 10 [onset](reference-review.md#when-does-the-blow-register) on hit, counter and guard without effects. At each height on both sides, compare cover at touch, pictures +1–4 and release with both references. [Trace interruptions](reference-review.md#interrupting-a-move) from the incoming pose, feet included.
 
-At 1× [does the effect register](reference-review.md#what-registers-at-contact) before the trail? Both can fail.
+At 1× [does the effect register](reference-review.md#what-registers-at-contact) before the trail? Use current game audio. Check the decoded reel.
 
 Pin the fit and overrides. New model or stance? [Trace both returns](reference-review.md#changing-model-or-stance). Resolve relevant shared failures too.
 
@@ -20,11 +20,11 @@ Plan steps by purpose. Before showing strikes run [return_motion.py](reference-r
 
 Watch your drawing in play through recovery from the fight camera. Read outgoing traces. At each height, is cover complete at touch? Recheck catch and release together against both references at 1× with effects.
 
-Show studies early. Continue until ready, blocked or awaiting an owner decision. Promised a fix across teams? Confirm who owns each part. Follow the shared replay to a result or blocker.
+Show studies early. Continue until ready, blocked or awaiting the owner. Confirm who owns each fix. Trace the shared replay to a result or blocker.
 
 Give [one fresh reviewer](../creative-review.md) the finished take, reference, intent, constraints and owner choices. Withhold the complaint and edits initially. Recheck the complaint yourself.
 
-Keep editable take, replay and fit version. Show normal timing first or label slowdown and both gaps. Measure input windows on linked clips. Share the page early with its playable views.
+Save take source, replay and fit version. Verify decoded cues against the named game build. Show normal timing first or label slowdown and both gaps. Measure input windows on linked clips. Share the page early with its playable views.
 
 ## What the game requires
 

@@ -58,7 +58,7 @@ class Fitting(unittest.TestCase):
                      '--strength', 'Belt', 'earlier.png', 'seat', status=3)
         page = (self.root/'result/index.html').read_text(encoding='utf8')
         self.assertLess(page.index('Sleeve &lt;hang&gt;'), page.index('Belt'))
-        self.assertLess(page.index('Belt'), page.index('Last shown'))
+        self.assertLess(page.index('Last shown'), page.index('Belt'))
         self.assertIn('viewBox="0 0 1 1"', page)
         self.assertEqual(page.count('<figcaption>Outgoing · out</figcaption>'), 4)
         result = json.loads((self.root/'result/changes.json').read_text())
@@ -77,6 +77,32 @@ class Fitting(unittest.TestCase):
         self.record('out', status=2)
         self.compare(status=2)
 
+    def test_locate_both_readings_on_last_shown_even_without_review(self):
+        # The two areas belong to the same shot. Only PNG dimensions are read.
+        wide = PNG[:16] + bytes.fromhex('00000780 00000438') + PNG[24:]
+        for name in ('shown', 'out'):
+            (self.root/'game.png').write_bytes(wide + name.encode())
+            self.record(name)
+        self.call('compare', 'out', '--seen', 'shown', '--design', 'design.png',
+                  '--sheet', 'result', '--concern', 'Inner edge', 'seat@1380,680,120,235',
+                  '--concern', 'Bend', 'seat@1440,700,80,80', status=3)
+        page = (self.root/'result/index.html').read_text(encoding='utf8')
+        for label, box in [('Inner edge', '1380 680 120 235'), ('Bend', '1440 700 80 80')]:
+            part = page.split(f'<h2>{label}</h2>')[1].split('</section>')[0]
+            x, y, w, h = box.split()
+            self.assertIn(f'<rect x="{x}" y="{y}" width="{w}" height="{h}"', part)
+            self.assertIn('viewBox="0 0 1920 1080"', part)
+            self.assertIn('href="../shown/0.png"/></', part)
+            self.assertEqual(part.count(f'viewBox="{box}"'), 2)
+            self.assertLess(part.index('../shown/0.png'), part.index('<rect'))
+            self.assertLess(part.rindex('../shown/0.png'), part.index('../out/0.png'))
+        self.assertEqual(page.count('<rect '), 2)
+
+    def test_focus_requires_same_frame_size(self):
+        (self.root/'game.png').write_bytes(PNG[:19] + b'\x02' + PNG[20:])
+        self.record('out')
+        self.assertIn('dimensions', self.compare('--concern', 'Fold', 'seat@0,0,1,1', status=2))
+
     def test_picture_change_after_review_with_fixed_pose(self):
         second = ('--view', 'far <hand>', 'earlier.png')
         self.record('read', *second)
@@ -90,6 +116,7 @@ class Fitting(unittest.TestCase):
         self.assertIn('Played joint positions match', text)
         page = (self.root/'result/index.html').read_text(encoding='utf8')
         self.assertNotIn('far <hand>', page)
+        self.assertNotIn('<rect ', page)
         self.assertIn('href="#since-review"', page)
         section = page.split('id="since-review"')[1]
         self.assertLess(section.index('far &lt;hand&gt;'), section.index('<h2>Hand'))
