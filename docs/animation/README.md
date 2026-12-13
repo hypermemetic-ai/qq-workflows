@@ -14,17 +14,17 @@ Show intent early and a distinct peak. Check Rule 10 [onset](reference-review.md
 
 At 1× [does the effect register](reference-review.md#what-registers-at-contact) before the trail? Both can fail.
 
-New stance or model? [Trace both returns](reference-review.md#changing-model-or-stance). Resolve relevant failures shared with the control too.
+Pin the fit and overrides. New model or stance? [Trace both returns](reference-review.md#changing-model-or-stance). Resolve relevant shared failures too.
 
 Plan steps by purpose. Before showing strikes run [return_motion.py](reference-review.md#check-the-return) on both seats. Resolve extra steps and isolated resets through idle. Show who can act first. Let the return flow through that handoff.
 
-Watch your drawing in play through recovery from the fight camera. Read outgoing traces. Each height, are the arms set at touch or still finding cover? Recheck catch and release together against both references at 1× with effects.
+Watch your drawing in play through recovery from the fight camera. Read outgoing traces. At each height, is cover complete at touch? Recheck catch and release together against both references at 1× with effects.
 
 Show studies early. Continue until ready, blocked or awaiting an owner decision. Promised a fix across teams? Confirm who owns each part. Follow the shared replay to a result or blocker.
 
 Give [one fresh reviewer](../creative-review.md) the finished take, reference, intent, constraints and owner choices. Withhold the complaint and edits initially. Recheck the complaint yourself.
 
-Keep editable take and replay. Show normal timing first or label slowdown and both gaps. Measure input windows on linked clips. Share the page early with its playable views.
+Keep editable take, replay and fit version. Show normal timing first or label slowdown and both gaps. Measure input windows on linked clips. Share the page early with its playable views.
 
 ## What the game requires
 

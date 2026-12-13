@@ -1,6 +1,6 @@
 # Character modeling
 
-Start from the character. What should players sense? Try a fuller cut on that body before adding bulk.
+Start from the character. What should players sense? Try a fuller cut before adding bulk.
 
 Join rough edits on one editable figure early. Check linked parts like knee and foot. Restore anatomy distorted by fitting. Compare the whole to the design at game size.
 
@@ -12,15 +12,17 @@ For a new look, try a sketch first. If a game inspired it, study what creates th
 
 For a fitted outfit, compare design, cut, [raw drape][drape] and real cloth posed alike. Check which panels a setting changes. Trace folds and [both edges][fit] into play. Fix the first loss. Locate the limb inside the cuff.
 
-Trace [chosen parts][parts] into play. Check belt and seams.
+Trace [chosen parts][parts], belt and seams into play.
 
 Judge [cloth with and without the layer][flat] at delivery size and close up. Show losses, limits and timings.
 
-[Compare poses][pose] with the last shown and reviewed builds. Trace unexpected changes, even at fixed pose.
+[Compare poses][pose] with last shown and reviewed builds. Trace drift even at fixed pose.
 
 Reuse packs for shaders. [Batch finished temporary packs][packs].
 
-Pose with the rig. Fix attachments or posed cloth. Drape to find the hang. Test a counterpose. Stop cloth with the body and preserve chosen exceptions.
+[Pin fit and overrides][issue]. State motion coverage.
+
+Pose with the rig. Fix attachments or posed cloth. Test drape and counterpose. Stop cloth with the body and preserve chosen exceptions.
 
 [packs]: blender-tools.md#saving-finished-trial-packs
 [drape]: blender-tools.md#what-shapes-the-fold
@@ -28,6 +30,7 @@ Pose with the rig. Fix attachments or posed cloth. Drape to find the hang. Test 
 [fit]: review.md#judging-the-assembled-outfit
 [parts]: review.md#chosen-parts-belt-and-seams
 [pose]: review.md#comparing-a-fitting
+[issue]: review.md#the-inexpensive-handoff
 
 ## At the bench
 
@@ -36,4 +39,4 @@ Pose with the rig. Fix attachments or posed cloth. Drape to find the hang. Test 
 - [Editable tools and examples](blender-tools.md), including [posed corrections](blender-tools.md#editing-a-fitted-garment-in-motion) and [physical drape](blender-tools.md#settling-sewn-cotton-with-zozo)
 - [Assembly, comparison and one fresh review](review.md)
 
-Keep the current character, sources, design, choices and play notes together. Carry open issues into goals and review. Recheck the whole. Check both contours in each light. Worst view? Where is the ankle? Get one independent review. Group major edits for independent recheck. Continue past previews. Name older parts in view.
+Keep the current character, sources, design, choices and play notes together. Share usable fits before polish. Keep open issues in goals and review. Check both contours per light. Worst view? Where is the ankle? One fresh review of the whole. Batch major edits for independent recheck. Continue past previews. Name older parts in view.
