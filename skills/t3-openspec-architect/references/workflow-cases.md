@@ -2,6 +2,8 @@
 
 Each project architect’s standing advisor reports evidenced workflow problems through its existing consultation. The architect continues the work and can supply technical evidence when Workflows investigates. A report is a lead. Reproduce the problem, check what already exists and decide whether a change would earn its cost. Often a local correction is sufficient. A one-off process bug or a known flaw of one model needs no standing rule. When a rule compensates for one model's behaviour, name that model in the rule so it can be dropped once a successor proves not to need it. If the advisor itself is unavailable or the seat has no advisor, the installed `scripts/workflow_support.py route` gives the destination for a private T3 message beginning with `[workflow case]`. Keep the source artifact in its project. Discuss changes to what the owner sees, decides or pays for with them before rollout.
 
+In Workflows, take the owner’s message first. At the next break use `cases --open` to group related reports. When authorized, give independent investigations to peers with the original evidence and a clear boundary. Keep a lead responsible for delivery. Link repeat evidence to the verified finding and decide each remaining case on its merits.
+
 QQ Workflows owns how technical methods are preserved, delivered and tested.
 The project architect owns the technical judgment. Investigate a reported
 failure with that architect and the original artifact. Determine what the

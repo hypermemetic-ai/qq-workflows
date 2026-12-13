@@ -2,11 +2,11 @@
 
 Start from our fighter’s own guard. Keep the owner’s choices and the reference’s rhythm, weight and travel. Watch the whole move beside the reference at game speed before comparing revisions.
 
-Before drawing, check the step on a clear miss. [Where does the reach come from?](reference-review.md#where-does-the-reach-come-from) Take rule conflicts to Logic.
+Before drawing, [run `card.py first-play`](reference-review.md#where-does-the-reach-come-from) and check the step on a clear miss. Resolve Rule 6 conflicts with Logic before review.
 
 **What makes the move unmistakable?** Read the exchange before picking landmarks. How does weight shift to deliver force? Follow both fighters through impact to guard. Give the accent room to read. Revise if a defining beat is missing in play.
 
-Test [across angles](reference-review.md#compare-across-angles) and between key poses. Short on block? [Check both sides of contact](reference-review.md#short-on-block) before redrawing. In a string, [compare stopping with continuing](reference-review.md#between-blows). How does one blow prepare the next?
+Test [across angles](reference-review.md#compare-across-angles) and between key poses. Short on block? [Check both sides of contact](reference-review.md#short-on-block) before redrawing. In strings, [test stops and continuations](reference-review.md#between-blows). How does one blow set up the next?
 
 Reuse the reconstruction for the same reference. When the reference changes, which parts of the old take still fit?
 
@@ -20,11 +20,11 @@ Watch both fighters into idle. Do the arms return with the body? Does each step 
 
 Watch your drawing in play through recovery, starting with the fight camera.
 
-When asked to make or revise a move, keep going after diagnosis. Revise, play and review until you have a take worth showing. Keep working between updates unless you’re blocked or need the owner’s decision.
+After diagnosis, keep revising, playing and reviewing until the take is worth showing. Stop only for a blocker or an owner decision.
 
 Give [one fresh reviewer](../creative-review.md) the finished take, reference, intent, game constraints and owner’s choices. Leave the last complaint and scope of the edit out of the first look. Unchanged parts are fair game. The lead checks the complaint against the result.
 
-Keep the editable take and replay. Show progress while the owner can steer, on the move’s review page with its playable views.
+Keep the editable take and replay. For rhythm, lead with ordinary play or label the slowdown and both gaps. Measure input windows on the linked clips. Share the review page early with its playable views.
 
 ## What the game requires
 

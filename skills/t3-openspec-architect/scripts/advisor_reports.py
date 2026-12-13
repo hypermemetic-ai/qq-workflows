@@ -154,7 +154,7 @@ def remote_exchange(host, request):
     return json.loads(reply.stdout)
 
 
-def deliver(home, support, inbox, packet, source):
+def format_report(inbox, packet, source):
     key = packet["id"]
     thread = limited(packet["thread"], 512)
     topic = limited(packet["topic"], 120)
@@ -175,24 +175,127 @@ def deliver(home, support, inbox, packet, source):
               + (f"\nOccurrence: {occurrence} (earlier reports under this topic were delivered)"
                  if occurrence > 1 else "")
               + f"\nFinding: {limited(packet['finding'], 4000)}")
-    # A queued message is projected before the CLI acknowledges the send. Recover
-    # the original delivery if this process or SSH died before the source got its ACK.
-    with support.database(home) as db:
-        if db.execute("""SELECT 1 FROM orchestration_v2_projection_messages
-                          WHERE thread_id=? AND role='user'
-                            AND json_extract(payload_json,'$.creationSource')='mcp'
-                            AND json_extract(payload_json,'$.createdBy')='agent'
-                            AND json_extract(payload_json,'$.senderThreadId') IS NULL
-                            AND substr(json_extract(payload_json,'$.text'),1,?)=? LIMIT 1""",
-                      (inbox["threadId"], len(header) + 1, header + "\n")).fetchone():
+    return report
+
+
+DIGEST = "[workflow inbox] "
+BUSY_SECONDS = 600
+
+
+def receive(home, support, inbox, source, packets):
+    """Commit before ACK. Either timer can recover unsent notices after a restart."""
+    rows = []
+    for packet in packets:
+        body = format_report(inbox, packet, source)
+        if body:
+            rows.append((inbox["threadId"], packet["id"], body))
+    if not rows:
+        return
+    with closing(support.dispositions(home)) as db, db:
+        db.execute("""CREATE TABLE IF NOT EXISTS advisor_inbox (
+            inbox TEXT NOT NULL, id TEXT NOT NULL, report TEXT NOT NULL,
+            received TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+            notice TEXT, PRIMARY KEY(inbox,id))""")
+        db.executemany("""INSERT INTO advisor_inbox(inbox,id,report) VALUES(?,?,?)
+                          ON CONFLICT(inbox,id) DO NOTHING""", rows)
+
+
+def prior_notices(db, thread):
+    """Recover a lost CLI receipt, including single reports sent before batching."""
+    found = {}
+    for mid, text in db.execute("""SELECT message_id,json_extract(payload_json,'$.text')
+            FROM orchestration_v2_projection_messages
+            WHERE thread_id=? AND role='user'
+              AND json_extract(payload_json,'$.creationSource')='mcp'
+              AND json_extract(payload_json,'$.createdBy')='agent'
+              AND json_extract(payload_json,'$.senderThreadId') IS NULL
+              AND json_extract(payload_json,'$.text') LIKE '[workflow %'""", (thread,)):
+        header = text.partition("\n")[0]
+        if header.startswith(DIGEST):
+            for key in header[len(DIGEST):].split():
+                if CASE_ID.fullmatch(key):
+                    found[key] = mid
+        elif re.fullmatch(r"\[workflow case\] (?:Astra advisor|Fable advisor|Advisor helper) advisor-[0-9a-f]{64}", header):
+            found[header.split()[-1]] = mid
+    return found
+
+
+def defer_notice(db, thread, received):
+    # A CLI send can answer a pending question. Leave it to the owner.
+    if db.execute("""SELECT 1 FROM orchestration_v2_projection_runtime_requests
+            WHERE thread_id=? AND resolved_at IS NULL
+            AND status NOT IN ('expired','resolved','cancelled') LIMIT 1""", (thread,)).fetchone():
+        return True
+    states = {row[0] for row in db.execute("""SELECT status FROM orchestration_v2_projection_runs
+            WHERE thread_id=? AND status IN ('queued','starting','preparing','running','waiting')""",
+            (thread,))}
+    if states - {"running"}:
+        return True
+    if not states:
+        return False
+    # On a long run, allow one outstanding reminder. Give a fresh human steer priority.
+    latest = db.execute("""SELECT max(created_at) FROM orchestration_v2_projection_messages
+            WHERE thread_id=? AND role='user' AND json_extract(payload_json,'$.createdBy')='user'
+              AND json_extract(payload_json,'$.senderThreadId') IS NULL""", (thread,)).fetchone()[0]
+    since = max(received, latest or received)
+    age = datetime.now(timezone.utc) - datetime.fromisoformat(since.replace("Z","+00:00"))
+    return age.total_seconds() < BUSY_SECONDS
+
+
+def notify(home, support, inbox):
+    """Share one wake between local and pull, without blocking ingestion on a slow CLI."""
+    import fcntl
+    folder = home / "workflow-support"
+    if not (folder / "cases.sqlite").exists():
+        return
+    with (folder / "advisor-notice.lock").open("ab") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
             return
+        with closing(support.dispositions(home)) as journal:
+            thread = inbox["threadId"]
+            if not journal.execute("SELECT 1 FROM sqlite_master WHERE name='advisor_inbox'").fetchone():
+                return
+            pending = journal.execute("""SELECT id,report,received FROM advisor_inbox
+                WHERE inbox=? AND notice IS NULL ORDER BY rowid""", (thread,)).fetchall()
+            if not pending:
+                return
+            with support.database(home) as db:
+                seen = prior_notices(db, thread)
+            if journal.execute("SELECT 1 FROM sqlite_master WHERE name='dispositions'").fetchone():
+                for key, in journal.execute("SELECT id FROM dispositions"):
+                    seen.setdefault(key, "already resolved")
+            with journal:
+                journal.executemany("UPDATE advisor_inbox SET notice=? WHERE inbox=? AND id=?",
+                                    [(seen[k],thread,k) for k,_,_ in pending if k in seen])
+            batch = [item for item in pending if item[0] not in seen][:BATCH]
+            if not batch:
+                return
+            with support.database(home) as db:
+                if defer_notice(db, thread, batch[0][2]):
+                    return
+            # During a long turn queue at most one wake. The index includes later arrivals.
+            report = batch[0][1] if len(batch) == 1 else (
+                DIGEST + " ".join(k for k,_,_ in batch) +
+                f"\n{len(batch)} new private findings. Oldest received {batch[0][2]}. "
+                "Use workflow_support.py cases --open for the full queue, then cases --case ID. "
+                "Handle owner messages first and group related evidence.")
+            mid = send_notice(home, inbox, report, lock.fileno())
+            with journal:
+                journal.executemany("UPDATE advisor_inbox SET notice=? WHERE inbox=? AND id=?",
+                                    [(mid,thread,k) for k,_,_ in batch])
+
+
+def send_notice(home, inbox, report, lock_fd):
     sent = subprocess.run(["t3", "thread", "send", "--base-dir", str(home), "--json",
                            inbox["threadId"], "-"], input=report.encode(), stdout=subprocess.PIPE,
-                          check=True, timeout=90)
+                          check=True, timeout=90, pass_fds=(lock_fd,))
     receipt = json.loads(sent.stdout)
     if (receipt.get("threadId") != inbox["threadId"] or not receipt.get("messageId")
             or receipt.get("delivery") not in ("started", "queued")):
         raise ValueError("T3 did not acknowledge the advisor report in the registered inbox")
+    return receipt["messageId"]
 
 
 def drain(home, pull):
@@ -223,17 +326,16 @@ def drain(home, pull):
         except BlockingIOError:
             return
         request = {"inbox": inbox, "source": source, "ack": []}
-        packets = exchange(request)
-        if not isinstance(packets, list) or len(packets) > BATCH:
-            raise ValueError("invalid advisor report batch")
-        delivered = []
         try:
-            for packet in packets:
-                deliver(home, support, inbox, packet, source)
-                delivered.append(packet["id"])
+            packets = exchange(request)
+            if not isinstance(packets, list) or len(packets) > BATCH:
+                raise ValueError("invalid advisor report batch")
+            receive(home, support, inbox, source, packets)
+            if packets:
+                exchange({**request, "ack": [packet["id"] for packet in packets]})
         finally:
-            if delivered:
-                exchange({**request, "ack": delivered})
+            # Notice delivery is independent of the source (which may now be asleep).
+            notify(home, support, inbox)
 
 
 def main():

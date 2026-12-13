@@ -16,6 +16,12 @@ Match the opening once for scale and position. Project each played revision besi
 
 ### Where does the reach come from?
 
+At the first playable strike, run `card.py first-play MOVE --action ACTION --hit HIT.json --guarded BLOCK.json --miss CLEAR.json` on matching rows from each seat. Repeat when the rules change. Compare the ground gained from the tick before the action and the first return to Stand. Check a stopped string separately.
+
+The command flags a [Rule 6](rules.md) timing mismatch with exit 3. Hit and block should release the attacker together. A miss can add up to ten ticks. Exit 2 means the comparison is incomplete. Exit 0 covers only that timing estimate. The full diagnostic card still reports whether it collected usable evidence.
+
+Try fresh inputs on the last locked and first free ticks and watch the immediate follow-up. A private trial can isolate a conflict. Keep a confirmed conflict out of review until fixed or the owner grants a specific exception. Equal durations alone cannot tell you whether the drawing or the transition works.
+
 Before drawing, ask how much ground this blow should cover. Check which values are provisional in the rules the player loads. An eased step makes up the distance between the strike’s standing reach against guard and its declared reach. A drawn step supplies its own travel.
 
 Compare neighbouring moves with the matching simulation’s `rules_json` reader. Set `READER` to that executable and `RULES` to the player’s rules file. The columns give the move, declared reach and full step in mm, step duration in ticks and first active tick. The table includes moves the current inputs may never trigger.
@@ -45,7 +51,9 @@ To isolate a correction, replay the same drawing, inputs and spacing with it off
 
 ### Between blows
 
-Play the same opening twice, stopping on one branch and continuing on the other. Where do they part? A return that looks right when the player stops can make the next blow feel late even when both contacts land on time. Look for what carries through the turn, or what deliberately gathers for a new accent.
+Compare stopping with continuing. A detour through guard can make the next blow feel late despite identical contact times. When the opening changes, which blow can score first? Pair the promised continuation with the nearest case that rules it out. Check both seats actually ran.
+
+If guard becomes available mid-string, start the receiver trace before that change. Use `reaction_entry.py --before N` to include the preceding N steps. Separate a catch-up in empty space from a sharp response at contact. Check the impact itself for a jump from the wrong starting pose.
 
 For punches, follow both hands as the shoulders trade places. Does the next fist come through with its shoulder or get left behind? Scrub back from withdrawal to see how the arm found its line. A fist can reach the right height while its shoulder sinks. Judge the line against the intended target. A rising mid can stay below the shoulder.
 

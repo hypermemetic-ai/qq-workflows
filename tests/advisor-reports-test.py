@@ -40,6 +40,8 @@ class Delivery(unittest.TestCase):
         with closing(sqlite3.connect(self.home / "userdata/statev2.sqlite")) as db:
             db.execute("""CREATE TABLE orchestration_v2_projection_messages
                     (thread_id, message_id, role, created_at, payload_json)""")
+            db.execute("CREATE TABLE orchestration_v2_projection_runs(thread_id, status)")
+            db.execute("CREATE TABLE orchestration_v2_projection_runtime_requests(thread_id, status, resolved_at)")
         env = patch.dict(os.environ, ADVISOR_REPORTS_SSH_HOST="test-peer",
                          ADVISOR_REPORTS_SOURCE_ENVIRONMENT="reporting")
         env.start()
@@ -55,6 +57,7 @@ class Delivery(unittest.TestCase):
                                topic or self.topic, self.finding)
 
     def send(self, argv, *, input, **kwargs):
+        os.fstat(kwargs["pass_fds"][0])
         self.assertEqual(argv, ["t3", "thread", "send", "--base-dir", str(self.home),
                                 "--json", "inbox", "-"])
         text = input.decode()
@@ -71,6 +74,111 @@ class Delivery(unittest.TestCase):
     def pending(self, home):
         with closing(reports.outbox(home)) as db:
             return db.execute("SELECT count(*) FROM reports WHERE delivered=0").fetchone()[0]
+
+    def run_state(self, *states):
+        with closing(sqlite3.connect(self.home / "userdata/statev2.sqlite")) as db, db:
+            db.execute("DELETE FROM orchestration_v2_projection_runs")
+            db.executemany("INSERT INTO orchestration_v2_projection_runs VALUES ('inbox',?)",
+                           [(s,) for s in states])
+
+    def test_busy_burst_both_hosts_and_direct_input(self):
+        self.run_state("running")
+        cfg = support.registry(self.home)
+        keys = [self.enqueue(self.home if i % 2 else self.peer, topic=f"Case {i}") for i in range(12)]
+        with patch.object(reports, "remote_exchange", side_effect=lambda _, req: reports.source_exchange(self.peer, req)), \
+                patch.object(reports.subprocess, "run", side_effect=self.send):
+            reports.drain(self.home, False)
+            reports.drain(self.home, True)
+            self.assertEqual((self.pending(self.home), self.pending(self.peer), self.calls), (0, 0, []))
+            with support.database(self.home) as db:
+                items = support.open_cases(self.home, cfg, db)
+                self.assertEqual({x["id"] for x in items}, set(keys))
+                self.assertEqual({x["environment"] for x in items}, {"reporting", "receiving"})
+                self.assertTrue(all(self.finding in text for _,text in support.cases(self.home,cfg,db)))
+                args = Namespace(case=keys[0],outcome="non-method",related_case=None,trial=None,hook=[],operator=[])
+                support.close_case(self.home, cfg, db, args, "Already repaired.")
+            self.run_state("running","queued")
+            with patch.object(reports, "BUSY_SECONDS", 0):
+                reports.drain(self.home,False)
+                self.assertFalse(self.calls)
+                self.run_state("running")
+                reports.drain(self.home,False)
+            self.run_state()
+            reports.drain(self.home,True)
+        notice, = self.calls
+        self.assertTrue(notice.startswith(reports.DIGEST))
+        self.assertNotIn(keys[0],notice)
+        self.assertNotIn(self.finding,notice)
+        self.assertTrue(all(k in notice for k in keys[1:]))
+        with support.database(self.home) as db:
+            self.assertEqual(len(support.cases(self.home,cfg,db)),12)
+            self.assertEqual(len(support.open_cases(self.home,cfg,db)),11)
+
+    def test_lost_digest_receipt_with_new_arrival(self):
+        keys = [self.enqueue(topic=f"B{i}") for i in range(3)]
+        def lost(*a,**kw):
+            self.send(*a,**kw)
+            raise subprocess.TimeoutExpired("t3",90)
+        with patch.object(reports.subprocess,"run",side_effect=lost), self.assertRaises(subprocess.TimeoutExpired):
+            reports.drain(self.home,False)
+        last = self.enqueue(topic="Later")
+        with patch.object(reports.subprocess,"run",side_effect=self.send):
+            reports.drain(self.home,False)
+        first, second = self.calls
+        self.assertTrue(all(k in first and k not in second for k in keys))
+        self.assertIn(last,second)
+        self.assertEqual(self.pending(self.home),0)
+
+    def test_fresh_human_steer_and_unanswered_question_take_priority(self):
+        self.enqueue()
+        self.run_state("running")
+        with patch.object(reports.subprocess, "run", side_effect=self.send):
+            reports.drain(self.home,False)
+            with closing(support.dispositions(self.home)) as db, db:
+                db.execute("UPDATE advisor_inbox SET received='2025-01-01T00:00:00Z'")
+            with closing(sqlite3.connect(self.home / "userdata/statev2.sqlite")) as db:
+                db.execute("""INSERT INTO orchestration_v2_projection_messages
+                    VALUES ('inbox','steer','user',strftime('%Y-%m-%dT%H:%M:%fZ','now'),?)""",
+                    (json.dumps(dict(createdBy="user",creationSource="mobile",text="Wait")),))
+                db.commit()
+                reports.drain(self.home,False)
+                self.assertFalse(self.calls)
+                self.run_state()
+                db.execute("INSERT INTO orchestration_v2_projection_runtime_requests VALUES ('inbox','pending',NULL)")
+                db.commit()
+                reports.drain(self.home,False)
+                self.assertFalse(self.calls)
+                db.execute("UPDATE orchestration_v2_projection_runtime_requests SET status='resolved'")
+                db.commit()
+                reports.drain(self.home,False)
+                self.assertEqual(len(self.calls),1)
+
+    def test_failed_notification_does_not_block_next_batch(self):
+        for i in range(reports.BATCH+1):
+            self.enqueue(topic=f"B{i}")
+        with patch.object(reports.subprocess,"run",side_effect=OSError("down")):
+            for n in [1,0]:
+                with self.assertRaises(OSError):
+                    reports.drain(self.home,False)
+                self.assertEqual(self.pending(self.home),n)
+        with support.database(self.home) as db:
+            self.assertEqual(len(support.open_cases(self.home,support.registry(self.home),db)), reports.BATCH+1)
+        with patch.object(reports.subprocess,"run",side_effect=self.send), \
+                patch.object(reports,"remote_exchange",side_effect=OSError("peer asleep")):
+            with self.assertRaises(OSError):
+                reports.drain(self.home,True)
+            reports.drain(self.home,False)
+        self.assertEqual(len(self.calls),2)
+
+    def test_no_ack_without_storage(self):
+        self.enqueue()
+        with patch.object(reports, "receive", side_effect=sqlite3.OperationalError("full")), \
+                self.assertRaises(sqlite3.OperationalError):
+            reports.drain(self.home,False)
+        self.assertEqual(self.pending(self.home),1)
+        with patch.object(reports.subprocess,"run",side_effect=self.send):
+            reports.drain(self.home,False)
+        self.assertEqual(self.pending(self.home),0)
 
     def test_enqueue_atomic_concurrent_dedupe_and_bounded_recall(self):
         with patch.object(reports.subprocess, "run", side_effect=AssertionError("network on enqueue")):
@@ -183,7 +291,7 @@ class Delivery(unittest.TestCase):
             with patch.object(reports.subprocess, "run", side_effect=lost_cli_receipt):
                 with self.assertRaises(subprocess.TimeoutExpired):
                     reports.drain(self.home, True)
-            self.assertEqual(self.pending(self.peer), 1)
+            self.assertEqual(self.pending(self.peer), 0)  # durable receipt precedes the wake
             with patch.object(reports.subprocess, "run", side_effect=AssertionError("second wake")):
                 reports.drain(self.home, True)
             self.assertEqual(self.pending(self.peer), 0)
@@ -203,7 +311,7 @@ class Delivery(unittest.TestCase):
         with patch.object(reports.subprocess, "run", side_effect=OSError("T3 offline")):
             with self.assertRaises(OSError):
                 reports.drain(self.home, False)
-        self.assertEqual(self.pending(self.home), 2)
+        self.assertEqual(self.pending(self.home), 0)  # replay the notice from the receiving journal
         started, release = threading.Event(), threading.Event()
         def busy(*args, **kwargs):
             started.set()
