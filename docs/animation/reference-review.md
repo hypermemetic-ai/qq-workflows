@@ -117,6 +117,26 @@ Follow each path in play through contact corrections, gaze tracking and the blen
 
 Before showing the transfer, trace relevant failing checks to the setup, instant and visible consequence. A failure in both builds can predate the edit and still spoil the result. A crowded block and a walk-in hit can share a symptom for different reasons. Reproduce the disputed passage itself. Fix a material fault before recommending the transfer. An explicitly requested diagnostic can show the fault.
 
+### Check the return
+
+Before drawing, name any planned step, pivot or slide and what it does. For inherited motion, run the same check on the chosen base. Compare new and inherited flags separately. An old fault can still spoil the take.
+
+Before showing new strike motion, run [return_motion.py](../../tools/return_motion.py) on the outgoing 120 Hz rows. Pair the hit, guard and miss by attacking seat. Use the final action name and its one-based first active tick from the same rules. For example, if the last action is active from its sixteenth tick, run
+
+```sh
+python3 -IB tools/return_motion.py --action Shove --miss-active 16 \
+  --hit hit-p1.json hit-p2.json --guarded block-p1.json block-p2.json \
+  --miss miss-p1.json miss-p2.json --extra miss turn-p1.json turn-p2.json
+```
+
+Repeat `--extra OUTCOME P1 P2` for each additional route shown. Use a separate set for a string stopped earlier. Match the rows to the cut and its inputs. The same directory can contain different builds. Record an uninterrupted return through at least 40 quiet guard ticks. Check the first legal follow-up separately.
+
+* **Exit 2** means evidence is missing or inconsistent. Restore the missing comparison.
+* **Exit 3** locates a possible correction. Step through the named ticks, including the approach. Did a foot move again on the same support? Did an arm or knee restart while the trunk was quiet? For a balance step, show how the hips travel over the supporting foot and where the other foot catches the weight. Keep purposeful motion with that evidence. Repair unexplained changes and rerun before showing.
+* **Exit 0** means no cue fired. Watch the whole return at speed. Joint centres cannot establish weight or reveal every heel roll.
+
+The scan follows individual ankles over the floor, both soles through landing, knees near touchdown and limb paths against the fighter’s own idle. A miss starts at first active. A walking opponent gets to finish the step. Check control and the drawn guard independently of the first standing tick. The thresholds locate review frames and do not change the [motion rules](rules.md).
+
 ### When the owner names how something moves
 
 Hold on to the owner’s words and compare the disputed passage in context. A hand can get back on time by taking a conspicuous detour. Matched details across that interval show the route. Replay the whole to judge whether it matters.
