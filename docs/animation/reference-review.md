@@ -2,6 +2,10 @@
 
 ## Establish the motion
 
+What should the comparison settle? If the owner wants to see it, share the matched plays before choosing a pose. Give the reviewer the same comparison. Keep any cases still missing in the brief.
+
+For example, two views of one defender can reveal which wrist crosses. To see whether other fighters cross their wrists, line up different defenders taking the same blow. Show the starting guards, contact and recovery together. Which movements recur despite the different starts? Check each requested height separately. A mid alone leaves the high and low open.
+
 Use the actual performance, including the entry and the return. Match the recorded side and identify both actors through turns and overlaps. Check facing with the project’s beat sheet and played rows. A reverse angle of a different action cannot resolve an obscured limb. A floor mark can distinguish a tracking camera from a sliding foot.
 
 Keep the input clock for responsiveness. Align on a shared event for shape. Compare the same elapsed time on each side, keeping the original frame numbers. A different starting guard can make a copied preparation look like an extra move.
