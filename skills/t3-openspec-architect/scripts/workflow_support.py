@@ -111,13 +111,13 @@ def passage(source, *, body_only=False):
     return text
 
 
-def cases(home, config, db):
-    """The delivered T3 message is the durable case. Private dispositions refer to its ID."""
+def case_records(home, config, db):
+    """Join direct and historical T3 reports with the receiver's durable advisor inbox."""
     inbox = config["inbox"]
     if inbox["environmentId"] != config["environmentId"]:
         raise ValueError("case inbox is on the configured receiving environment")
     rows = db.execute("""
-        SELECT message_id, json_extract(payload_json,'$.text'),
+        SELECT message_id, json_extract(payload_json,'$.text'), created_at,
                json_extract(payload_json,'$.creationSource')='mcp'
                AND json_extract(payload_json,'$.createdBy')='agent'
                AND json_extract(payload_json,'$.senderThreadId') IS NULL
@@ -127,7 +127,7 @@ def cases(home, config, db):
          ORDER BY created_at, message_id""",
         (inbox["threadId"], json.dumps(config.get("existingCases", []))))
     reports = {}
-    for key, body, from_cli in rows:
+    for key, body, received, from_cli in rows:
         # A transport retry can carry the same incident under a new T3 message
         # ID. Its original case and disposition keep the source's stable ID.
         if from_cli:
@@ -135,23 +135,53 @@ def cases(home, config, db):
                               r"(advisor-[0-9a-f]{64})\n", body or "")
             if marker:
                 key = marker[1]
-        reports.setdefault(key, body)
-    return list(reports.items())
+        reports.setdefault(key, (body, received))
+    path = home / "workflow-support/cases.sqlite"
+    if path.exists():
+        with readonly_database(path) as journal:
+            if journal.execute("SELECT 1 FROM sqlite_master WHERE name='advisor_inbox'").fetchone():
+                for key, body, received in journal.execute(
+                        "SELECT id, report, received FROM advisor_inbox WHERE inbox=? ORDER BY rowid",
+                        (inbox["threadId"],)):
+                    reports[key] = (body, received)
+    return reports
+
+
+def cases(home, config, db):
+    return [(k, v) for k, (v, _) in case_records(home, config, db).items()]
 
 
 def dispositions(home):
     return sqlite3.connect(home / "workflow-support/cases.sqlite", timeout=5)
 
 
-def inbox_rows(home, config, db):
-    rows = cases(home, config, db)
+def case_history(home, config, db):
+    rows = case_records(home, config, db)
     path = home / "workflow-support/cases.sqlite"
     closed = {}
     if path.exists():
         with readonly_database(path) as journal:
             if journal.execute("SELECT 1 FROM sqlite_master WHERE name='dispositions'").fetchone():
                 closed = dict(journal.execute("SELECT id, finding FROM dispositions"))
-    return [(key, body, closed.get(key)) for key, body in rows]
+    return [(key, body, closed.get(key), ts) for key, (body, ts) in rows.items()]
+
+
+def inbox_rows(home, config, db):
+    return [(key, body, done) for key, body, done, _ in case_history(home, config, db)]
+
+
+def open_cases(home, config, db):
+    """Return the oldest evidence first. A matching topic alone never settles a case."""
+    items = []
+    for key, body, closed, received in case_history(home, config, db):
+        if closed is not None:
+            continue
+        source = re.search(r"^Reporter: .*? for thread (\S+) in environment (\S+)", body, re.M)
+        topic = re.search(r"^Topic: (.+)$", body, re.M)
+        items.append(dict(id=key, received=received, thread=source[1] if source else None,
+                          environment=source[2] if source else None,
+                          topic=topic[1] if topic else body[:120].splitlines()[0]))
+    return sorted(items, key=lambda x: str(x["received"]))
 
 
 def active_parent(db, thread, session, profile):
@@ -461,9 +491,12 @@ def render(home, thread=None, session=None, inbox_summary=False, recipient=None,
                          if pin.removeprefix("Applicable workflow: ") not in methods)
         inbox = config["inbox"]
         if inbox_summary and thread == inbox["threadId"] and config["environmentId"] == inbox["environmentId"]:
-            pending = [key for key, _, done in inbox_rows(home, config, db) if not done]
+            pending = open_cases(home, config, db)
             if pending:
-                parts.append(f"{len(pending)} open workflow case(s). Use workflow_support.py cases in this seat to recover the reports.")
+                parts.append(f"{len(pending)} open workflow case(s), oldest received {pending[0]['received']}. "
+                             "Use workflow_support.py cases --open for topics, cases --case ID for evidence. "
+                             "Take owner messages first. Group related findings and delegate independent investigations "
+                             "when authorized. Verify each disposition against its own evidence.")
         if strict and sum(map(len, parts)) > CAP:
             raise ValueError(f"workflow disclosure for {bound} is {sum(map(len, parts))} characters, over {CAP}; narrow the registered passages")
         return "\n\n".join(parts)
@@ -652,6 +685,7 @@ def main():
     p.add_argument("--thread", default=os.getenv("T3CODE_THREAD_ID"))
     p.add_argument("--request", help="look up one stock steer by its clientRequestId")
     p.add_argument("--case")
+    p.add_argument("--open", action="store_true", help="list open case topics and sources, oldest first")
     p.add_argument("--outcome", choices=["adopted", "supplementary", "duplicate", "non-method"])
     p.add_argument("--related-case")
     p.add_argument("--trial", nargs=2, metavar=("ARTIFACT", "RESULT"))
@@ -661,6 +695,8 @@ def main():
     p.add_argument("--recipient", help="only disclose to a worker of the same seat")
     p.add_argument("--lifecycle", action="store_true", help="inspect session hook context without recording delivery")
     args = p.parse_args()
+    if args.open and (args.operation != "cases" or args.case):
+        p.error("--open is for cases without --case")
     if args.lifecycle and (args.operation != "context" or args.recipient):
         p.error("--lifecycle is for inspecting context for the session itself")
     home = Path(os.getenv("T3CODE_HOME") or Path.home() / ".t3")
@@ -696,7 +732,14 @@ def main():
             raise ValueError("case review belongs to the receiving workflow seat")
         with database(home) as db:
             if args.operation == "cases":
+                if args.open:
+                    print(json.dumps(open_cases(home, config, db)))
+                    return
                 rows = inbox_rows(home, config, db)
+                if args.case:
+                    rows = [row for row in rows if row[0] == args.case]
+                    if not rows:
+                        raise ValueError("unknown case ID")
                 print(json.dumps([dict(id=k, report=v, disposition=d) for k, v, d in rows]))
             else:
                 finding = sys.stdin.buffer.read().decode("utf-8-sig").strip()

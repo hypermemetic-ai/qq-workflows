@@ -216,7 +216,7 @@ architect skill's `scripts/workflow_support.py route`. Start the message with
 `[workflow case]`. Name the failing artifact, what the worker received and
 what the architect would try. On another host, use the linked destination
 environment. Keep the message receipt. In the receiving seat, use
-`workflow_support.py cases` to recover the reports. To close one, supply the
+`workflow_support.py cases --open` for the oldest open topics first. Use `cases --case ID` for one report or `cases` for the full history. To close one, supply the
 finding on stdin and run `workflow_support.py close --case MESSAGE_ID` with one of these outcomes.
 
 - `--outcome adopted --trial ARTIFACT RESULT` identifies the original failing case or artifact and records what happened when the method was tried. Add `--hook THREAD SOURCE MARKER` for each affected local hook recipient. Give the exact T3 thread ID, the absolute registered passage path and distinctive literal text from that passage or its linked method entry. The helper checks the active native session’s receipt against the full current hook text before closing the case.
@@ -240,6 +240,8 @@ removing the check retires the previous advice and session on the next call.
 The lead still decides and checks any changes made after consultation.
 
 Private advisor cases enter this same inbox with an advisor incident ID and a pointer to the source draft on the reporting host. Reports with the same topic from one seat collapse into one case until it is delivered. A later report under a delivered topic arrives as a new case marked with its occurrence number, so a repeat is never dropped. The advisor can report from either the writing or consultation path. Local recommendations, technical disagreements and routine fixes can stay within their project.
+
+The receiving timer stores each advisor report by ID in the private case journal before acknowledging the source. The two timer lanes share one notification lock. A busy architect gets one combined notice when idle, or at the next drain after ten minutes without a fresh owner message. An outstanding queue entry or question defers that notice. Failed sends retry against T3 receipts. Direct messages still go straight to the architect. A notice never closes a case.
 
 On the Linux inbox host, install the service and timer templates from `config/advisor-reports/` in the user's systemd directory and enable `advisor-reports@local.timer`. For a Windows source install the same architect scripts there. Set `ADVISOR_REPORTS_SSH_HOST` and `ADVISOR_REPORTS_SOURCE_ENVIRONMENT` in the inbox host's private `~/.t3/workflow-support/advisor-pull.env`, using the operator's SSH destination and the Windows T3 environment ID. Enable `advisor-reports@pull.timer` after verifying the pinned SSH connection. Both registries must name the same Workflows inbox. The inbox host retries delivery while the source keeps unacknowledged cases. Check the receiving timer's journal if a report is delayed.
 
