@@ -8,9 +8,11 @@ For each feature marked “keep”, cite the owner’s choice and scope. Reopen 
 
 For a new look, try a sketch first. If a game inspired it, study what creates that impression in play. Judge silhouette, expression and weight in motion where it matters.
 
-For a fitted outfit, compare the design, raw drape and real cloth in a similar pose. Before review, follow a defining fold and the outline from dense cloth through reduction and game shading at match size. Fix the first loss. For a bad drape, [check supports and stiffness](blender-tools.md#what-shapes-the-fold) one change at a time.
+For a fitted outfit, compare design, raw drape and real cloth in similar poses. Before review, track a defining fold and the outline through reduction and shading at match size. Fix the first loss. If the drape fails, [isolate supports and stiffness](blender-tools.md#what-shapes-the-fold).
 
-Before showing a fit or stance, [compare the outgoing pose](review.md#comparing-a-fitting) with the last one shown and the one reviewed. Trace unexpected changes. Flag edits that could alter the verdict even at a fixed pose.
+For flat cloth, [toggle one layer](review.md#flat-cloth) on a lossless match frame. Compare at delivery size. If a limit costs detail, show the loss, what the rule counts and what was timed.
+
+Before showing a fit or stance, [compare the pose](review.md#comparing-a-fitting) with the last shown and reviewed versions. Trace unexpected changes. Flag edits that could alter the verdict even at a fixed pose.
 
 Let the rig carry new poses. Repair the attachment or edit the posed garment. Drape only where the hang is unknown. Try shared fixes in a contrasting pose. Hold cloth still with the body and preserve chosen exceptions.
 
