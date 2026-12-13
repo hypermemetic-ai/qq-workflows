@@ -1,24 +1,24 @@
 # Animation from reference to play
 
-Start from our fighter’s guard. Keep the owner’s choices and the reference’s rhythm, weight and travel. Show requested comparisons before choosing the pose. [Change the defender, keep the blow](reference-review.md#establish-the-motion). Watch the whole move beside the reference at 1× before revisions.
+Start from our fighter’s guard. Keep the owner’s choices and the reference’s rhythm, weight and travel. Show requested comparisons before choosing a pose. [Vary defenders, same blow](reference-review.md#establish-the-motion). Watch both takes at 1× before revising.
 
-Before drawing, [run `card.py first-play`](reference-review.md#where-does-the-reach-come-from) and check the step on a clear miss. Resolve Rule 6 conflicts with Logic before review.
+Before drawing, [run `card.py first-play`](reference-review.md#where-does-the-reach-come-from). Check clear miss travel. Resolve Rule 6 conflicts with Logic before review.
 
-**What defines the move?** Trace both fighters’ weight through impact to guard before picking landmarks. Revise any defining beat that fails to read in play.
+Trace both fighters’ weight through impact to guard before marking landmarks. Revise defining beats that fail in play.
 
-Test [across angles](reference-review.md#compare-across-angles) and between key poses. Short on block? [Check both sides of contact](reference-review.md#short-on-block) before redrawing. In strings, [test stops and continuations](reference-review.md#between-blows). How does one blow set up the next?
+Test [across angles](reference-review.md#compare-across-angles) and between poses. Short on block? [Check both sides](reference-review.md#short-on-block). [Test stops and continuations](reference-review.md#between-blows). What sets up the next blow?
 
 Reuse the reconstruction. New source? Recheck inherited tracks.
 
-Show intent early and give the strike a distinct peak. Without effects, does the receiver react [at contact](reference-review.md#when-does-the-blow-register) on hit, counter and guard? A late start fails rule 10. At each height, locate contact independently of full cover. On interruption, [trace the whole receiver, feet included](reference-review.md#interrupting-a-move), from the last incoming pose.
+Show intent early and a distinct peak. Rule 10 needs [immediate response](reference-review.md#when-does-the-blow-register) on hit, counter and guard without effects. At each height, locate contact independently of full cover. [Trace interruptions](reference-review.md#interrupting-a-move) from the incoming pose, feet included.
 
-At game speed, [does the effect register](reference-review.md#what-registers-at-contact) before the trail? Both options can fail.
+At 1× [does the effect register](reference-review.md#what-registers-at-contact) before the trail? Both can fail.
 
-New model or stance? [Trace both fighters’ paths to the new guard](reference-review.md#changing-model-or-stance). Resolve relevant failures even if the control shares them.
+New stance or model? [Trace both returns](reference-review.md#changing-model-or-stance). Resolve relevant failures shared with the control too.
 
-Watch both fighters into idle. Do arms return with the body? Does each step do more than fix spacing? Show who can act first on the game clock. Let the return flow through that handoff.
+Plan steps by purpose. Before showing strikes run [return_motion.py](reference-review.md#check-the-return) on both seats. Resolve extra steps and isolated resets through idle. Show who can act first. Let the return flow through that handoff.
 
-Watch your drawing in play through recovery from the fight camera. Applying a guard study? Flag a goal that only compares any requested height. At each, what changed? Does the blow meet solid cover at 1× with effects? Stills cannot settle snap.
+Watch your drawing in play through recovery from the fight camera. Check return flags on the outgoing rows. Applying a guard study? Flag a goal that only compares any requested height. At each, what changed? Does the blow meet solid cover at 1× with effects? Stills cannot settle snap.
 
 Show studies early. Keep revising until ready, blocked or awaiting an owner decision.
 
