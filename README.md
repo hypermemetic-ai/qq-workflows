@@ -12,4 +12,5 @@ Shared working methods and the tools that support them.
 | Find the shared working agreements for Codex | [Codex working agreements](docs/codex-global-AGENTS.md) |
 | Check a checkout's branch, upstream and pending changes | [Git status helper](scripts/git-status.mjs) — run it with Node from the checkout you want to inspect |
 | Run a resource-intensive job | [Job limits and placement](docs/agent-resource-protection.md) |
+| Keep live study inputs at their original paths | [Study holds](storage/study-hold.md) |
 | Operate a workstation service | [Host monitoring](monitoring/README.md) · [Storage tiers](storage/README.md) · [Scheduled search indexing](docs/zg-index-scheduler.md) |
