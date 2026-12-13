@@ -7,7 +7,26 @@ import unittest
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "docs/modeling"))
-from cloth_supports import audit
+from cloth_supports import audit, check_panel_change
+
+
+class PanelChange(unittest.TestCase):
+    def test_one_facing(self):
+        panels = ["lead", "lead", "rear", "body"]
+        before = [13, 13, 13, 7]
+        def check(field):
+            return check_panel_change("bend", panels, before, field, expected="lead")
+
+        self.assertEqual(check([26, 13, 13, 7]), {"lead": 1})
+        for field, why in [
+            (before, "lead=0"),
+            ([13, 13, 26, 7], "rear=1, lead=0"),
+            ([26, 26, 13, 8], "body=1, lead=2"),
+            ([26, 13, np.nan, 7], "non-finite"),
+            ([[26], [13], [13], [7]], "per vertex"),
+        ]:
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, why):
+                check(field)
 
 
 class ClothSupports(unittest.TestCase):

@@ -10,11 +10,11 @@ Cite each owner choice and its scope. Reopen disputed parts held fixed for a tri
 
 For a new look, try a sketch first. If a game inspired it, study what creates that impression in play. Judge silhouette, expression and weight in motion where it matters.
 
-For a fitted outfit, compare design, cut on the body, [raw drape][drape] and real cloth posed alike. Trace a fold and outline through reduction and shading at game size. Fix the first loss.
+For a fitted outfit, compare design, cut, [raw drape][drape] and real cloth posed alike. Check which panels a setting changes. Trace folds and outline into play. Fix the first loss.
 
 Trace [chosen parts][parts] into play. Check belt and seams.
 
-Judge [cloth with and without the layer][flat] at delivery size and close up. Show any loss, what the limit counts and what was timed.
+Judge [cloth with and without the layer][flat] at delivery size and close up. Show losses, what limits count and what was timed.
 
 [Compare poses][pose] with the last shown and reviewed builds. Trace unexpected changes, even at fixed pose.
 
@@ -35,4 +35,4 @@ Pose with the rig. Fix attachments or posed cloth. Drape to find the hang. Test 
 - [Editable tools and examples](blender-tools.md), including [posed corrections](blender-tools.md#editing-a-fitted-garment-in-motion) and [physical drape](blender-tools.md#settling-sewn-cotton-with-zozo)
 - [Assembly, comparison and one fresh review](review.md)
 
-Keep the current character, sources, reference, decisions and route into play together. Carry open concerns across revisions into the goal, review and advice. Report what you saw. Get one independent review of the finished whole. Group major later edits for a focused independent recheck. Continue through previews. Identify older parts in view.
+Keep the current character, sources, design, decisions and play instructions together. Carry open concerns into goals and review. Recheck earlier misses on the whole. For trousers compare both contours in each light. Get one independent review. Group major edits for independent recheck. Continue through previews. Identify older parts in view.

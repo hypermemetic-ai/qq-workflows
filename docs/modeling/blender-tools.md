@@ -122,6 +122,19 @@ If a fold misses the bend, locate the cut on the posed body before tuning the cl
 
 For a suspect drape, check the pins, springs and reinforcement **sent to the solver**. A target can stop moving while its spring still pulls. A panel override can extend a stiff hem up the shin. Keep the supports the real garment would have. Test the suspect guide or band alone, holding the cut, pose and other settings fixed. On a directly shaped panel, trace the fixed edge, target curve and falloff.
 
+For a setting meant to change one panel, call [check_panel_change](cloth_supports.py) before solving. Assemble the final scalar field twice on the same ordered vertices, changing only that setting. Label the vertices independently from the sewn pieces. For a knee facing, follow its stitches to the leg. Both knees can lie on the same side of the world origin.
+
+```python
+from cloth_supports import check_panel_change
+
+check_panel_change("lead knee bend", sewn_panel, control_bend, trial_bend,
+                   expected="lead facing")
+```
+
+The check reports how many values changed and raises if none changed or another piece changed. For a deliberate match to the baseline, probe with a distinct value in memory. Submit the intended value. On a recut with different topology, build the control on the new cut.
+
+If a transfer blends back to an earlier fit, locate the blend on the worn garment. Hold the drape fixed and bypass each blend separately, then together. Compare the disputed line with the raw drape and the played fit. A locked waist can leave the opening between the legs free to move.
+
 For saved ZOZO panel runs, [cloth_supports.py](cloth_supports.py) reads the session and initial NumPy archive without another solve. Use Python 3.11+ with NumPy in the job environment.
 
 ```sh
