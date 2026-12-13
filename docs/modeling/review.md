@@ -75,6 +75,10 @@ Estimate time to a picture for the part or outfit requested. Include any accepte
 
 Show the current outfit standing and in guard at game size. Compare the chosen body and pose from the game cameras with the reference. A sleeve fix can leave the belt as the most obvious problem. Revisit the owner’s concerns in the views that reveal them. A centred knot core can still look off-centre once the tail exits are visible.
 
+For trousers or sleeves, follow both edges of each limb all the way to the opening from front and reverse. In matched views, record the two edge positions down the length. Mark dents, the narrowest point around the bend and how far the outline widens again. Widths of 125, 101 and 115 pixels can look like a simple taper if you keep only the ends. Compare those places on the raw drape, played fit and stronger earlier cut. Show where the change looks worst. One view can improve as the reverse gets worse. A hollow already in the drape calls for checking the cut, supports and pose. Revisit the same fold in each light even if its shadow fades.
+
+Check where the wrist or ankle sits inside the actual cuff. Fit a plane to the opening, intersect the worn limb with it and compare both centres and the space on each side in that plane. Check the same limb and pose on the previous fit. A clean contact test can hide a cuff hanging far to one side. Use these measurements to find what to judge against the design. A turn or intentional flare can put the limb off centre.
+
 ### Reviewing cotton in motion
 
 Play through the relevant transition. If a fold flashes or a hem catches, inspect nearby frames beside the control. Check the effect back in motion.

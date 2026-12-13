@@ -36,6 +36,35 @@ def flags(data, outcome='hit', seat=1):
 
 
 class ReturnMotion(unittest.TestCase):
+    def test_block_that_opens_before_stand_without_a_second_reset(self):
+        d = take('guarded', 2)
+        for i, row in enumerate(d['rows']):
+            # The sharp arrival is deliberate. The same return distance
+            # spread over eight ticks should give different peaks.
+            if i >= 12:
+                row['b']['joints']['hand_l'][0] = .2 - .04 * min(2, max(0, i-30))
+                row['b']['joints']['hand_r'][0] = .2 - .01 * min(8, max(0, i-24))
+        (attacker, _), (defender, cues) = check.inspect_take(d, 'Swing', 'guarded', 2, 8)
+        self.assertEqual([], cues)
+        self.assertNotIn('block g', attacker)
+        self.assertIn('block g22', defender)
+        self.assertIn('hand_l 0,0,0,80,0', defender)
+        self.assertIn('peak 40.0@g41/80.0@g42', defender)
+        self.assertIn('hand_r 0,0,60,20,0', defender)
+        self.assertIn('/20.0@', defender)
+        for outcome in ('hit', 'miss'):
+            result = check.inspect_take(take(outcome), 'Swing', outcome, 1, 8)
+            self.assertNotIn('block g', result[1][0])
+
+    def test_held_crouch_releases_after_stun_and_reverses(self):
+        d = take('guarded')
+        for row in d['rows'][38:54]:
+            row['b'].update(action='Crouch', move='crouch')
+        d['rows'][54]['b']['joints']['pelvis'][0] = .12
+        result = check.inspect_take(d, 'Swing', 'guarded', 1, 8)
+        self.assertIn('pelvis 0,0,0,0,0,0,120,120,0', result[1][0])
+        self.assertIn('peak 120.0@g64', result[1][0])
+
     def test_count_path_even_when_the_foot_ends_on_its_mark(self):
         d = take()
         for i in range(48, 58):
