@@ -6,7 +6,7 @@ Bring rough changes into one editable figure early. Try connected changes togeth
 
 For a new look, try a sketch first. If a game inspired it, study what creates that impression in play. Judge silhouette, expression and weight in motion where it matters.
 
-For a fitted outfit, compare the design, raw drape and real cloth in a similar pose. If the drape already looks wrong, [trace what holds or stiffens it](blender-tools.md#what-shapes-the-fold) before recutting or changing the transfer. Vary one suspected cause on the same pose. Judge the whole outline.
+For a fitted outfit, compare the design, raw drape and real cloth in a similar pose. Before review, follow a defining fold and the outline through the dense cloth, reduced mesh and game finish at match size. Fix the first stage where each goes wrong. If it starts in the drape, [trace what holds or stiffens it](blender-tools.md#what-shapes-the-fold). Vary one cause at a time.
 
 Before showing a fit or stance, [compare the outgoing pose](review.md#comparing-a-fitting) with the last one shown and the one reviewed. Trace unexpected movement back to its source. Flag any later edit that could change the reader’s judgment, even if the pose stayed fixed.
 
