@@ -24,7 +24,13 @@ Judge belts and folds at torso size as well as in detail. Separate belt path, cr
 
 ### Before fitting a sewn garment
 
-Lay the flat pattern beside the maker's or governing body's construction drawing. Trace which panels are cut in one piece, where the seams cross the body, where the sleeve joins and which regions are reinforced. A set-in sleeve and a T-cut with continuous cloth over the shoulder can look similar while held in place. In a released jacket, the tailored pattern sprang back into a diagonal fold across the back and the collar lifted off the neck. Cutting the upper panel over the shoulder and joining the sleeve farther down removed the diagonal and seated the collar at rest. When a correction lasts only as long as a grip holds it, recheck the pattern's rest shape before fitting again.
+Pair the owner's words with the design and the fit they saw in a matching view. Put that comparison in the brief. “The shoulder bulges” leaves the direction open. Mark the shoulder crest on the design and the version they saw. If the line falls toward the collar in the design and down the arm in play, dropping it farther would widen the difference.
+
+Identify the line before moving a panel. Compare a worn example with the maker's construction drawing and the flat pattern. Trace joins, reinforcement edges and rows of stitching separately. On the shown model, hide the stitching alone and highlight the sewn edges in the same pose and camera. If the line follows a reinforcement edge, moving the sleeve join may leave it untouched. If the intended look still has two plausible readings, show the alternatives side by side before cutting.
+
+Answer construction questions in the next reply with the relevant photo or diagram beside the version in question. Say what each shows and what remains uncertain. For a knot, trace the belt over and under from another angle. A front view can hide a strap passing through itself.
+
+Check which panels run continuously over the shoulder. A set-in sleeve and a T-cut can look similar under tension. On one jacket, releasing the grips lifted the collar and pulled a diagonal fold across the back. Extending the upper panel over the shoulder seated that collar. Test the pattern at rest when a correction depends on a grip.
 
 For the fit at rest, choose front, side and back studio photos of the garment properly worn. Match the wearer's pose before judging the back and shoulders. Hands on hips draw cloth across the shoulder blades differently from arms hanging loose. Reserve competition and action photos for questions about movement or how a grip pulls the garment open.
 
