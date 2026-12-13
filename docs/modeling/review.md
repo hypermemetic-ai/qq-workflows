@@ -16,6 +16,16 @@ The review covers the version seen. The lead compares later changes against it. 
 
 Technical changes that preserve the look stay with the lead. A labelled preview can go straight to the owner. In the completion consultation say what held up against earlier work and what still falls short. Continue on a visible miss within the brief.
 
+## Chosen parts, belt and seams
+
+When the owner chooses a piece, carry the source and the scope of that choice into the fit. A question about how a knot is tied calls for a look at the crossing. Keep the chosen knot when fitting, tightening or adding wear. Raise a proposed replacement with the owner before building it.
+
+Check the outgoing piece against its source. The same texture can cover a new knot. Trace the turns and ends through the exported mesh. If reduction changes the topology, follow the source mapping. Compare the worn shape as well. The original knot can still hang loose.
+
+Follow both belt edges around the figure. Check space under the wrap at several heights on the back, sides and turns. Look for where the cloth draws in and releases at each edge. A smooth curve can float above the jacket. Inspect the knot separately from above and from the side.
+
+Follow each disputed seam from the flat pattern onto the worn panel. Where a straight run kinks, compare the stitching, the underlying surface and the same view without stitch shading. Check for a misplaced stitch, a pucker in the cloth or a turn around the body. Recheck the whole at game size.
+
 ## Flat cloth
 
 Pick a feature you expect to read in play, like a broken highlight across the chest. Save a lossless match frame with just that layer switched on and off. Keep build, pose, light and camera fixed. Give the reader both versions alongside the last shown fit and real cloth worn at a similar scale.
