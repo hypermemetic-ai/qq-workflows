@@ -71,15 +71,47 @@ class Fitting(unittest.TestCase):
 
     def test_unchanged_and_no_overwrite(self):
         self.record('out')
-        self.compare()
+        self.assertIn('No reviewed baseline', self.compare())
         self.assertIn('Design', (self.root/'result/index.html').read_text(encoding='utf8'))
         self.record('out', status=2)
         self.compare(status=2)
 
+    def test_picture_change_after_review_with_fixed_pose(self):
+        second = ('--view', 'far <hand>', 'earlier.png')
+        self.record('read', *second)
+        (self.root/'earlier.png').write_bytes(base64.b64decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNgYAAAAAMAASsJTYQAAAAASUVORK5CYII='))
+        self.record('out', *second)
+        text = self.call('compare', 'out', '--reviewed', 'read', '--design', 'design.png',
+                         '--sheet', 'result', '--concern', 'Hand', 'far <hand>@0,0,1,1',
+                         '--concern', 'Hem', 'seat@0,0,1,1', status=3)
+        self.assertIn('changed since review · far <hand>', text.splitlines()[0])
+        self.assertIn('Played joint positions match', text)
+        page = (self.root/'result/index.html').read_text(encoding='utf8')
+        self.assertNotIn('far <hand>', page)
+        self.assertIn('href="#since-review"', page)
+        section = page.split('id="since-review"')[1]
+        self.assertLess(section.index('far &lt;hand&gt;'), section.index('<h2>Hand'))
+        self.assertEqual(section.count('viewBox="0 0 1 1"'), 2)
+        self.assertIn('<image width="1" height="1" href="../read/1.png"', section)
+        self.assertIn('<image width="1" height="1" href="../out/1.png"', section)
+        self.assertNotIn('<h2>Hem', section)
+
+    def test_only_last_shown_picture_differs(self):
+        (self.root/'game.png').write_bytes(PNG + b'changed')
+        self.record('read')
+        self.record('out')
+        text = self.compare('--reviewed', 'read', status=3)
+        self.assertIn('match the reviewed baseline', text.splitlines()[0])
+        self.assertNotIn('#since-review', (self.root/'result/index.html').read_text(encoding='utf8'))
+
     def test_mesh_only_and_source_only(self):
         (self.root/'mesh').write_bytes(b'second')
         self.record('out')
-        self.assertIn('Changed assets  fighter', self.compare(status=3))
+        text = self.compare('--reviewed', 'seen', status=3)
+        self.assertIn('Changed assets  fighter', text)
+        self.assertIn('match the reviewed baseline', text)
+        self.assertNotIn('focused independent check', text)
         (self.root/'mesh').write_bytes(b'first')
         self.guard['hand_l'][0] = 0.5
         self.record('hand')
