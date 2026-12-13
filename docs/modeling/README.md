@@ -12,7 +12,7 @@ For a new look, try a sketch first. If a game inspired it, study what creates th
 
 For a fitted outfit, compare design, raw drape and real cloth in like poses. Trace a defining fold and outline through reduction and shading at match size. Fix the first loss. [Check supports and stiffness][drape].
 
-For flat cloth, [toggle one layer][flat] at delivery size on a lossless frame. Show any detail lost to a limit, what it counts and what was timed.
+Judge [cloth with and without the layer][flat] at delivery size and in a crop. Show any detail lost to a limit, what it counts and what was timed.
 
 Before delivery, [compare poses][pose] with the last shown and reviewed versions. Trace unexpected changes. Flag consequential edits even at fixed pose.
 

@@ -18,7 +18,9 @@ Technical changes that preserve the look stay with the lead. A labelled preview 
 
 ## Flat cloth
 
-Pick a feature you expect to read in play, like a broken highlight across the chest. Save a lossless frame from the match camera. Switch off just the suspected surface layer on the same build, pose and light. Check the same patch at native resolution, then compare both whole frames through the intended delivery path. A close camera can change the shader’s filtering. Use a crop of the match frame to inspect its pixels.
+Pick a feature you expect to read in play, like a broken highlight across the chest. Save a lossless match frame with just that layer switched on and off. Keep build, pose, light and camera fixed. Give the reader both versions alongside the last shown fit and real cloth worn at a similar scale.
+
+Compare the whole pictures through the intended delivery path before naming the treatments. Which, if either, looks more like the intended fabric? Check that impression in matching native crops from those frames. A closer camera can change the filtering. If stronger weave adds a grid, does it disappear with the layer off? Does real cloth show it at that scale? Resolve a distracting pattern before recommending the treatment, even when it makes the weave easier to see.
 
 If the pair already looks alike at native size, check that the material is active, how the weave maps to the worn surface and where filtering fades it. If the difference disappears on delivery, isolate resizing from encoding. Judge what should survive against similar cloth at that scale. Where the fold itself is missing, compare dense and reduced shapes under the same plain light.
 
