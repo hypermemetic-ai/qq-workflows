@@ -148,19 +148,26 @@ def detail(spec):
     return name, (x, y, w, h)
 
 
-def picture(path, url, text, box):
-    if not box:
-        return f'<img loading="lazy" src="{url}" alt="{text}">'
+def png_size(path):
     with path.open('rb') as f:
         header = f.read(24)
     if len(header) < 24 or not header.startswith(b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR'):
         raise ValueError(f"Focus areas require PNG images: {path}")
-    width, height = struct.unpack('>II', header[16:24])
+    return struct.unpack('>II', header[16:24])
+
+
+def picture(path, url, text, box, *, locate=False):
+    if not box:
+        return f'<img loading="lazy" src="{url}" alt="{text}">'
+    width, height = png_size(path)
     x, y, w, h = box
     if x+w > width or y+h > height:
         raise ValueError(f"Focus area outside {path}")
-    return (f'<svg viewBox="{x} {y} {w} {h}" role="img" aria-label="{text}">'
-            f'<image width="{width}" height="{height}" href="{url}"/></svg>')
+    bounds = f'0 0 {width} {height}' if locate else f'{x} {y} {w} {h}'
+    mark = (f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="none" '
+            'stroke="#ffb632" stroke-width="2" vector-effect="non-scaling-stroke"/>') if locate else ''
+    return (f'<svg viewBox="{bounds}" role="img" aria-label="{text}">'
+            f'<image width="{width}" height="{height}" href="{url}"/>{mark}</svg>')
 
 
 def review_note(results):
@@ -196,13 +203,13 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}a{color:inherit}
     if changed:
         html.append('<a href="#since-review">Compare the reviewed and outgoing figures</a>')
 
-    def panel(label, cards):
+    def panel(label, cards, *, locate_first=False):
         html.append(f'<h2>{escape(label)}</h2><section>')
-        for title, path, box in cards:
+        for i, (title, path, box) in enumerate(cards):
             url = quote(Path(os.path.relpath(path, dest)).as_posix())
             text = escape(title)
             html.append(f'<figure><figcaption>{text}</figcaption><a href="{url}">'
-                        f'{picture(path, url, text, box)}</a></figure>')
+                        f'{picture(path, url, text, box, locate=locate_first and i == 0)}</a></figure>')
         html.append('</section>')
 
     def view(role, key, box=None):
@@ -210,7 +217,15 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}a{color:inherit}
         return f'{role} · {folder.name}', folder/snap['views'][key][0], box
 
     for question, spec in args.concern or [('Whole figure', next(iter(current)))]:
-        panel(question, [('Design', design, None), view('Outgoing', *detail(spec))])
+        key, box = detail(spec)
+        outgoing = view('Outgoing', key, box)
+        if box and 'Last shown' in versions:
+            seen = view('Last shown', key, box)
+            if png_size(seen[1]) != png_size(outgoing[1]):
+                raise ValueError(f"Unmatched focus image dimensions for {key}")
+            panel(question, [seen, ('Design', design, None), seen, outgoing], locate_first=True)
+        else:
+            panel(question, [('Design', design, None), outgoing])
     for i, (label, previous, spec) in enumerate(args.strength):
         path, box = detail(previous)
         panel(label, [('Earlier detail', freeze(path, dest, f'prior{i}'), box),

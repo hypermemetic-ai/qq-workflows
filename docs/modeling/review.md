@@ -26,6 +26,8 @@ Check the outgoing piece against its source. The same texture can cover a new kn
 
 Follow both belt edges around the figure. Check space under the wrap at several heights on the back, sides and turns. Look for where the cloth draws in and releases at each edge. A smooth curve can float above the jacket. Inspect the knot separately from above and from the side.
 
+For an apparent slit, trace the mesh boundary at that spot and compare with stitch shading off. This tells you where to work. Judge whether the line is gone in the owner's view.
+
 Follow each disputed seam from the flat pattern onto the worn panel. Where a straight run kinks, compare the stitching, the underlying surface and the same view without stitch shading. Check for a misplaced stitch, a pucker in the cloth or a turn around the body. Recheck the whole at game size.
 
 ## Flat cloth
@@ -40,6 +42,10 @@ When a limit changes the look, show what it costs against the better version. Ci
 
 ## Comparing a fitting
 
+For a note about a particular picture, start with the owner's words and the exact view they saw. Keep your interpretation separate. Before editing, locate each plausible feature on the whole frame. A long line down the inner leg can run beside a bend at the knee. Follow each to its endpoints. If the evidence still leaves a consequential choice, show the two locations together and ask which one. Continue independent work.
+
+Give the maker and reader that source. Check the same feature on the outgoing fit. If the caption says a possible target was preserved, resolve that conflict before calling it repaired. Check what the change cost nearby. A hem can touch the thigh and still bunch up.
+
 A sleeve can hang better because the hand moved away from the chest. Keep the last version shown to the owner, even if rejected, and the one the reader saw. Compare each with the actual outgoing build. Lead with the owner's open concerns beside the design. Bring back stronger earlier details that both recent versions might have lost.
 
 For a held pose, [fit_check.py](fit_check.py) uses Python 3.11+ to read a v2 pose and a 120 Hz game export with camera and joint positions. Record each version once using its own files. Save matching frames from both seats. Keep the snapshots with the sheet.
@@ -49,11 +55,15 @@ python3 -I fit_check.py record outgoing --pose guard.json --rows rows.json --tic
   --fixed player ./player --fixed replay round.bin --asset mesh fighter.mesh \
   --view front front.png --view back back.png
 python3 -I fit_check.py compare outgoing --seen shown --reviewed read \
-  --design drawing.png --sheet comparison --concern 'How does the sleeve hang?' front \
+  --design drawing.png --sheet comparison --concern 'Fold on the side' back@540,320,220,380 \
   --strength 'Knot and belt line' belt.png front@386,485,328,201
 ```
 
-Use whichever baselines exist. Supply `--reviewed` only for the version actually read. Add fixed inputs for lighting or other controls. Check that the captures actually use those files. Optional `@x,y,width,height` on a view or earlier PNG frames a detail in pixels. Open `comparison/index.html` locally. For each view that changed since review, the sheet pairs the two versions at full frame and repeats any requested detail crops. A changed file tells you where to look. Each detail links to the full picture.
+Use whichever baselines exist. Supply `--reviewed` only for the version actually read. Add fixed inputs for lighting or other controls. Check that the captures actually use those files.
+
+Take `@x,y,width,height` in pixels from the cited PNG. With `--seen`, each cropped `--concern` outlines its location on the last shown frame and pairs the two crops. Repeat the option for competing readings. Check side, camera, light and landmarks before trusting the match. Use the whole view if the framing differs. For a first look before editing, use the shown snapshot in both positions.
+
+Open `comparison/index.html` locally. For each view that changed since review, the sheet pairs the two versions at full frame and repeats any requested detail crops. A changed file tells you where to look. Each detail links to the full picture.
 
 Exit 2 means the comparison could not be made. Exit 3 lists differences in authored channels, played positions or file hashes. Account for changed joints in the handoff, keeping deliberate changes with their reason and repairing unintended ones. Exit 0 means the recorded inputs match. Both versions can still miss the drawing.
 

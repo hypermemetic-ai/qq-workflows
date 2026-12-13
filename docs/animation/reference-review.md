@@ -103,6 +103,10 @@ If visibility is uncertain, step through every displayed picture around contact 
 
 Test a suspected cause in isolation. For duration, keep peak brightness, action, framing and sound fixed and replay at 1×. Check against light and dark backgrounds. Frame counts describe exposure. They cannot tell you what someone noticed.
 
+For a reel with combat sound, identify the game revision supplying the mix. Capture its audio or replay the recorded events through its mixer, preserving stage, variation order, resets and contact times between pictures. Rebuild cached audio when the bank or mixer changes. Label deliberate historical comparisons.
+
+Decode the file behind the link. At each hit, counter, block or miss, compare the onset, take and level with the same passage from the named game. Get that reference independently of the exporter's cached assets. For overlapping cues compare the mixed passage. Try a retired or wrong take as a control. If it matches too, the check cannot tell them apart. When repairing sound alone, verify the video stream and timing stayed fixed.
+
 ### When the timing works but the action reads wrong
 
 Which part of the movement catches your eye? Compare the shape and rhythm around that moment with the reference. A straight jab can reach its target with the elbow still tucked low. On a clean miss, look at the line from shoulder to fist. It can stay long as the hand starts home. A knee strike needs a different silhouette. The folded shin keeps it from reading as a kick.
