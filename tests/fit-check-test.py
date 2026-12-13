@@ -1,5 +1,6 @@
 """Offline regression tests for the shared fitting comparison."""
 import base64
+import importlib.util
 import json
 from pathlib import Path
 import subprocess
@@ -142,6 +143,64 @@ class Fitting(unittest.TestCase):
         self.assertIn('outside', self.compare('--concern', 'Pose', 'seat@1,0,1,1', status=2))
         (self.root/'out/0.png').write_bytes(b'substituted')
         self.assertIn('Stored picture changed', self.compare(sheet='second', status=2))
+
+    def test_tag_whole_skin_only_on_fresh_copy(self):
+        source = '@@ to\n    return fighter_shade(v,outside_face,visibility,true);\n@@ end\n'
+        (self.root/'shader').write_text(source)
+        self.call('skin-tag', 'shader', 'tag')
+        self.assertEqual((self.root/'shader').read_text(), source)
+        output = (self.root/'tag').read_text()
+        self.assertIn('u32(v.albedo.w+.5)==1u', output)
+        self.assertNotIn('toe_rest', output)
+        self.call('skin-tag', 'shader', 'tag', status=2)
+        self.call('skin-tag', 'tag', 'other', status=2)
+        (self.root/'shader').write_text(source * 2)
+        self.call('skin-tag', 'shader', 'other', status=2)
+        self.assertFalse((self.root/'other').exists())
+
+    @unittest.skipUnless(importlib.util.find_spec('cv2'), 'requires OpenCV with FFmpeg')
+    def test_visible_skin(self):
+        import cv2
+        import numpy as np
+        (self.root/'shader').write_text('@@ to\n    return fighter_shade(v,outside_face,visibility,true);\n')
+        self.call('skin-tag', 'shader', 'tag')
+        video = self.root/'clip.avi'
+        log = self.root/'clip.log'
+        scan = ['skin-scan', video, '--source', 'shader', '--tag', 'tag', '--frames', '3']
+
+        def capture(count=3, marked=True):
+            writer = cv2.VideoWriter(str(video), cv2.VideoWriter_fourcc(*'FFV1'), 120, (80, 64))
+            self.assertTrue(writer.isOpened())
+            try:
+                for i in range(count):
+                    frame = np.zeros((64, 80, 3), dtype=np.uint8)
+                    if marked:
+                        frame[:10, :10] = [230, 0, 255]
+                        frame[63, 79-i] = [230, 0, 255]
+                    writer.write(frame)
+            finally:
+                writer.release()
+            log.write_text(f'perf: THREE_SEN_PERF_SUB: 1 substitutions from {self.root/"tag"}\n'
+                           f'video: 3 pictures to {video} (ffv1)\n')
+
+        capture()
+        lines = self.call(*scan, '--witness', '3', '77', '63')
+        header, *rows, summary = map(json.loads, lines.splitlines())
+        self.assertEqual(header['exclusions'], [])
+        self.assertEqual(summary['scanned'], 3)
+        self.assertEqual([r['picture'] for r in rows], [1, 2, 3])
+        for i, row in enumerate(rows):
+            self.assertCountEqual(row['patches'], [[0, 0, 10, 10, 100], [79-i, 63, 1, 1, 1]])
+        self.assertIn('Missed', self.call(*scan, '--witness', '2', '79', '63', status=2))
+        log.write_text(log.read_text().replace('clip.avi', 'other.avi'))
+        self.call(*scan, status=2)
+        for count in (2, 4):
+            capture(count)
+            self.assertIn('picture', self.call(*scan, status=2))
+        capture(marked=False)
+        self.assertIn('No skin tags', self.call(*scan, status=2))
+        (self.root/'tag').write_text('hand only')
+        self.assertIn('Wrong diagnostic', self.call(*scan, status=2))
 
 
 if __name__ == '__main__':

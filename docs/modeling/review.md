@@ -97,6 +97,24 @@ When a better fit is usable for another team's work, send that team a frozen pre
 
 Give active users the exact mesh, guard, lighting and movement overrides, the compatible player and one working replay. Say which actions you tested, where clipping remains and what is untested. If a sleeve fix changes only an override, identify what it replaces and which checks you repeated. Confirm receipt separately from use in a capture.
 
+### Visible skin in motion
+
+Standing approval covers the standing view. While motion checks run, label the handoff provisional for movement. Before clearing an action, check both complete figures on the outgoing build, from entry through return. Use full skin, both seats and the actual camera. A sleeve repair once passed while a knee opened below both the material mask and the picture crop. Keep the failure as a control.
+
+For v13, use [fit_check.py](fit_check.py) to make a separate diagnostic from the exact movement substitution. Run the same replay with that file as `THREE_SEN_PERF_SUB`. Keep the player log and ordinary movie. Match inputs, pose traces and camera. Repeat for each replay in the handoff. Use fresh paths and keep the files unchanged. The player log identifies paths but cannot detect later edits.
+
+```sh
+tool="$HOME/projects/qq-workflows/docs/modeling/fit_check.py"
+python3 -I "$tool" skin-tag day.sub tagged.sub
+# Record tagged.mp4 with tagged.sub and save player output in tagged.log.
+qq-job -- "$HOME/tmp/venv-cv/bin/python" -I "$tool" skin-scan tagged.mp4 \
+  --source day.sub --tag tagged.sub --frames 266 > spots.jsonl
+```
+
+Use the expected recording length. The scan needs OpenCV with FFmpeg. On the failing control add `--witness 98 1426 798` using a known exposed pixel from that recording. Pictures start at one, coordinates at zero from the top left. A missed witness invalidates the comparison. Compare the same passage on the replacement, following the limb if it moved.
+
+Check the exit status and final count. Each marked picture lists every patch as left, top, width, height and pixel count. Inspect unexpected marks in the ordinary movie, including small patches beside larger ones. A collar opening can be intentional. Check cuffs against their posed edges. Compression can erase small marks or add colour noise. The scan locates visible skin. Judge the fit separately and use geometry checks for hidden intersections. Report any missed views or actions to the recipients.
+
 ## When to make a tool
 
 Automate repeated setup. Give the artist quick access to the same camera, motion, light or crop on a new edit and leave the underlying controls available.
