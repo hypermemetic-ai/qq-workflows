@@ -107,6 +107,8 @@ When a better fit is usable for another team's work, send that team a frozen pre
 
 Give active users the exact mesh, guard, lighting and movement overrides, the compatible player and one working replay. Say which actions you tested, where clipping remains and what is untested. If a sleeve fix changes only an override, identify what it replaces and which checks you repeated. Confirm receipt separately from use in a capture.
 
+Run the recipient's command from their usual starting point. Check the loaded mesh and overrides in the player log against the frozen files. A launcher that requests a GPU slot can restart with a different outfit or substitution.
+
 ### Visible skin in motion
 
 Standing approval covers the standing view. While motion checks run, label the handoff provisional for movement. Before clearing an action, check both complete figures on the outgoing build, from entry through return. Use full skin, both seats and the actual camera. A sleeve repair once passed while a knee opened below both the material mask and the picture crop. Keep the failure as a control.
@@ -124,6 +126,20 @@ qq-job -- "$HOME/tmp/venv-cv/bin/python" -I "$tool" skin-scan tagged.mp4 \
 Use the expected recording length. The scan needs OpenCV with FFmpeg. On the failing control add `--witness 98 1426 798` using a known exposed pixel from that recording. Pictures start at one, coordinates at zero from the top left. A missed witness invalidates the comparison. Compare the same passage on the replacement, following the limb if it moved.
 
 Check the exit status and final count. Each marked picture lists every patch as left, top, width, height and pixel count. Inspect unexpected marks in the ordinary movie, including small patches beside larger ones. A collar opening can be intentional. Check cuffs against their posed edges. Compression can erase small marks or add colour noise. The scan locates visible skin. Judge the fit separately and use geometry checks for hidden intersections. Report any missed views or actions to the recipients.
+
+### Cloth over cloth
+
+Skin can stay covered while trousers break through a jacket. On overlapping garments, mark the inner material in a second colour during the same diagnostic replay. Follow suspicious marks through the turn in both movies before adjusting lighting or folds. Check the intended openings, especially side vents.
+
+```sh
+python3 -I "$tool" skin-tag day.sub layers.sub --layer trousers
+# Record layers.mp4 as above. Keep matching .log, .cam and .fit files beside each movie.
+qq-job -- "$HOME/tmp/venv-cv/bin/python" -I "$tool" skin-scan layers.mp4 \
+  --source day.sub --tag layers.sub --frames 266 --layer trousers \
+  --ordinary day.mp4 --layer-witness 101 1135 609 > layers.jsonl
+```
+
+Replace the example witness with a pixel in the failing control. Omit it on the repair. The v13 scan keeps skin in magenta and lists changed red regions as `layer_patches`, excluding unchanged reds such as the HUD. Inspect small patches even when most of the selected garment is visible. Ordinary red cloth and compression can mask a change. Use `--layer jacket` in both commands to isolate jacket material. Two panels of the same material need distinct panel marks to tell which is showing.
 
 ## When to make a tool
 
