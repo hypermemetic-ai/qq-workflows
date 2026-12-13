@@ -22,6 +22,14 @@ On Ju’s jab, if the front leg locks to make the distance and the punching shou
 
 For a single jab, the replay card locates the widest step and the largest later shoulder advance relative to the hips. It also finds where the shoulder and returning wrist travel in opposite directions. Match the ticks to displayed pictures, including holds. Try the comparison on a rejected take without supplying the fault’s location. Can it distinguish a good take with similar travel?
 
+### Short on block
+
+The gloves can meet because the guard reaches out and cuts the punch short. Compare the same blow on a clear miss, hit and block. Where does play first depart from the drawing? Follow the delivery and the defender’s brace through release. Does the guard take the force?
+
+On the blocked beat, use the contact card with the striking and receiving landmarks you see in play. It shows how far each reaches from its own body. Check the surfaces in the matched views. Two points can be equally close in very different poses.
+
+To isolate a correction, replay the same drawing, inputs and spacing with it off and on. Check both seats. Trace the attacker’s reach limit as well as the defender’s cover. If either is shared, try another move on that path and one outside it. A separately drawn block can use different fitting.
+
 ### Between blows
 
 Play the same opening twice, stopping on one branch and continuing on the other. Where do they part? A return that looks right when the player stops can make the next blow feel late even when both contacts land on time. Look for what carries through the turn, or what deliberately gathers for a new accent.

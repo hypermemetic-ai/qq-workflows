@@ -4,7 +4,7 @@ Start from our fighter’s own guard. Keep the owner’s choices and the referen
 
 **What makes the move unmistakable?** Read the whole exchange before picking landmarks. How does weight shift to deliver force? Follow both fighters through impact to guard. Give the accent room to read. A clean miss reveals the full stroke. If a defining beat is missing in play, revise.
 
-Test [across angles](reference-review.md#compare-across-angles) and between key poses. [Where does the reach come from?](reference-review.md#where-does-the-reach-come-from) In a string, [compare stopping with continuing](reference-review.md#between-blows). How does one blow prepare the next?
+Test [across angles](reference-review.md#compare-across-angles) and between key poses. [Where does the reach come from?](reference-review.md#where-does-the-reach-come-from) Short on block? [Check both sides of contact](reference-review.md#short-on-block) before redrawing. In a string, [compare stopping with continuing](reference-review.md#between-blows). How does one blow prepare the next?
 
 Reuse the reconstruction for the same reference. When the reference changes, which parts of the old take still fit?
 
