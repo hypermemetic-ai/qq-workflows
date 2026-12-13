@@ -8,7 +8,7 @@ For a new look, try a sketch first. If a game inspired it, study what creates th
 
 For a fitted outfit, compare the design, raw drape and real cloth in a similar pose. If the drape already looks wrong, [trace what holds or stiffens it](blender-tools.md#what-shapes-the-fold) before recutting or changing the transfer. Vary one suspected cause on the same pose. Judge the whole outline.
 
-Before showing a fit or stance, [compare the outgoing pose](review.md#comparing-a-fitting) with the last one shown and the one reviewed. Trace unexpected movement back to its source.
+Before showing a fit or stance, [compare the outgoing pose](review.md#comparing-a-fitting) with the last one shown and the one reviewed. Trace unexpected movement back to its source. Flag any later edit that could change the reader’s judgment, even if the pose stayed fixed.
 
 Let the rig carry the fit into new poses. Repair a bad attachment once or edit the garment on the posed body. Drape only where the hang is unknown. Check a shared correction in a pose that loads it differently. Keep cloth still when the body holds and preserve chosen exceptions.
 
@@ -19,4 +19,4 @@ Let the rig carry the fit into new poses. Repair a bad attachment once or edit t
 - [Editable tools and examples](blender-tools.md), including [posed corrections](blender-tools.md#editing-a-fitted-garment-in-motion) and [physical drape](blender-tools.md#settling-sewn-cotton-with-zozo)
 - [Assembly, comparison and one fresh review](review.md)
 
-Keep the current character, editable sources, reference, owner decisions and route into play together in the private handoff. Give the finished proposal one fresh look. If it changes afterward, compare the outgoing figure with what was reviewed, the design and the earlier strengths at risk. Tell the advisor what you saw. Show a useful part trial and keep the rest moving. Identify older parts in view.
+Keep the current character, editable sources, reference, owner decisions and route into play together in the private handoff. Save one full independent review for the assembled result after planned repairs. If later edits could change a judgment, group them for a focused independent check on the actual replacement before recommending it. Tell the advisor which version was seen and what you saw. Show a useful part trial and keep the rest moving. Identify older parts in view.

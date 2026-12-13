@@ -162,6 +162,16 @@ def picture(path, url, text, box):
             f'<image width="{width}" height="{height}" href="{url}"/></svg>')
 
 
+def review_note(results):
+    if 'Reviewed' not in results:
+        return 'No reviewed baseline supplied. Independent review coverage is unknown.'
+    changed = results['Reviewed']['views']
+    if not changed:
+        return 'Recorded view files match the reviewed baseline. This covers only the supplied views.'
+    return ('View files changed since review · ' + ', '.join(changed) +
+            '. If the look could change a judgment, get a focused independent check on the replacement.')
+
+
 def sheet(args, versions, results):
     dest = args.sheet
     current = versions['Outgoing'][1]['views']
@@ -180,6 +190,10 @@ figcaption{color:#dfc096;padding:6px 0;overflow-wrap:anywhere;font-size:14px}
 h1{font-size:1.35rem;margin:0}h2{font-size:1.1rem;margin-bottom:4px}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}a{color:inherit}
 </style><h1>Fitting comparison</h1>Open any detail for the full frame.''']
+    changed = results.get('Reviewed', {}).get('views', [])
+    html.append('<p>'+escape(review_note(results))+'</p>')
+    if changed:
+        html.append('<a href="#since-review">Compare the reviewed and outgoing figures</a>')
 
     def panel(label, cards):
         html.append(f'<h2>{escape(label)}</h2><section>')
@@ -200,11 +214,22 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}a{color:inherit}
         path, box = detail(previous)
         panel(label, [('Earlier detail', freeze(path, dest, f'prior{i}'), box),
                       view('Outgoing', *detail(spec))])
+    if changed:
+        html.append('<h2 id="since-review">Changed since review</h2>')
+        for key in changed:
+            panel(key, [view('Reviewed', key), view('Outgoing', key)])
+            for label, *_, spec in args.concern + args.strength:
+                focus, box = detail(spec)
+                if focus == key and box:
+                    panel(label, [view('Reviewed', key, box), view('Outgoing', key, box)])
     for key in current:
         pairs = []
         for role in results:
+            if role == 'Reviewed' and key in changed:
+                continue
             pairs.extend((view(role, key), view('Outgoing', key)))
-        panel(key, pairs)
+        if pairs:
+            panel(key, pairs)
     html.append('<h2>What changed</h2><p>Played distances are in world space. Chest X is the signed change along world X relative to the midpoint of the clavicles. A match cannot judge the fit.</p>')
     html.append('<pre>'+escape(summary(results))+'</pre>')
     (dest/'index.html').write_text('\n'.join(html), encoding='utf8')
@@ -236,6 +261,7 @@ def run(args):
     results = {role: compare(data, outgoing)
                for role, (_, data) in versions.items() if role != 'Outgoing'}
     sheet(args, versions, results)
+    print(review_note(results))
     print(summary(results))
     print(args.sheet/'index.html')
     return 3 if any(any(d.values()) for d in results.values()) else 0

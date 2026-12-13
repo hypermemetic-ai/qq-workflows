@@ -11,4 +11,4 @@ Keep the scope the owner asked for. On a whole character, lead from one rough as
 
 Give the artist the owner’s words, reference, editable control and shortest route into play. If you’re proposing an edit, say what comparison could rule it out. At assembly, compare the artist’s change against the control before adding your own. The [handbook](references/handbook/README.md) points to the tools. If export is uncertain, try one change on a copy.
 
-Use [one independent review](references/handbook/review.md#running-an-independent-review) on the finished character. Keep a real artistic choice for the owner. Leave the selected source, comparison and how to reopen it in the handoff.
+Reserve [one full independent review](references/handbook/review.md#running-an-independent-review) for the finished character. Recheck only judgments later edits put in doubt, independently on the outgoing build. Keep a real artistic choice for the owner. Leave the selected source, comparison and how to reopen it in the handoff.

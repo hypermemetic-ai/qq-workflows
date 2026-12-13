@@ -6,11 +6,13 @@ Use the intended renderer, camera and size. Compare the whole character to the d
 
 ## Running an independent review
 
-Use [one fresh look](../creative-review.md) on the assembled proposal. Ask how the figure stands and reads beside the design. Then bring back a stronger earlier example or a rejected version. What survived? What still misses?
+Finish planned repairs and check the assembly in play before asking for [one fresh look](../creative-review.md). Ask how the figure stands and reads beside the design. Then bring back a stronger earlier example or a rejected version. What survived? What still misses?
 
 Keep the framing and light fixed. If the pose changes, compare the underlying figure from the design’s angle before fitting it. Use visible landmarks where clothing hides the body. Check the dressed result from both seats.
 
-The review covers the version seen. In the completion consultation name what changed afterward, what held up against the earlier work and what still falls short. Continue on a visible miss within the brief.
+The review covers the version seen. The lead compares later changes against it. If a change could alter the verdict on a concern or a strength, group the repairs into one focused independent recheck before recommending the replacement. Open a fresh task with the earlier finding, the design and the two versions. Start with the outgoing whole at match size, then the affected detail. After a sleeve recut, can you still read the hand from the far side? Record which build the reader saw. Keep that question open if the look changes again.
+
+Technical changes that preserve the look stay with the lead. A labelled preview can go straight to the owner. In the completion consultation say what held up against earlier work and what still falls short. Continue on a visible miss within the brief.
 
 ## Comparing a fitting
 
@@ -27,7 +29,7 @@ python3 -I fit_check.py compare outgoing --seen shown --reviewed read \
   --strength 'Knot and belt line' belt.png front@386,485,328,201
 ```
 
-Use whichever baselines exist. Add fixed inputs for lighting or other controls. Check that the captures actually use those files. Optional `@x,y,width,height` on a view or earlier PNG frames a detail in pixels. Open `comparison/index.html` locally. Each detail links to the full picture.
+Use whichever baselines exist. Supply `--reviewed` only for the version actually read. Add fixed inputs for lighting or other controls. Check that the captures actually use those files. Optional `@x,y,width,height` on a view or earlier PNG frames a detail in pixels. Open `comparison/index.html` locally. For each view that changed since review, the sheet pairs the two versions at full frame and repeats any requested detail crops. A changed file tells you where to look. Each detail links to the full picture.
 
 Exit 2 means the comparison could not be made. Exit 3 lists differences in authored channels, played positions or file hashes. Account for changed joints in the handoff, keeping deliberate changes with their reason and repairing unintended ones. Exit 0 means the recorded inputs match. Both versions can still miss the drawing.
 
