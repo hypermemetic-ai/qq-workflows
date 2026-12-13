@@ -392,6 +392,12 @@ class Support(unittest.TestCase):
         def recipient(name):
             return module.CaseReporter.for_parent(self.home, name)
         self.assertTrue(recipient("a").advice_only)
+        self.assertEqual(recipient("a").draft_checks, [])
+        article["draftCheck"] = True
+        registry.write_text(json.dumps(self.config))
+        self.assertEqual(recipient("a").draft_checks, ["start\ncurrent rule\nend"])
+        article.pop("draftCheck")
+        registry.write_text(json.dumps(self.config))
         self.assertIsNone(recipient("a").lead_title)
         self.assertEqual(recipient("a").goal, {"status":"unknown"})
         self.db.execute("""INSERT INTO orchestration_v2_projection_provider_threads
