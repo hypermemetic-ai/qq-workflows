@@ -134,7 +134,18 @@ Would the regression test catch the original fault in that outcome without rulin
 
 ### Changing model or stance
 
-Before capturing a new fit, resolve the current release for that use once. Compare the mesh, guard, lighting and movement overrides in the actual capture command with the [handoff](../modeling/review.md#the-inexpensive-handoff). For example, a sleeve correction can change only the shader. Check its file hash against the release even if the mesh matches. Keep the resolved version with the replay and label older controls. If the player cannot load the set, send Models the failing combination and keep the working control for comparison.
+Before capture, pin the current [handoff](../modeling/review.md#the-inexpensive-handoff) for this action. A newer direct handoff can precede the shared link. Check that it includes the motion corrections in use. Keep the working pair intact while Models resolves a missing correction. Record the version and any deliberate override with the replay.
+
+For a v13 moving kit, run [preview_source.py](../../tools/preview_source.py) with the actual player, `--dev` directory and current integrated `gold_hud.wgsl`. Supply the exact mesh directory, land file and movement substitution planned for the capture. Before sharing, check the latest applicable handoff again and compare the raw clips used in the outgoing cut with the saved plan.
+
+```sh
+python3 -I tools/preview_source.py "$kit" "$player" "$dev" "$hud" --light day --plan "$mesh" "$land" "$sub"
+python3 -I tools/preview_source.py "$kit" "$player" "$dev" "$hud" --light day --clip "$raw"
+```
+
+Keep both outputs. The second command reads the sibling player log. It needs absolute paths and the original files unchanged. Exit 2 means missing or ambiguous evidence. Exit 3 identifies differences. A shoulder trial can change only the substitution. Trace differences before reusing a take. Refresh outdated inputs for a current view and label older controls. Send Models any remaining fit fault with the exact pair and unmasked frame.
+
+Exit 0 establishes agreement on the checked files and the presence of the HUD shader in the player. Compare the actual bars and round markers with current play in the same mode. A matching shader alone cannot establish which settings, masks or layout reached the screen.
 
 Which parts of the old stance did the move borrow? Compare the two guards and find where the changed joints still follow the old keys. Include both fighters and shared reactions. Check the landing and the fold. The final key can be right while a hand folds to the old guard and reaches out again.
 
