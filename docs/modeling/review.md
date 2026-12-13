@@ -8,6 +8,8 @@ Use the intended renderer, camera and size. Compare the whole character to the d
 
 Finish planned repairs and check the assembly in play before asking for [one fresh look](../creative-review.md). Ask how the figure stands and reads beside the design. Then bring back a stronger earlier example or a rejected version. What survived? What still misses?
 
+Start with the last brief and amend it with the owner's new comments. Keep a disputed feature beside the version and view that exposed it until the comparison is answered or the request changes. A favorable comment on the chest covers the chest. Unchanged arm joints establish that the fit preserved a pose. To answer a concern about reach, compare the hands and elbows against the chest in the design and in play.
+
 Keep the framing and light fixed. If the pose changes, compare the underlying figure from the design’s angle before fitting it. Use visible landmarks where clothing hides the body. Check the dressed result from both seats.
 
 The review covers the version seen. The lead compares later changes against it. If a change could alter the verdict on a concern or a strength, group the repairs into one focused independent recheck before recommending the replacement. Open a fresh task with the earlier finding, the design and the two versions. Start with the outgoing whole at match size, then the affected detail. After a sleeve recut, can you still read the hand from the far side? Record which build the reader saw. Keep that question open if the look changes again.

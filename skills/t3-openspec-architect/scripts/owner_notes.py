@@ -379,15 +379,26 @@ def cmd_hook(args, home):
                                                 "additionalContext": text}}))
 
 
-def advisor_notes(home, thread):
-    """The advisor's view: None without notes from this thread, else newest-first open notes within a budget."""
+def advisor_notes(home, thread, *, finish=False):
+    """Budget the latest remarks first. At completion cover distinct concerns before repeats."""
     found, any_notes = open_notes(home, thread)
     if not any_notes:
         return None
+    found.reverse()
+    if finish:
+        # A string of sleeve revisions can displace every earlier note on the
+        # pose. Keep recency within each round across subjects and parts.
+        depth, rounds = {}, {}
+        for subject, note in found:
+            key = subject, note["part"]
+            depth[key] = depth.get(key, 0) + 1
+            rounds.setdefault(depth[key], []).append((subject, note))
+        found = [entry for group in rounds.values() for entry in group]
     items, used = [], 2
-    for subject, n in reversed(found):
+    for subject, n in found:
+        text = (n.get("point") if finish else None) or n["text"]
         item = {"subject": subject, "id": n["id"], "at": n["at"], "part": n["part"], "state": "open",
-                "text": n["text"][:ADVISOR_NOTE_CHARS], "said_of": about_line(n)[len("Said of: "):]}
+                "text": text[:ADVISOR_NOTE_CHARS], "said_of": about_line(n)[len("Said of: "):]}
         size = len(json.dumps(item, ensure_ascii=False)) + 2
         if used + size > ADVISOR_FIELD_CHARS:
             break

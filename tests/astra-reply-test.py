@@ -305,6 +305,43 @@ class ReplyTest(unittest.TestCase):
         self.assertNotIn("latest_owner_message_again", self.payload)
         self.assertEqual(self.invoke.call_count, 3)
 
+    def test_finish_recovers_earlier_parts_displaced_by_one_busy_part(self):
+        home = self.folder / "home"
+        folder = home / "workflow-support/owner-notes"
+        folder.mkdir(parents=True)
+
+        def note(i, part, state="open", thread="lead"):
+            return {"id": i, "part": part, "thread": thread, "state": state,
+                    "at": f"2026-12-08T10:{i:02}:00.000Z", "text": "Earlier context. " * 25,
+                    "about": {"text": "Previous fitting", "named": False}}
+
+        guard = [dict(note(1, "hands"), text="The palm faces inward."),
+                 dict(note(2, "feet"), text="Previous notes. " * 23 + "Compare the toes.",
+                      point="Compare the toes."),
+                 note(3, "stance", "accepted"), note(4, "head", "replaced"),
+                 note(5, "eyes", thread="elsewhere")]
+        coat = [note(6, "hands")] + [note(i, "sleeve") for i in range(7, 40)]
+        for subject, notes in (("guard", guard), ("coat", coat)):
+            (folder / (subject + ".json")).write_text(json.dumps({"subject": subject, "notes": notes}))
+        update = astra.owner_notes(home, "lead")
+        self.assertEqual({n["part"] for n in update["notes"]}, {"sleeve"})
+        finish = astra.owner_notes(home, "lead", finish=True)
+        reporter = astra.CaseReporter(self.folder, "lead", advice_only=True,
+                                      goal={"status":"active", "objective":"Preserve guard and feet."})
+        self.snap["messages"] = [message(1, "Check the whole fit."), message(2, "The sleeve pinches.")]
+        self.invoke.return_value = ("session", '{"reconsider":"Check the hand and toes."}', {})
+        astra.review(self.folder, self.snap, "Art", "Sleeve fixed. Pose unchanged.",
+                     None, reporter=reporter, notes=finish, finish=True)
+        sent = self.payload["open_owner_notes"]
+        self.assertEqual([(n["subject"], n["id"]) for n in sent[:5]],
+                         [("coat", 39), ("coat", 6), ("guard", 2), ("guard", 1), ("coat", 38)])
+        self.assertEqual(sent[2]["text"], "Compare the toes.")
+        self.assertIn("Previous fitting", sent[2]["said_of"])
+        self.assertEqual(len(sent) + self.payload["open_owner_notes_left_out"], 36)
+        self.assertLessEqual(len(json.dumps(sent, ensure_ascii=False)), 6000)
+        self.assertIn("earlier concerns still in scope", self.payload["decision"])
+        self.assertIn("Later decisions take precedence", self.payload["decision"])
+
     def test_revised_finish_question_reopens_cached_visual_clearance(self):
         reporter = astra.CaseReporter(self.folder, "lead", advice_only=True)
         self.snap["messages"] = [message(1, "Keep the original stance and improve the coat.")]
