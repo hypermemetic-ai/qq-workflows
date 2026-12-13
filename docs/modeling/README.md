@@ -1,14 +1,16 @@
 # Character modeling
 
-Start from the character. What should the player sense? Isolate uncertain causes. Try a broader cut on the same body before adding bulk.
+Start from the character. What should players sense? Isolate causes. Try a fuller cut on the same body before adding bulk.
 
-Join rough changes early on one editable figure. Check connected parts together, like a knee and its supporting foot. Restore anatomy distorted by fitting. Judge the whole at game size against the design.
+Join rough edits early on one editable figure. Check connected parts like knee and foot. Restore anatomy distorted by fitting. Judge the whole against the design at game size.
 
-For each feature marked “keep”, cite the owner’s choice and scope. Reopen disputed features held fixed for a trial. The owner’s taste decides the look.
+Before directing a cut, locate the disputed line against the same landmark in the design and the fit shown.
+
+For each “keep”, cite the owner’s choice and scope. Reopen disputed features held fixed for a trial. The owner’s taste decides the look.
 
 For a new look, try a sketch first. If a game inspired it, study what creates that impression in play. Judge silhouette, expression and weight in motion where it matters.
 
-For a fitted outfit, compare design, raw drape and real cloth in similar poses. Before review, track a defining fold and the outline through reduction and shading at match size. Fix the first loss. If the drape fails, [isolate supports and stiffness](blender-tools.md#what-shapes-the-fold).
+For a fitted outfit, compare design, raw drape and real cloth in like poses. Trace a defining fold and outline through reduction and shading at match size. Fix the first loss. For poor drape, [isolate supports and stiffness](blender-tools.md#what-shapes-the-fold).
 
 For flat cloth, [toggle one layer](review.md#flat-cloth) on a lossless match frame. Compare at delivery size. If a limit costs detail, show the loss, what the rule counts and what was timed.
 
@@ -19,7 +21,7 @@ Let the rig carry new poses. Repair the attachment or edit the posed garment. Dr
 ## At the bench
 
 - [Likeness, camera and skin](face.md)
-- [Groom, proportions and garment construction](form.md)
+- [Groom and proportions](form.md) · [Garment construction](form.md#before-fitting-a-sewn-garment)
 - [Editable tools and examples](blender-tools.md), including [posed corrections](blender-tools.md#editing-a-fitted-garment-in-motion) and [physical drape](blender-tools.md#settling-sewn-cotton-with-zozo)
 - [Assembly, comparison and one fresh review](review.md)
 
