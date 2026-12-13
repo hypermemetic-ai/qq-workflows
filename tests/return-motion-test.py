@@ -1,5 +1,5 @@
 """Synthetic motion_rows controls. No game, assets or renderer required."""
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 import json
 from pathlib import Path
@@ -27,7 +27,7 @@ def take(outcome="hit", seat=1):
         rows.append(dict(tick=t+10, a=a, b=b))
     return dict(format="three-sen-motion 1", hz=120, kind="game", player=seat,
                 bodies={'a': f'player {seat}', 'b': f'player {3-seat}'},
-                checkout='studio', rules=None, press=15, rows=rows)
+                checkout='studio', rules=None, press=15, rows=rows, case='swing', source='script')
 
 
 def flags(data, outcome='hit', seat=1):
@@ -36,6 +36,72 @@ def flags(data, outcome='hit', seat=1):
 
 
 class ReturnMotion(unittest.TestCase):
+    def test_early_climb_in_both_versions_despite_a_clean_return(self):
+        d = take('guarded')
+        for i, row in enumerate(d['rows'][12:]):
+            # All joints yield together. Only the wrist continues up.
+            for point in row['b']['joints'].values():
+                point[2] -= .012 * min(i, 8)
+            row['b']['joints']['hand_l'][2] += .014 * min(i, 8)
+        summary, cues = check.inspect_take(d, 'Swing', 'guarded', 1, 8, d)[1]
+        self.assertEqual([], cues)
+        self.assertIn('cover g22 ticks -2..+8', summary)
+        self.assertIn('hand_l head dz 0,0,0,14,28,42,56,70,84,98,112', summary)
+        self.assertIn('forearm_l head dz 0,0,0,0,0,0,0,0,0,0,0', summary)
+        self.assertIn('chest 3D 0,0,0,14,28,42,56,70,84,98,112', summary)
+
+    def test_sideways_detour_and_changed_contact_even_if_the_hold_is_still(self):
+        prior = take('guarded')
+        d = take('guarded')
+        for row in d['rows'][12:]:
+            row['b']['joints']['hand_r'][0] = .06
+        d['rows'][15]['b']['joints']['forearm_r'][1] = .09
+        summary, cues = check.inspect_take(d, 'Swing', 'guarded', 1, 8, prior)[1]
+        self.assertIn('head 3D 0,0,0,0,0,90,0,0,0,0,0', summary)
+        self.assertIn('forearm_r', cues[0])
+        self.assertIn('90.0 at g25', cues[0])
+        d['rows'][15]['b']['joints']['forearm_r'][1] = 0.
+        self.assertIn('hand_r', check.inspect_take(d, 'Swing', 'guarded', 1, 8, prior)[1][1][0])
+
+    def test_linked_blocks_keep_separate_clocks(self):
+        d = take('guarded')
+        d['rows'][5]['a'].update(action='Jab', at=0)
+        d['rows'][5]['b'].update(action='Blockstun', at=0)
+        summary, _ = check.inspect_take(d, 'Swing', 'guarded', 1, 8)[1]
+        self.assertIn('cover g15 ticks -2..+6', summary)
+        self.assertIn('cover g22 ticks -2..+8', summary)
+        with self.assertRaisesRegex(ValueError, 'incomplete guard'):
+            check.inspect_take(d, 'Swing', 'guarded', 1, 8, d)
+        with self.assertRaisesRegex(ValueError, 'matching inputs'):
+            check.inspect_take(d, 'Swing', 'guarded', 1, 8, take('guarded'))
+
+    def test_guard_controls_are_matched_by_seat_and_input(self):
+        with tempfile.TemporaryDirectory() as folder, redirect_stdout(StringIO()) as log:
+            args = ['--action', 'Swing', '--miss-active', '8']
+            for kind in check.OUTCOMES + ('guard-control',):
+                args.append('--' + kind)
+                for seat in (1, 2):
+                    file = Path(folder) / f'{kind}-{seat}'
+                    file.write_text(json.dumps(take('guarded' if kind == 'guard-control' else kind, seat)))
+                    args.append(str(file))
+            self.assertEqual(0, check.main(args))
+            self.assertEqual(2, check.main(args[:-1] + [args[-2]]))
+            d = take('guarded', 2)
+            d['rows'][12]['b']['joints']['hand_r'][0] += .05
+            file.write_text(json.dumps(d))
+            self.assertEqual(3, check.main(args))
+            self.assertIn('cover g22 changed vs control', log.getvalue())
+            d['source'] = 'other'
+            file.write_text(json.dumps(d))
+            self.assertEqual(2, check.main(args))
+            d['source'] = 'script'
+            d['rows'][17]['a']['at'] += 1
+            file.write_text(json.dumps(d))
+            self.assertEqual(2, check.main(args))
+            self.assertIn('action clocks differ at g27', log.getvalue())
+            with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                check.main(args + ['--extra', 'guarded', *args[-2:]])
+
     def test_block_that_opens_before_stand_without_a_second_reset(self):
         d = take('guarded', 2)
         for i, row in enumerate(d['rows']):

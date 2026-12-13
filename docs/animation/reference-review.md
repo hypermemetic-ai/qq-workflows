@@ -8,7 +8,9 @@ For example, two views of one defender can reveal which wrist crosses. To see wh
 
 When the question is how quickly a guard closes, aligning on the finished guard hides the answer. Mark the incoming contact independently in each take. If a sleeve hides the meeting point, keep the earliest and latest plausible pictures and try both alignments. A spark can help locate the interval. It can also lead or lag the touch.
 
-Watch the exchange at 1× with the usual effects. Where does the force appear to stop? Step through the last open pose, first touch and first convincing cover. See how the forearms, trunk and base work together. An elbow can start on time while the hands are still apart. A defender can keep sinking after the arms set. Check the other side with effects off if the catch is unclear, then return to the played view. Overlapping sleeves alone cannot establish a wrist crossing.
+For Ju’s blocks, finish reaching into cover by first touch. The force can move the defender. The hands should already protect the target as it moves. Check the blow against the forearms through the hold. A stationary arm can still let a fist pass through it.
+
+At each height and from both sides, put the outgoing exchange beside both native defenders. Step from the last open pose through touch and each of the next four displayed pictures, then through the hold and gradual release. Follow the wrists and elbows relative to the face and trunk, or the leg on a low. Where do they finish finding cover? Try the opposite side and effects off for an obscured catch. Overlapping sleeves alone cannot establish a wrist crossing. Return to 1× with the usual effects to judge the snap and weight.
 
 When setting the goal, distinguish a request to study guards from a request to apply the findings. For the latter, carry every requested height into the playable comparison. If the first revision tackles only mid, keep high and low open. For each, say what changed in play or why the original already works. With only ordered pictures, report the sequence and leave the impression at speed open.
 
@@ -131,9 +133,14 @@ python3 -IB tools/return_motion.py --action Shove --miss-active 16 \
 
 Repeat `--extra OUTCOME P1 P2` for each additional route shown. Use a separate set for a string stopped earlier. Match the rows to the cut and its inputs. The same directory can contain different builds. Record an uninterrupted return through at least 40 quiet guard ticks. Check the first legal follow-up separately.
 
-For each block height, align the first touch with the same reference used for the catch. Mark full cover, when the hands part and how they settle with the body. Compare elapsed pictures and the path between marks. Match crouch release separately. Check that the comparison clip actually includes the rise. A sharp catch can be right while the guard opens too quickly, even below the one-tick limit in rule 7.
+Recheck [the catch](#establish-the-motion) and release together after either changes. Mark full cover, when the hands part and how they settle with the body. Match crouch release separately. Check that the clip includes the rise. A guard can open too quickly even below the one-tick limit in rule 7.
 
-Read the defender’s block trace even on exit 0. It gives world travel for both hands and the pelvis in consecutive six-tick groups after contact, ending before the quiet sample. The last group can be shorter. Peaks give the largest displacement over one and two ticks, starting with the step into +8 to separate the initial catch. Check earlier motion in the first groups. The two-tick windows slide across every tick. Use the actual displayed pictures for playback timing.
+Read both traces even on exit 0.
+
+* **Cover.** For each block from the marked press in a guarded take, read ticks −2 through +8 around the award, clipped at the recording start or next impact. Each wrist and elbow shows its rise relative to the head and its 3D displacement relative to the head and chest, all from tick 0. These remove translation but include rotation. Look up the ticks actually displayed in the clip, including holds. The award, first visible touch and first flash can differ.
+* **Release.** For the last block, read world travel of both hands and the pelvis in six-tick groups from +1 until the quiet sample. The last group can be shorter. Peaks give the largest displacement over one and two ticks, starting with the step into +8. Two-tick windows slide across every tick.
+
+If the catch was meant to stay unchanged, append `--guard-control old/block-p1.json old/block-p2.json` for each guarded pair in order. Match inputs, both action clocks and the full −2 to +8 window. Exit 3 also flags a changed arm position relative to head or chest, including at touch, to the nearest tenth of a millimetre. Check the named tick and its neighbours. Two takes can share the same late lift. Judge both against the reference pictures.
 
 * **Exit 2** means evidence is missing or inconsistent. Restore the missing comparison.
 * **Exit 3** locates a possible correction. Step through the named ticks, including the approach. Did a foot move again on the same support? Did an arm or knee restart while the trunk was quiet? For a balance step, show how the hips travel over the supporting foot and where the other foot catches the weight. Keep purposeful motion with that evidence. Repair unexplained changes and rerun before showing.
