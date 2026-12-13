@@ -18,13 +18,13 @@ Check current fit, overrides and HUD (v13 preview_source.py). New model or stanc
 
 Plan steps by purpose. Before showing strikes run [return_motion.py][return] on both seats. Resolve extra steps and isolated resets through idle. Show who can act first. Let the return flow through that handoff.
 
-Watch your drawing in play through recovery from the fight camera. Read final traces. Does clothing swell? At each height, is cover complete at touch? Recheck catch and release against both references at 1× with effects.
+Watch your drawing in play through recovery from the fight camera. Check cloth swelling and final traces. At 1× with effects compare full cover at touch, catch and release at each height with both references.
 
-Carry the brief through previews. Blocked? Send the replay and ask the lead for a fix or decision. Check who took it up. Continue independent work.
+Carry the brief through previews. Blocked? Send the lead the replay for a fix or decision. Check who took it up. Continue independent work. Astra 6.3 leads keep private handoffs in the owner’s goal. Then start the next runnable test or verify it’s underway.
 
-Give [one fresh reviewer](../creative-review.md) the finished take, reference, intent, constraints and owner choices. Initially withhold edits and complaint. Recheck the complaint.
+Send the final take and constraints for [fresh review](../creative-review.md). Withhold edits and complaint. Recheck the complaint.
 
-Save source, replay and fit version. Recheck fit and HUD on delivery. Verify decoded cues against the named build. Check marked touches and input windows on linked clips. Lead with normal timing or label slowdown and both gaps. Share the page early with its playable views.
+Save source, replay and fit version. Verify outgoing fit, HUD and decoded cues. Check marked touches and input windows in linked clips. Lead at 1× or label slowdown and both gaps. Share the page early with its playable views.
 
 [views]: reference-review.md#establish-the-motion
 [reach]: reference-review.md#where-does-the-reach-come-from
