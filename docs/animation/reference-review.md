@@ -18,6 +18,23 @@ Use the actual performance, including the entry and the return. Match the record
 
 Keep the input clock for responsiveness. Align on a shared event for shape. Compare the same elapsed time on each side, keeping the original frame numbers. A different starting guard can make a copied preparation look like an extra move.
 
+### Which pictures survived the cut?
+
+For each segment cut from a 120 Hz game recording, get the contact ticks from the played exchange. Use the matching camera log. A game tick can occupy several recorded pictures. Mark the first one. Keep a regular 60 fps rhythm for playback.
+
+Have the exporter call [contact_cut.py](../../tools/contact_cut.py) when it chooses pictures. Save its map with the cut. For a 118-picture segment starting at source index 18, focused on tick 80, run
+
+```sh
+python3 -I tools/contact_cut.py walk.cam --start 18 --count 118 \
+  --contacts 80 96 135 --focus 80 > walk.json
+```
+
+Use the returned FFmpeg `filter` before scaling or joining segments. Set the output rate to `-r 60`. In Python, `plan(camera, start, count, contacts, focus=80)` returns the same map. For a custom sampler call `check_selection(cut, indices)` with the actual zero-based source indices. For an existing regular cut, pass `--phase 0` or `--phase 1` instead of a focus to check which half of each pair it kept.
+
+Here the first two contacts appear exactly at output indices 30 and 38. The third first appears at 58 on tick 136. Its onset at 135 is in `omitted`. For each omitted touch under review, supply a separate view focused there or step the original pictures. Swapping just one picture makes the surrounding intervals uneven. Keep audio on the original event clock (`event60` in sixtieths of a second). A positive `picture_minus_event_ms` means the picture starts later than the event.
+
+Set the page zero from `marker` plus any preceding segments or padding. A null marker means the cut skipped that onset, even if a held copy of the same game tick appears. Decode the linked file at the marker and either side. Compare to the source and check each pane. A full string and a close-up on the same page may keep different pictures. If the complaint concerns playback, also check what the game actually showed at that rate before changing the drawing.
+
 ### Compare across angles
 
 What would make you change your reading of the action? A lead foot can land on time in both takes. Look at the trailing foot, hips and free arm together as the shoulders turn. Does the fighter arrive balanced or still lunging? Try a view that exposes the difference.
