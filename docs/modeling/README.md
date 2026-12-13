@@ -10,13 +10,20 @@ For each “keep”, cite the owner’s choice and scope. Reopen disputed featur
 
 For a new look, try a sketch first. If a game inspired it, study what creates that impression in play. Judge silhouette, expression and weight in motion where it matters.
 
-For a fitted outfit, compare design, raw drape and real cloth in like poses. Trace a defining fold and outline through reduction and shading at match size. Fix the first loss. For poor drape, [isolate supports and stiffness](blender-tools.md#what-shapes-the-fold).
+For a fitted outfit, compare design, raw drape and real cloth in like poses. Trace a defining fold and outline through reduction and shading at match size. Fix the first loss. [Check supports and stiffness][drape].
 
-For flat cloth, [toggle one layer](review.md#flat-cloth) on a lossless match frame. Compare at delivery size. If a limit costs detail, show the loss, what the rule counts and what was timed.
+For flat cloth, [toggle one layer][flat] at delivery size on a lossless frame. Show any detail lost to a limit, what it counts and what was timed.
 
-Before showing a fit or stance, [compare the pose](review.md#comparing-a-fitting) with the last shown and reviewed versions. Trace unexpected changes. Flag edits that could alter the verdict even at a fixed pose.
+Before delivery, [compare poses][pose] with the last shown and reviewed versions. Trace unexpected changes. Flag consequential edits even at fixed pose.
 
-Let the rig carry new poses. Repair the attachment or edit the posed garment. Drape only where the hang is unknown. Try shared fixes in a contrasting pose. Hold cloth still with the body and preserve chosen exceptions.
+Reuse packs for shader trials. [Batch finished temporary packs][packs].
+
+Pose with the rig. Fix attachments or edit posed cloth. Drape only where the hang is unknown. Test shared fixes in a contrasting pose. Hold cloth still with the body and preserve chosen exceptions.
+
+[packs]: blender-tools.md#saving-finished-trial-packs
+[drape]: blender-tools.md#what-shapes-the-fold
+[flat]: review.md#flat-cloth
+[pose]: review.md#comparing-a-fitting
 
 ## At the bench
 
@@ -25,4 +32,4 @@ Let the rig carry new poses. Repair the attachment or edit the posed garment. Dr
 - [Editable tools and examples](blender-tools.md), including [posed corrections](blender-tools.md#editing-a-fitted-garment-in-motion) and [physical drape](blender-tools.md#settling-sewn-cotton-with-zozo)
 - [Assembly, comparison and one fresh review](review.md)
 
-Keep the current character, sources, reference, decisions and route into play together. Build the goal and review from open concerns across revisions. Save one full independent review for the finished whole. Group consequential later edits for a focused independent check on the replacement. Tell the advisor what you saw against the open concerns. Keep working through previews. Identify older parts in view.
+Keep the current character, sources, reference, decisions and route into play together. Carry open concerns across revisions into the goal, review and advice. Report what you saw. Get one independent review of the finished whole. Group major later edits for a focused independent recheck. Continue through previews. Identify older parts in view.
