@@ -22,6 +22,14 @@ On Ju’s jab, if the front leg locks to make the distance and the punching shou
 
 For a single jab, the replay card locates the widest step and the largest later shoulder advance relative to the hips. It also finds where the shoulder and returning wrist travel in opposite directions. Match the ticks to displayed pictures, including holds. Try the comparison on a rejected take without supplying the fault’s location. Can it distinguish a good take with similar travel?
 
+### Between blows
+
+Play the same opening twice, stopping on one branch and continuing on the other. Where do they part? A return that looks right when the player stops can make the next blow feel late even when both contacts land on time. Look for what carries through the turn, or what deliberately gathers for a new accent.
+
+For punches, follow both hands as the shoulders trade places. Does the next fist come through with its shoulder or get left behind? Scrub back from withdrawal to see how the arm found its line. A fist can reach the right height while its shoulder sinks. Judge the line against the intended target. A rising mid can stay below the shoulder.
+
+To isolate a disputed exchange, run [strike_link.py](../../tools/strike_link.py) on saved game rows from each seat. For example, `python3 -I tools/strike_link.py PLAY.json r 20 40 54 --stop STOP.json` follows the right arm from the first contact through the next and into withdrawal. Use the actual ticks, counting the first input as 1. For a miss mark the intended beats with `--marks`. Find the passage where the shoulder gains most on the fist and watch it on the displayed clock, including holds. Elbow angle alone misses the direction of the fold.
+
 ### Before driving a rig from fitted landmarks
 
 Check the original pictures for repeats, gaps, camera shake and hit-stop. A joint moving across a repeated picture is fit drift. Preserve real changes of direction on their frames. Where the fit loses a fast or hidden limb, look for another view or leave the depth uncertain. A reconstruction can help with staging. The footage decides what reads.

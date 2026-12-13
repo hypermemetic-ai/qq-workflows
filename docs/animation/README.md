@@ -1,16 +1,18 @@
 # Animation from reference to play
 
-Start from our fighter’s own guard. Keep the owner’s choices and the reference’s rhythm, weight and travel over the floor. Judge the whole move beside the reference at game speed before comparing revisions.
+Start from our fighter’s own guard. Keep the owner’s choices and the reference’s rhythm, weight and travel. Watch the whole move beside the reference at game speed before comparing revisions.
 
-**What makes the move unmistakable?** Read the whole exchange before picking landmarks. How does the shift of weight build and deliver force? How do both fighters carry the motion through impact and back to guard? Give the accent room to read. A clean miss reveals the full stroke. If a defining beat is missing in play, the move still needs work.
+**What makes the move unmistakable?** Read the whole exchange before picking landmarks. How does weight shift to deliver force? Follow both fighters through impact to guard. Give the accent room to read. A clean miss reveals the full stroke. If a defining beat is missing in play, revise.
 
-Test that reading [across angles](reference-review.md#compare-across-angles) and between key poses. [Where does the reach come from?](reference-review.md#where-does-the-reach-come-from) Reuse the reconstruction for the same reference. When the reference changes, which parts of the old take still fit?
+Test [across angles](reference-review.md#compare-across-angles) and between key poses. [Where does the reach come from?](reference-review.md#where-does-the-reach-come-from) In a string, [compare stopping with continuing](reference-review.md#between-blows). How does one blow prepare the next?
 
-Show intent early and give the strike a distinct peak. On hit, counter or guard, can you see the blow land and change the receiver’s motion [at contact](reference-review.md#when-does-the-blow-register) without the effect? A late start fails rule 10 however far the recoil goes. When a move is interrupted, [trace the whole receiver, including both feet](reference-review.md#interrupting-a-move), from the last incoming pose.
+Reuse the reconstruction for the same reference. When the reference changes, which parts of the old take still fit?
+
+Show intent early and give the strike a distinct peak. Without effects, does the receiver react [at contact](reference-review.md#when-does-the-blow-register) on hit, counter and guard? A late start fails rule 10. On interruption, [trace the whole receiver, including both feet](reference-review.md#interrupting-a-move), from the last incoming pose.
 
 Choosing an effect? At game speed, [what registers at contact](reference-review.md#what-registers-at-contact) before the trail? Neither option may read.
 
-Changed model or stance? [Trace both fighters’ paths to the new guard](reference-review.md#changing-model-or-stance). Resolve any failure that could affect what you’re showing, even if it also occurs on the control.
+Changed model or stance? [Trace both fighters’ paths to the new guard](reference-review.md#changing-model-or-stance). Resolve relevant failures even if the control shares them.
 
 Watch both fighters into idle. Do the arms return with the body? Does each step serve a purpose beyond fixing spacing? Show who can act first on the game clock. Let the return flow through that handoff.
 
