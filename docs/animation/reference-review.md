@@ -6,6 +6,12 @@ What should the comparison settle? If the owner wants to see it, share the match
 
 For example, two views of one defender can reveal which wrist crosses. To see whether other fighters cross their wrists, line up different defenders taking the same blow. Show the starting guards, contact and recovery together. Which movements recur despite the different starts? Check each requested height separately. A mid alone leaves the high and low open.
 
+When the question is how quickly a guard closes, aligning on the finished guard hides the answer. Mark the incoming contact independently in each take. If a sleeve hides the meeting point, keep the earliest and latest plausible pictures and try both alignments. A spark can help locate the interval. It can also lead or lag the touch.
+
+Watch the exchange at 1× with the usual effects. Where does the force appear to stop? Step through the last open pose, first touch and first convincing cover. See how the forearms, trunk and base work together. An elbow can start on time while the hands are still apart. A defender can keep sinking after the arms set. Check the other side with effects off if the catch is unclear, then return to the played view. Overlapping sleeves alone cannot establish a wrist crossing.
+
+When setting the goal, distinguish a request to study guards from a request to apply the findings. For the latter, carry every requested height into the playable comparison. If the first revision tackles only mid, keep high and low open. For each, say what changed in play or why the original already works. With only ordered pictures, report the sequence and leave the impression at speed open.
+
 Use the actual performance, including the entry and the return. Match the recorded side and identify both actors through turns and overlaps. Check facing with the project’s beat sheet and played rows. A reverse angle of a different action cannot resolve an obscured limb. A floor mark can distinguish a tracking camera from a sliding foot.
 
 Keep the input clock for responsiveness. Align on a shared event for shape. Compare the same elapsed time on each side, keeping the original frame numbers. A different starting guard can make a copied preparation look like an extra move.
@@ -120,5 +126,7 @@ For a suspected jolt, use the played rows to locate the instant. Separate travel
 For a snap into guard, follow the uninterrupted replay into idle. Compare when each fighter looks ready, when control returns and when the drawing changes. A cut on the first legal input answers the separate question of interruptibility. The [rule card](rules.md#the-rule-card) can locate these frames.
 
 ## Decide what to show
+
+Give the reviewer the whole exchange. An unchanged part can still break it. Ask what the next player will see before explaining the change. The lead checks the original complaint again on the outgoing cut.
 
 Use [one fresh look](../creative-review.md) on finished work. Keep the playable comparison on the owner’s page. Give each take room to finish and label anything borrowed, unfinished or missing. For restricted assets use an approved local view or a permitted stand-in checked for the same motion, timing and framing. Keep project release checks tied to the actual build and replay. A requested existing clip needs only its identity and known state.
