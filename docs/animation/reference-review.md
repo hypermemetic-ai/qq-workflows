@@ -131,6 +131,10 @@ python3 -IB tools/return_motion.py --action Shove --miss-active 16 \
 
 Repeat `--extra OUTCOME P1 P2` for each additional route shown. Use a separate set for a string stopped earlier. Match the rows to the cut and its inputs. The same directory can contain different builds. Record an uninterrupted return through at least 40 quiet guard ticks. Check the first legal follow-up separately.
 
+For each block height, align the first touch with the same reference used for the catch. Mark full cover, when the hands part and how they settle with the body. Compare elapsed pictures and the path between marks. Match crouch release separately. Check that the comparison clip actually includes the rise. A sharp catch can be right while the guard opens too quickly, even below the one-tick limit in rule 7.
+
+Read the defender’s block trace even on exit 0. It gives world travel for both hands and the pelvis in consecutive six-tick groups after contact, ending before the quiet sample. The last group can be shorter. Peaks give the largest displacement over one and two ticks, starting with the step into +8 to separate the initial catch. Check earlier motion in the first groups. The two-tick windows slide across every tick. Use the actual displayed pictures for playback timing.
+
 * **Exit 2** means evidence is missing or inconsistent. Restore the missing comparison.
 * **Exit 3** locates a possible correction. Step through the named ticks, including the approach. Did a foot move again on the same support? Did an arm or knee restart while the trunk was quiet? For a balance step, show how the hips travel over the supporting foot and where the other foot catches the weight. Keep purposeful motion with that evidence. Repair unexplained changes and rerun before showing.
 * **Exit 0** means no cue fired. Watch the whole return at speed. Joint centres cannot establish weight or reveal every heel roll.

@@ -35,6 +35,29 @@ def distances(points):
     return [0.] + [math.dist(x, y) for x, y in zip(points, points[1:])]
 
 
+def block_return(rows, start, points, speed):
+    """Show where the brace opens, even when it never stops and restarts."""
+    stop = len(rows) - TAIL
+    # Keep contact out of the paths. Separate the first few catch ticks
+    # from the peaks, without assuming that Stand starts the release.
+    def peak(p, width):
+        ends = range(start + 8 + width - 1, stop)
+        if not ends:
+            return "n/a"
+        def travel(i):
+            return math.dist(p[i-width], p[i])
+        i = max(ends, key=travel)
+        return f"{travel(i):.1f}@g{rows[i]['tick']}"
+
+    parts = [f"block g{rows[start]['tick']} through g{rows[stop-1]['tick']} "
+             "mm per 6 ticks from +1, peak 1t/2t from +8"]
+    for joint in ("hand_l", "hand_r", "pelvis"):
+        v, p = speed[joint], points[joint]
+        path = [f"{sum(v[i:min(i+6, stop)]):.0f}" for i in range(start+1, stop, 6)]
+        parts.append(f"{joint} {','.join(path) or 'n/a'} peak {peak(p, 1)}/{peak(p, 2)}")
+    return " | ".join(parts)
+
+
 def catch_motion(rows, who, start, free, walking, incoming):
     """Trace floor paths in world space and isolated changes against the torso."""
     s = [row[who] for row in rows]
@@ -146,7 +169,10 @@ def catch_motion(rows, who, start, free, walking, incoming):
         if distance > max(6, 2 * idle):
             flags.append(f"{joint} g{tick(i)}-{tick(i+5)} path {distance:.1f} vs idle {idle:.1f}")
     why = "walk held" if walking else "Stand"
-    return f"{who} {why} g{tick(free)} guard g{tick(guard)} lifts {' '.join(lifts)}", flags
+    summary = f"{who} {why} g{tick(free)} guard g{tick(guard)} lifts {' '.join(lifts)}"
+    if who == "b" and incoming and s[start]["action"] == "Blockstun":
+        summary += " | " + block_return(rows, start, points, speed)
+    return summary, flags
 
 
 def inspect_take(data, action, outcome, seat, miss_active):

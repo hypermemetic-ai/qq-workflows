@@ -1,6 +1,6 @@
 # Animation from reference to play
 
-Start from our fighter’s guard. Keep the owner’s choices and the reference’s rhythm, weight and travel. Show requested comparisons before choosing a pose. [Vary defenders, same blow](reference-review.md#establish-the-motion). Watch both takes at 1× before revising.
+Start from our fighter’s guard. Keep the owner’s choices and the reference’s rhythm, weight and travel. Show requested comparisons before posing. [Vary defenders, same blow](reference-review.md#establish-the-motion). Watch both at 1×.
 
 Before drawing, [run `card.py first-play`](reference-review.md#where-does-the-reach-come-from). Check clear miss travel. Resolve Rule 6 conflicts with Logic before review.
 
@@ -10,7 +10,7 @@ Test [across angles](reference-review.md#compare-across-angles) and between pose
 
 Reuse the reconstruction. New source? Recheck inherited tracks.
 
-Show intent early and a distinct peak. Rule 10 needs [immediate response](reference-review.md#when-does-the-blow-register) on hit, counter and guard without effects. At each height, locate contact independently of full cover. [Trace interruptions](reference-review.md#interrupting-a-move) from the incoming pose, feet included.
+Show intent early and a distinct peak. Check Rule 10 [onset](reference-review.md#when-does-the-blow-register) on hit, counter and guard without effects. At each height compare contact, full cover and release with the reference. [Trace interruptions](reference-review.md#interrupting-a-move) from the incoming pose, feet included.
 
 At 1× [does the effect register](reference-review.md#what-registers-at-contact) before the trail? Both can fail.
 
@@ -18,13 +18,13 @@ New stance or model? [Trace both returns](reference-review.md#changing-model-or-
 
 Plan steps by purpose. Before showing strikes run [return_motion.py](reference-review.md#check-the-return) on both seats. Resolve extra steps and isolated resets through idle. Show who can act first. Let the return flow through that handoff.
 
-Watch your drawing in play through recovery from the fight camera. Check return flags on the outgoing rows. Applying a guard study? Flag a goal that only compares any requested height. At each, what changed? Does the blow meet solid cover at 1× with effects? Stills cannot settle snap.
+Watch your drawing in play through recovery from the fight camera. Check return flags on the outgoing rows. Applying a guard study? What changed at each requested height? Compare solid cover and the path home at 1× with effects. Stills cannot settle snap.
 
-Show studies early. Keep revising until ready, blocked or awaiting an owner decision.
+Show studies early. Continue until ready, blocked or awaiting an owner decision. Promised a fix across teams? Confirm who owns each part. Follow the shared replay to a result or blocker.
 
-Give [one fresh reviewer](../creative-review.md) the finished take, reference, intent, constraints and owner’s choices. Withhold the complaint and edit scope at first. The lead rechecks the complaint.
+Give [one fresh reviewer](../creative-review.md) the finished take, reference, intent, constraints and owner choices. Withhold the complaint and edits initially. Recheck the complaint yourself.
 
-Save the editable take and replay. Show normal timing first or label slowdown and both gaps. Measure input windows on linked clips. Share the page early with its playable views.
+Keep editable take and replay. Show normal timing first or label slowdown and both gaps. Measure input windows on linked clips. Share the page early with its playable views.
 
 ## What the game requires
 
