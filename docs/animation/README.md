@@ -14,11 +14,11 @@ Show intent early and a distinct peak. Check Rule 10 [onset][onset] on hit, coun
 
 At 1× [does the effect register][flash] before the trail? Check current game audio in the cut. [Map contacts][cut] with contact_cut.py. Keep even spacing.
 
-Check current fit, overrides and HUD (v13 preview_source.py). New model or stance? [Trace both returns][stance]. Resolve shared failures.
+Check current fit, overrides and HUD (v13 preview_source.py). New model or stance? [Trace both returns][stance]. Resolve shared failures. Check cloth width from guard through return (cloth_section.py).
 
 Plan steps by purpose. Before showing strikes run [return_motion.py][return] on both seats. Resolve extra steps and isolated resets through idle. Show who can act first. Let the return flow through that handoff.
 
-Watch your drawing in play through recovery from the fight camera. Read final traces. At each height, is cover complete at touch? Recheck catch and release against both references at 1× with effects.
+Watch your drawing in play through recovery from the fight camera. Read final traces. Does clothing swell? At each height, is cover complete at touch? Recheck catch and release against both references at 1× with effects.
 
 Share studies early. Continue until ready, blocked or awaiting the owner. Confirm fix owners. Trace shared replays to resolution or blocker.
 

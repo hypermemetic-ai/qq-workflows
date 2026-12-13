@@ -1,14 +1,12 @@
 # One fresh look
 
-Give one independent reviewer the intended result, the reference, the candidate and the owner’s settled departures. Keep the maker’s diagnosis out of the first look.
+Give one independent reviewer the candidate, intent, reference and owner's choices. Withhold the diagnosis.
 
 > What, if anything, would you change? Show me where it matters in play.
 
-See the whole at playing size first. For motion, start with the game-speed film in Video Understanding. Cover brief events at full cadence where available. Then use matched details where helpful. If you have only ordered frames, say what they show and leave what registers at speed open. A tie or leaving it alone is fine.
+See the whole first at playing size. For motion check this session for Video Understanding. Start with the film at 1×. Check brief events at full cadence if possible, then details. Name the viewing method. For frames alone, leave real-time impact open. A tie or no change is fine.
 
-If the version changes after review, the lead checks the affected judgment in the outgoing view.
-
-The artist can experiment, inspect their own work and show labelled progress directly. The lead checks the owner’s open concerns against the result and keeps the owner’s decisions. The owner has the final artistic call.
+Artists can experiment, self-check and show labelled previews. Leads verify open concerns and later edits in the outgoing view. Keep owner decisions. The owner has the final artistic call.
 
 ## A closer look
 

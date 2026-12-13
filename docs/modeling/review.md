@@ -111,6 +111,29 @@ Give active users the exact mesh, guard, lighting and movement overrides, the co
 
 Run the recipient's command from their usual starting point. Check the loaded mesh and overrides in the player log against the frozen files. A launcher that requests a GPU slot can restart with a different outfit or substitution.
 
+### Does the garment change size?
+
+For a new fit in motion or a change to how it moves, follow both figures from guard through the action, hold and return. Start with the whole outgoing movie at game speed. Check adjacent pictures at native detail, especially over transitions. A sleeve can widen and stay wide until it shrinks back to an identical guard. Watch the whole sleeve beyond the repaired shoulder. Check other affected panels in the same pass. Report any limitation to frame-based review.
+
+To locate a suspected change, follow the same material on the played surface. Prefer positions after all movement corrections. Label estimates from a matching CPU model. Hold the cut, pose trace, inputs and view fixed while isolating a correction. Repeat on both sides. Compare each limb with its own guard and check for exposed skin separately.
+
+For a closed section such as a sleeve or trouser leg, [cloth_section.py](../../tools/cloth_section.py) uses NumPy and SciPy. On one layer, select edges on the intended limb at several stations. Cut once in guard. Keep vertex order and topology fixed, even when a different fold crosses the plane. If the limb doubles back, use the optional `keep(points)` predicate at binding to select only the desired loop.
+
+```python
+from tools.cloth_section import Section, compare
+
+ring = Section.bind(guard_vertices, edges, station, limb_axis)
+guard_sample = ring.measure(guard_vertices, station, limb_axis, max_gap=gap_limit)
+trace = [ring.measure(v, origin, axis, max_gap=gap_limit)
+         for v, origin, axis in posed_samples]
+events = compare([sample.width for sample in trace], guard=before,
+                 engaged=hold, returned=after, pictures=source_rows)
+```
+
+Use the local limb centre and axis at each tick. The widest unsampled arc in degrees measures coverage. Choose the limit from a well-sampled section. Reject sparse arcs and check that the selection follows one surface. For open panels follow named edges and landmarks instead. Width is the average projected breadth around the axis in the input units. It cannot measure fabric stretch, circumference or volume.
+
+Pass separate half-open row ranges for the starting guard, active interval and settled guard. Map each picture of one continuous shot to its actual source row, including any repeated frames. A pose log can start one row before the video. Check the largest growth and shrink on both clocks and compare the held median with guard. Inspect those moments in context. Preserve intentional folds and movement. No universal width limit decides the look.
+
 ### Visible skin in motion
 
 Standing approval covers the standing view. While motion checks run, label the handoff provisional for movement. Before clearing an action, check both complete figures on the outgoing build, from entry through return. Use full skin, both seats and the actual camera. A sleeve repair once passed while a knee opened below both the material mask and the picture crop. Keep the failure as a control.

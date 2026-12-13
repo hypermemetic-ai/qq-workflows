@@ -147,6 +147,8 @@ Keep both outputs. The second command reads the sibling player log. It needs abs
 
 Exit 0 establishes agreement on the checked files and the presence of the HUD shader in the player. Compare the actual bars and round markers with current play in the same mode. A matching shader alone cannot establish which settings, masks or layout reached the screen.
 
+If a fitted garment changes shape, follow the [same cloth through the action and back](../modeling/review.md#does-the-garment-change-size). Visuals checks when the movement correction engages and releases. Models checks the cut, binding and clearance. Compare the same poses with the correction isolated before assigning the repair. Keep both checks on the combined take.
+
 Which parts of the old stance did the move borrow? Compare the two guards and find where the changed joints still follow the old keys. Include both fighters and shared reactions. Check the landing and the fold. The final key can be right while a hand folds to the old guard and reaches out again.
 
 Follow each path in play through contact corrections, gaze tracking and the blend to idle. Where does the hand turn relative to the guard it actually reaches? A point-blank block can stop it short of guard, so moving forward can be the direct way home.
