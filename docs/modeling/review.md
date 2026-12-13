@@ -103,7 +103,9 @@ For a suspicious dark mark, hold geometry, view and lighting fixed while isolati
 
 Keep the editable source, working render command and one revealing comparison with the decision it supports. A request for an existing picture can use the saved artifact directly.
 
-When a better fit is usable for another team's work, send that team a frozen preview before polishing further. Mark trials as such. At acceptance, publish the chosen version for its agreed use right away. Keep one current pointer to the release and leave earlier versions reproducible.
+When the comparison settles a repair within the brief, use the better fit for the next pass. Ask the owner only about a real choice, such as losing a silhouette they chose. Keep unresolved faults open even if the owner likes the improvement.
+
+Send active users a frozen preview as soon as it serves their purpose. If their current motion correction is missing, name the gap and test the combined version with them now. Keep the working pair available until the replacement is usable. Mark trials and motion limits. Publish each accepted fit promptly for its agreed use. Keep one current pointer and leave earlier versions reproducible.
 
 Give active users the exact mesh, guard, lighting and movement overrides, the compatible player and one working replay. Say which actions you tested, where clipping remains and what is untested. If a sleeve fix changes only an override, identify what it replaces and which checks you repeated. Confirm receipt separately from use in a capture.
 
