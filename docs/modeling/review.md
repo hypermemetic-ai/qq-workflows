@@ -16,6 +16,14 @@ The review covers the version seen. The lead compares later changes against it. 
 
 Technical changes that preserve the look stay with the lead. A labelled preview can go straight to the owner. In the completion consultation say what held up against earlier work and what still falls short. Continue on a visible miss within the brief.
 
+## Flat cloth
+
+Pick a feature you expect to read in play, like a broken highlight across the chest. Save a lossless frame from the match camera. Switch off just the suspected surface layer on the same build, pose and light. Check the same patch at native resolution, then compare both whole frames through the intended delivery path. A close camera can change the shader’s filtering. Use a crop of the match frame to inspect its pixels.
+
+If the pair already looks alike at native size, check that the material is active, how the weave maps to the worn surface and where filtering fades it. If the difference disappears on delivery, isolate resizing from encoding. Judge what should survive against similar cloth at that scale. Where the fold itself is missing, compare dense and reduced shapes under the same plain light.
+
+When a limit changes the look, show what it costs against the better version. Cite the decision or test, count the same parts it counts and distinguish a format limit from an art budget. Report speed only from comparable timings. Leave an unmeasured cost open. Bring a proposed change to an agreed limit to the owner.
+
 ## Comparing a fitting
 
 A sleeve can hang better because the hand moved away from the chest. Keep the last version shown to the owner, even if rejected, and the one the reader saw. Compare each with the actual outgoing build. Lead with the owner's open concerns beside the design. Bring back stronger earlier details that both recent versions might have lost.
