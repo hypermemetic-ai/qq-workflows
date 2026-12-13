@@ -10,7 +10,7 @@ Cite each owner choice and its scope. Reopen disputed parts held fixed for a tri
 
 For a new look, try a sketch first. If a game inspired it, study what creates that impression in play. Judge silhouette, expression and weight in motion where it matters.
 
-For a fitted outfit, compare design, [raw drape][drape] and real cloth in like poses. Trace a fold and outline through reduction and shading at game size. Fix the first loss.
+For a fitted outfit, compare design, cut on the body, [raw drape][drape] and real cloth posed alike. Trace a fold and outline through reduction and shading at game size. Fix the first loss.
 
 Trace [chosen parts][parts] into play. Check belt and seams.
 

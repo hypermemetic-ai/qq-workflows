@@ -118,6 +118,8 @@ Hold the pose, camera and scale fixed. Under one plain light compare the dense d
 
 If the outline or a deep bend changes, inspect the mapped positions and any old correction applied afterward. For a lined sleeve, fit the return against the reduced outer fold. Carry both layers together through later edits and check for crossings in play. For shallow detail lost inside a sound shape, try baking the missing change in surface direction from the dense panel in cloth coordinates. Toggle that detail on the same mesh. Shading alone left the knee pinch intact. If the loss first appears in the finish, isolate the material and lighting before recutting.
 
+If a fold misses the bend, locate the cut on the posed body before tuning the cloth. Trace the sewn join and the centre of the reinforcement from the pattern. A drawn line can turn towards the toes while the patch stays over the knee. Check where the cloth bears on the leg and where it hangs free.
+
 For a suspect drape, check the pins, springs and reinforcement **sent to the solver**. A target can stop moving while its spring still pulls. A panel override can extend a stiff hem up the shin. Keep the supports the real garment would have. Test the suspect guide or band alone, holding the cut, pose and other settings fixed. On a directly shaped panel, trace the fixed edge, target curve and falloff.
 
 For saved ZOZO panel runs, [cloth_supports.py](cloth_supports.py) reads the session and initial NumPy archive without another solve. Use Python 3.11+ with NumPy in the job environment.
