@@ -1,28 +1,31 @@
 # Character modeling
 
-Start from the character. What should players sense? Isolate causes. Try a fuller cut on the same body before adding bulk.
+Start from the character. What should players sense? Try a fuller cut on the same body before adding bulk.
 
-Join rough edits early on one editable figure. Check connected parts like knee and foot. Restore anatomy distorted by fitting. Judge the whole against the design at game size.
+Join rough edits early on one editable figure. Check linked parts like knee and foot. Restore anatomy distorted by fitting. Compare the whole to the design at game size.
 
-Before directing a cut, locate the disputed line against the same landmark in the design and the fit shown.
+Before cutting, locate the disputed line on design and fit against one landmark.
 
-For each “keep”, cite the owner’s choice and scope. Reopen disputed features held fixed for a trial. The owner’s taste decides the look.
+Cite each owner choice and its scope. Reopen disputed parts held fixed for a trial. The owner’s taste decides the look.
 
 For a new look, try a sketch first. If a game inspired it, study what creates that impression in play. Judge silhouette, expression and weight in motion where it matters.
 
-For a fitted outfit, compare design, raw drape and real cloth in like poses. Trace a defining fold and outline through reduction and shading at match size. Fix the first loss. [Check supports and stiffness][drape].
+For a fitted outfit, compare design, [raw drape][drape] and real cloth in like poses. Trace a fold and outline through reduction and shading at game size. Fix the first loss.
 
-Judge [cloth with and without the layer][flat] at delivery size and in a crop. Show any detail lost to a limit, what it counts and what was timed.
+Trace [chosen parts][parts] into play. Check belt and seams.
 
-Before delivery, [compare poses][pose] with the last shown and reviewed versions. Trace unexpected changes. Flag consequential edits even at fixed pose.
+Judge [cloth with and without the layer][flat] at delivery size and close up. Show any loss, what the limit counts and what was timed.
 
-Reuse packs for shader trials. [Batch finished temporary packs][packs].
+[Compare poses][pose] with the last shown and reviewed builds. Trace unexpected changes, even at fixed pose.
 
-Pose with the rig. Fix attachments or edit posed cloth. Drape only where the hang is unknown. Test shared fixes in a contrasting pose. Hold cloth still with the body and preserve chosen exceptions.
+Reuse packs for shaders. [Batch finished temporary packs][packs].
+
+Pose with the rig. Fix attachments or posed cloth. Drape to find the hang. Test a counterpose. Stop cloth with the body and preserve chosen exceptions.
 
 [packs]: blender-tools.md#saving-finished-trial-packs
 [drape]: blender-tools.md#what-shapes-the-fold
 [flat]: review.md#flat-cloth
+[parts]: review.md#chosen-parts-belt-and-seams
 [pose]: review.md#comparing-a-fitting
 
 ## At the bench
