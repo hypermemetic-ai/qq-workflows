@@ -113,6 +113,8 @@ Would the regression test catch the original fault in that outcome without rulin
 
 ### Changing model or stance
 
+Before capturing a new fit, resolve the current release for that use once. Compare the mesh, guard, lighting and movement overrides in the actual capture command with the [handoff](../modeling/review.md#the-inexpensive-handoff). For example, a sleeve correction can change only the shader. Check its file hash against the release even if the mesh matches. Keep the resolved version with the replay and label older controls. If the player cannot load the set, send Models the failing combination and keep the working control for comparison.
+
 Which parts of the old stance did the move borrow? Compare the two guards and find where the changed joints still follow the old keys. Include both fighters and shared reactions. Check the landing and the fold. The final key can be right while a hand folds to the old guard and reaches out again.
 
 Follow each path in play through contact corrections, gaze tracking and the blend to idle. Where does the hand turn relative to the guard it actually reaches? A point-blank block can stop it short of guard, so moving forward can be the direct way home.

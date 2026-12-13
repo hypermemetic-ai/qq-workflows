@@ -93,6 +93,10 @@ For a suspicious dark mark, hold geometry, view and lighting fixed while isolati
 
 Keep the editable source, working render command and one revealing comparison with the decision it supports. A request for an existing picture can use the saved artifact directly.
 
+When a better fit is usable for another team's work, send that team a frozen preview before polishing further. Mark trials as such. At acceptance, publish the chosen version for its agreed use right away. Keep one current pointer to the release and leave earlier versions reproducible.
+
+Give active users the exact mesh, guard, lighting and movement overrides, the compatible player and one working replay. Say which actions you tested, where clipping remains and what is untested. If a sleeve fix changes only an override, identify what it replaces and which checks you repeated. Confirm receipt separately from use in a capture.
+
 ## When to make a tool
 
 Automate repeated setup. Give the artist quick access to the same camera, motion, light or crop on a new edit and leave the underlying controls available.
