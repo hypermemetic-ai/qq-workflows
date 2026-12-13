@@ -30,6 +30,8 @@ After a strike, the attacker's own effort must be directed solely toward returni
 
 **6. Outcome-independent animation.** Except for the striking limb, the attacker's animation must be identical for all outcomes; the outcome must be shown on the defender. Recovery for hit and guarded outcomes must end on the same tick; recovery for a whiff must use the same animation played over the same number of ticks or up to 10 additional ticks.
 
+The owner allowed extra time so an opponent can punish a miss without changing recovery on contact (10 Dec 2026). A miss can never free the attacker sooner under this rule. When timings conflict, show what meeting the rule costs in play.
+
 **7. Late-recovery displacement.** Late in recovery, no body part of a fighter (including hands, feet, knees, and head) may move more than about 10 cm in a single tick, measured in world space.
 
 **9. Anatomy.** Every joint must bend the way a body's joint bends, within a range that still looks anatomically possible, and each limb must point and turn in a direction its joints allow. No part of a fighter may visibly pass into that fighter's own body.
@@ -38,7 +40,9 @@ After a strike, the attacker's own effort must be directed solely toward returni
 
 ## Exceptions and clashes
 
-Record an exception in the move's notebook with the owner's words, the rule and the move it covers. Known failures are backlog, not exceptions. When a rule clashes with an existing move, log the clash against the move; don't ask the owner how to fix the move.
+Reopen an accepted move if it clashes with a rule (owner, 11 Dec 2026). Only an exception the owner named for that move and rule covers it. Record the owner's words, rule and move in the move's notebook.
+
+Log unresolved clashes in the backlog against each move. Don't ask the owner how to fix them.
 
 ## The rule card
 

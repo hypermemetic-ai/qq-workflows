@@ -2,7 +2,7 @@
 
 Start from our fighter’s guard. Keep owner choices and reference rhythm, weight and travel. Show requested comparisons before posing. [Vary defenders, same blow][views]. Watch both at 1×.
 
-Before drawing, [run `card.py first-play`][reach]. Check clear miss travel. Resolve Rule 6 conflicts with Logic before review.
+Before drawing, [run `card.py first-play`][reach]. Check clear miss travel. Resolve [Rule 6](rules.md) with Logic before review.
 
 Trace both fighters’ weight through impact to guard before marking poses. Revise beats that fail in play.
 
@@ -42,7 +42,11 @@ Save source, replay and fit version. Recheck fit and HUD on delivery. Verify dec
 
 The [owner’s rules](rules.md) govern the result, including outcome differences and named exceptions. Compare hit, guard and miss when they matter to the change. A new animation can use the fitted outfit as it stands. Send a visible cloth problem to Models with the pose that reveals it.
 
-Time a move from how it should look. If the game clock forces a different performance, quantify the conflict and show the tradeoff. A fighter who can act should look ready and one still held should look held.
+Time a move from how it should look. Measure any conflict with the game clock and show the cost in play.
+
+Before proposing an exception, pair the owner's answer with the question. The lead includes that exchange and the [ruling](rules.md#exceptions-and-clashes) in the usual advisor check. Apply the ruling to the move and outcome it covers. Ask only about a choice still open for that move.
+
+A fighter who can act should look ready and one still held should look held.
 
 ## When useful
 
