@@ -20,7 +20,7 @@ Plan steps by purpose. Before showing strikes run [return_motion.py][return] on 
 
 Watch your drawing in play through recovery from the fight camera. Read final traces. Does clothing swell? At each height, is cover complete at touch? Recheck catch and release against both references at 1× with effects.
 
-Share studies early. Continue until ready, blocked or awaiting the owner. Confirm fix owners. Trace shared replays to resolution or blocker.
+Carry the brief through previews. Blocked? Send the replay and ask the lead for a fix or decision. Check who took it up. Continue independent work.
 
 Give [one fresh reviewer](../creative-review.md) the finished take, reference, intent, constraints and owner choices. Initially withhold edits and complaint. Recheck the complaint.
 
