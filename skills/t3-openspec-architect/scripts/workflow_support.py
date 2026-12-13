@@ -75,7 +75,7 @@ def seat(db, thread, seats):
     return None
 
 
-def passage(source):
+def passage(source, *, body_only=False):
     path = Path(source["path"]).expanduser()
     if not path.is_absolute():
         raise ValueError(f"workflow source must be absolute: {path}")
@@ -97,7 +97,10 @@ def passage(source):
             break
     if last is None:
         raise ValueError(f"missing end anchor {source['end']!r} after line {first+1} in {path}")
-    text = f"{source['scope']} ({path}, line {first+1})\n" + "\n".join(lines[first:last+1])
+    body = "\n".join(lines[first:last+1])
+    if body_only:
+        return body
+    text = f"{source['scope']} ({path}, line {first+1})\n" + body
     # A short route must change when its underlying method changes too.
     for name in source.get("methods", []):
         method = Path(name).expanduser()

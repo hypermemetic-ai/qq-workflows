@@ -124,7 +124,7 @@ class ReplyTest(unittest.TestCase):
 
     def test_advice_only_is_separate_from_writing_and_can_report_privately(self):
         self.review(answer={"reply": "Old reply."})
-        reporter = Mock(advice_only=True, history=[], thread="art", lead_title="[3SEN] visuals", goal=None)
+        reporter = Mock(advice_only=True, draft_checks=[], history=[], thread="art", lead_title="[3SEN] visuals", goal=None)
         reporter.recent.return_value = []
         self.snap["thread"]["activeRunId"] = "current"
         self.invoke.return_value = ("separate", json.dumps({"reconsider": "The miss still folds early.",
@@ -187,7 +187,7 @@ class ReplyTest(unittest.TestCase):
         self.assertEqual(send.call_args.args[0]["advisor"],"Fable")
 
     def test_advice_attribution_precedes_cache_lookup(self):
-        reporter = Mock(advice_only=True, history=[], thread="art", lead_title=None, goal=None)
+        reporter = Mock(advice_only=True, draft_checks=[], history=[], thread="art", lead_title=None, goal=None)
         reporter.recent.return_value = []
         self.invoke.return_value = ("session", '{"proceed":"proceed"}', {})
         def advise():
@@ -247,7 +247,7 @@ class ReplyTest(unittest.TestCase):
 
     def test_astra_fallback_rebuilds_owner_history_and_returns_to_fable(self):
         history = [{"observed":"earlier","goal":{"status":"complete"}}]
-        r = Mock(advice_only=True, history=history, thread="art", lead_title="Art",
+        r = Mock(advice_only=True, draft_checks=[], history=history, thread="art", lead_title="Art",
                  goal={"status":"active","objective":"fit"}, home=self.folder)
         r.recent.return_value = []
         ok = ("fable-session", '{"proceed":"proceed"}', {})
@@ -267,7 +267,7 @@ class ReplyTest(unittest.TestCase):
     def test_same_handoff_reconsidered_when_continuation_changes(self):
         self.review(answer={"reply":"Progress"})
         self.assertNotIn("lead_goal_at_last_sync", self.payload)
-        reporter = Mock(advice_only=True, history=[], thread="art", lead_title="Art")
+        reporter = Mock(advice_only=True, draft_checks=[], history=[], thread="art", lead_title="Art")
         reporter.recent.return_value = []
         self.invoke.return_value = ("session", '{"proceed":"proceed"}', {})
         for goal in ({"status":"complete"}, {"status":"active","objective":"Fit the sleeve"},
@@ -278,6 +278,38 @@ class ReplyTest(unittest.TestCase):
                 astra.review(self.folder, self.snap, "Art", "Keep the sleeve", [], reporter=reporter)
             self.assertEqual(self.invoke.call_count, calls + 1)
             self.assertEqual(self.payload["lead_goal_at_last_sync"], goal)
+
+    def test_standing_check_tracks_drafts_and_retires_stale_advice(self):
+        reporter = astra.CaseReporter(self.folder, "lead", advice_only=True)
+        reporter.recent = lambda: []
+        def ask(draft="update", **kwargs):
+            outcome = "ready" if kwargs.get("finish") else "proceed"
+            self.invoke.return_value = ("session", json.dumps({outcome: "ok"}), {})
+            astra.review(self.folder, self.snap, "Lead", draft, None, reporter=reporter, **kwargs)
+
+        field = "standing_checks_for_this_draft"
+        ask()
+        self.assertNotIn(field, self.payload)
+        reporter.draft_checks = ["Show the original."]
+        ask()
+        self.assertEqual(self.payload[field], reporter.draft_checks)
+        self.assertIsNone(self.invoke.call_args.args[2])
+        ask()
+        self.assertEqual(self.invoke.call_count, 2)
+        ask("second update")
+        self.assertEqual(self.invoke.call_args.args[2], "session")
+        self.assertEqual(self.payload[field], reporter.draft_checks)
+        ask(finish=True)
+        self.assertEqual(self.payload[field], reporter.draft_checks)
+        reporter.draft_checks = ["Show the revision."]
+        ask(finish=True)
+        self.assertEqual(self.payload[field], reporter.draft_checks)
+        self.assertIsNone(self.invoke.call_args.args[2])
+        self.assertNotIn("your_last_answer_before_this_session", self.payload)
+        reporter.draft_checks = []
+        ask(finish=True)
+        self.assertNotIn(field, self.payload)
+        self.assertIsNone(self.invoke.call_args.args[2])
 
     def test_update_does_not_clear_completion_of_the_same_goal(self):
         reporter = astra.CaseReporter(self.folder, "lead", advice_only=True,

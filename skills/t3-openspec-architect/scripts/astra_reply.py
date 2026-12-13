@@ -478,6 +478,7 @@ class CaseReporter:
         self.lead_title = lead_title
         self.goal = goal
         self.history = []
+        self.draft_checks = []
         self.reports = sibling("advisor_reports")
 
     @classmethod
@@ -504,8 +505,16 @@ class CaseReporter:
                                  (thread,)).fetchone()
                 if row and isinstance(row[0], str):
                     title = row[0].strip()
-        return cls(home, thread, advice_only=advice, lead_title=title, goal=goal,
-                   needs_writer=role == "advised-writer", local_only=inbox)
+        reporter = cls(home, thread, advice_only=advice, lead_title=title, goal=goal,
+                       needs_writer=role == "advised-writer", local_only=inbox)
+        if advice:
+            for source in config.get("seats", {}).get(thread, []):
+                if source.get("draftCheck") is True:
+                    try:
+                        reporter.draft_checks.append(support.passage(source, body_only=True))
+                    except (OSError, ValueError, KeyError) as exc:
+                        print(f"Draft check unavailable: {exc}", file=sys.stderr)
+        return reporter
 
     def recent(self):
         return self.reports.recent(self.home, self.thread)
@@ -775,6 +784,10 @@ def _review(folder, snapshot, architect, draft, command, *, consult=False, saved
         hashes = [digest(json.dumps(m, sort_keys=True)) for m in messages]
         run = snapshot["thread"].get("latestRunId") if snapshot else None
         brief_hash = digest(brief.read_text(encoding="utf-8"))
+        # A resumed advisor can otherwise keep enforcing a superseded decision.
+        checks = reporter.draft_checks if advice else []
+        if checks:
+            brief_hash = digest(json.dumps([brief_hash, checks]))
         if snapshot is None:
             notes = None
         context = [run, architect, draft, hashes, consult, wording_only, brief_hash, snapshot is not None,
@@ -814,6 +827,8 @@ def _review(folder, snapshot, architect, draft, command, *, consult=False, saved
                    "draft": draft, "mode": "private consultation" if consult else "write owner reply",
                    # Without the present, the owner's last message reads as current however old it is.
                    "now": datetime.now(timezone.utc).isoformat(timespec="seconds")}
+        if checks:
+            payload["standing_checks_for_this_draft"] = checks
         if snapshot is not None:
             if advice:
                 payload["lead_goal_at_last_sync"] = reporter.goal
