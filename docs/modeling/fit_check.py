@@ -1,4 +1,4 @@
-"""Keep a held fitting as seen and compare the actual outgoing version offline."""
+"""Compare held fittings and locate visible skin in motion diagnostics."""
 import argparse
 import hashlib
 from html import escape
@@ -6,6 +6,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import shutil
 import struct
 from urllib.parse import quote
@@ -249,7 +250,92 @@ def summary(results):
     return '\n'.join(lines)
 
 
+def tagged_shader(source):
+    """Instrument the final v13 material output without changing the wearer's geometry."""
+    shader = source.read_text(encoding='utf8')
+    target = '@@ to\n    return fighter_shade(v,outside_face,visibility,true);\n'
+    if shader.count(target) != 1:
+        raise ValueError("Expected one unmarked fighter output in the lighting substitution")
+    replacement = """@@ to
+    let shown = fighter_shade(v,outside_face,visibility,true);
+    return select(shown,vec4f(1.,0.,.9,1.),u32(v.albedo.w+.5)==1u);
+"""
+    return shader.replace(target, replacement)
+
+
+def check_capture(args):
+    if args.frames < 1 or not args.clip.is_file():
+        raise ValueError("Expected a local clip and a positive replay length")
+    if args.tag.read_text(encoding='utf8') != tagged_shader(args.source):
+        raise ValueError("Wrong diagnostic for this source. Regenerate with skin-tag")
+    log = (args.log or args.clip.with_suffix('.log')).read_text(encoding='utf8')
+    tags = re.findall(r'^perf: THREE_SEN_PERF_SUB: \d+ substitutions from (.+)$', log, re.M)
+    videos = re.findall(r'^video: (\d+) pictures to (.+) \([^)]+\)$', log, re.M)
+    if len(tags) != 1 or not args.tag.samefile(tags[0]):
+        raise ValueError("Player log does not identify this diagnostic")
+    if (len(videos) != 1 or int(videos[0][0]) != args.frames or
+            not args.clip.samefile(videos[0][1])):
+        raise ValueError("Player log does not match clip and expected length")
+
+
+def skin_scan(args):
+    """Stream every connected patch, including small ones beside larger exposed areas."""
+    try:
+        import cv2
+    except ImportError as exc:
+        raise ValueError("skin-scan requires OpenCV with FFmpeg support") from exc
+    check_capture(args)
+    cv2.setNumThreads(1)
+    cap = cv2.VideoCapture(str(args.clip), cv2.CAP_FFMPEG, [cv2.CAP_PROP_N_THREADS, 1])
+    marked = 0
+    found = False
+    try:
+        if not cap.isOpened():
+            raise ValueError(f"Cannot open {args.clip}")
+        for tick in range(1, args.frames + 1):
+            ok, frame = cap.read()
+            if not ok:
+                raise ValueError(f"Missing picture {tick} of {args.frames}")
+            if tick == 1:
+                height, width = frame.shape[:2]
+                print(json.dumps(dict(clip=str(args.clip), width=width, height=height,
+                                      source=digest(args.source), tag=digest(args.tag),
+                                      expected=args.frames, exclusions=[])))
+            if frame.shape[:2] != (height, width):
+                raise ValueError(f"Picture size changed at {tick}")
+            # Allow colour loss around the magenta tag in a subsampled movie.
+            b, g, r = cv2.split(frame)
+            mask = (cv2.subtract(r, g) > 92) & (cv2.subtract(b, g) > 85) & (b > 143)
+            if args.witness and tick == args.witness[0]:
+                _, x, y = args.witness
+                found = 0 <= x < width and 0 <= y < height and mask[y, x]
+            if mask.any():
+                marked += 1
+                stats = cv2.connectedComponentsWithStats(mask.astype('uint8'))[2]
+                print(json.dumps(dict(picture=tick, patches=stats[1:].tolist())))
+        if cap.grab():
+            raise ValueError(f"More than {args.frames} pictures")
+    except cv2.error as exc:
+        raise ValueError(f"Video scan failed: {exc}") from exc
+    finally:
+        cap.release()
+    if not marked:
+        raise ValueError("No skin tags detected. Check the material and capture")
+    if args.witness and not found:
+        raise ValueError("Missed the known exposure in the control")
+    print(json.dumps(dict(scanned=args.frames, marked=marked, witness=args.witness)))
+
+
 def run(args):
+    if args.command == 'skin-tag':
+        tagged = tagged_shader(args.source)
+        with args.dest.open('x', encoding='utf8', newline='\n') as out:
+            out.write(tagged)
+        print(f"Source {digest(args.source)}  Diagnostic {digest(args.dest)}")
+        return 0
+    if args.command == 'skin-scan':
+        skin_scan(args)
+        return 0
     if args.command == 'record':
         record(args)
         return 0
@@ -270,6 +356,17 @@ def run(args):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cmd = cli.add_subparsers(dest='command', required=True)
+    tag = cmd.add_parser('skin-tag', help='make a diagnostic copy of a v13 lighting substitution')
+    tag.add_argument('source', type=Path)
+    tag.add_argument('dest', type=Path)
+    scan = cmd.add_parser('skin-scan', help='locate tagged skin, including intended openings')
+    scan.add_argument('clip', type=Path)
+    scan.add_argument('--source', type=Path, required=True, help='original movement substitution')
+    scan.add_argument('--tag', type=Path, required=True, help='diagnostic from skin-tag')
+    scan.add_argument('--log', type=Path, help='player output (default: clip with .log suffix)')
+    scan.add_argument('--frames', type=int, required=True, help='expected number of recorded pictures')
+    scan.add_argument('--witness', nargs=3, type=int, metavar=('PICTURE', 'X', 'Y'),
+                      help='require a known exposed pixel in a failing control (pictures start at 1)')
     add = cmd.add_parser('record', help='save a new snapshot')
     add.add_argument('dest', type=Path)
     add.add_argument('--pose', type=Path, required=True)
