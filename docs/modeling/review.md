@@ -12,6 +12,8 @@ Start with the last brief and amend it with the owner's new comments. Keep a dis
 
 Keep the framing and light fixed. If the pose changes, compare the underlying figure from the design’s angle before fitting it. Use visible landmarks where clothing hides the body. Check the dressed result from both seats.
 
+Carry a known miss into the final comparison with the strongest earlier version and the design. After a knee repair, follow both edges of each leg from hip to hem and the opening between them in the requested lights. Where does the cloth still bow out? If a disputed feature still fails, keep working even when another fold improved. Use measurements to locate the difference and judge it on the dressed figure.
+
 The review covers the version seen. The lead compares later changes against it. If a change could alter the verdict on a concern or a strength, group the repairs into one focused independent recheck before recommending the replacement. Open a fresh task with the earlier finding, the design and the two versions. Start with the outgoing whole at match size, then the affected detail. After a sleeve recut, can you still read the hand from the far side? Record which build the reader saw. Keep that question open if the look changes again.
 
 Technical changes that preserve the look stay with the lead. A labelled preview can go straight to the owner. In the completion consultation say what held up against earlier work and what still falls short. Continue on a visible miss within the brief.

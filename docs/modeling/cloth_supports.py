@@ -9,6 +9,27 @@ import tomllib
 import numpy as np
 
 
+def check_panel_change(setting, panel, before, after, *, expected):
+    """Check a single-panel trial on the same ordered vertices before solving."""
+    panel, before, after = map(np.asarray, (panel, before, after))
+    if panel.ndim != 1 or panel.shape != before.shape or panel.shape != after.shape:
+        raise ValueError(f"{setting}: need one label and two scalar values per vertex")
+    if panel.dtype.kind != "U" or np.any(panel == "") or not expected:
+        raise ValueError(f"{setting}: supply named panels and the intended panel")
+    if not np.isfinite(before).all() or not np.isfinite(after).all():
+        raise ValueError(f"{setting}: non-finite input")
+
+    changed = before != after
+    names, counts = np.unique(panel[changed], return_counts=True)
+    touched = dict(zip(names.tolist(), counts.tolist()))
+    touched.setdefault(expected, 0)
+    report = ", ".join(f"{name}={count}" for name, count in touched.items())
+    if not touched[expected] or len(touched) != 1:
+        raise ValueError(f"{setting}: expected changes only on {expected}, got {report}")
+    print(f"{setting}: changed vertices on {report}")
+    return touched
+
+
 def array(folder, name, dtype, shape):
     path = folder / (name + ".bin")
     if path.stat().st_size != np.prod(shape) * np.dtype(dtype).itemsize:
