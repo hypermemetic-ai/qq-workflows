@@ -80,6 +80,8 @@ To isolate a correction, replay the same drawing, inputs and spacing with it off
 
 ### Between blows
 
+When reach or timing changes, run the affected design tests unchanged on the simulation and rules used for the take. If a clock check stops a test early, keep the failure and replay the promised response separately. For example, try stepping back and backdashing on the first free tick after the second blow hits or is blocked. Confirm each action actually started on that tick and check the outcome on both seats. Resolve conflicts with Logic before review.
+
 Compare stopping with continuing. A detour through guard can make the next blow feel late despite identical contact times. When the opening changes, which blow can score first? Pair the promised continuation with the nearest case that rules it out. Check both seats actually ran.
 
 If guard becomes available mid-string, start the receiver trace before that change. Use `reaction_entry.py --before N` to include the preceding N steps. Separate a catch-up in empty space from a sharp response at contact. Check the impact itself for a jump from the wrong starting pose.

@@ -4,9 +4,9 @@ Start from our fighter’s guard. Keep owner choices and reference rhythm, weigh
 
 Before drawing, [run `card.py first-play`][reach]. Check clear miss travel. Resolve [Rule 6](rules.md) with Logic before review.
 
-Trace both fighters’ weight through impact to guard before marking poses. Revise beats that fail in play.
+Trace both fighters’ weight through impact to guard before posing. Revise failed beats.
 
-Test [across angles][angles] and between poses. Short on block? [Check both sides][block]. [Test stops and continuations][links]. What sets up the next blow?
+Check [angles] and in-betweens. Short on block? [Check both sides][block]. [Test stops and continuations][links]. What sets up the next blow?
 
 Reuse the reconstruction. Recheck tracks on source changes.
 
@@ -16,7 +16,7 @@ At 1× [does the effect register][flash] before the trail? Check current game au
 
 Check current fit, overrides and HUD (v13 preview_source.py). New model or stance? [Trace both returns][stance]. Resolve shared failures. Check cloth width from guard through return (cloth_section.py).
 
-Plan steps by purpose. Before showing strikes run [return_motion.py][return] on both seats. Resolve extra steps and isolated resets through idle. Show who can act first. Let the return flow through that handoff.
+Run [design tests][links] on preview rules before review. Plan each step. Before showing, run [return_motion.py][return] on both seats. Fix extra steps and isolated resets through idle. Show who’s free first. Let recovery flow through that handoff.
 
 Watch your drawing in play through recovery from the fight camera. Check cloth swelling and final traces. At 1× with effects compare full cover at touch, catch and release at each height with both references.
 
@@ -43,6 +43,8 @@ Save source, replay and fit version. Verify outgoing fit, HUD and decoded cues. 
 The [owner’s rules](rules.md) govern the result, including outcome differences and named exceptions. Compare hit, guard and miss when they matter to the change. A new animation can use the fitted outfit as it stands. Send a visible cloth problem to Models with the pose that reveals it.
 
 Time a move from how it should look. Measure any conflict with the game clock and show the cost in play.
+
+Changing reach or timing? Run the affected design tests unchanged on the preview simulation and rules before review. If a timing assertion stops the test, check the response separately on both sides.
 
 Before proposing an exception, pair the owner's answer with the question. The lead includes that exchange and the [ruling](rules.md#exceptions-and-clashes) in the usual advisor check. Apply the ruling to the move and outcome it covers. Ask only about a choice still open for that move.
 
