@@ -94,6 +94,24 @@ For a new fit, [check the cut and dress the garment at rest](form.md#before-fitt
 
 For a stalled settle, use recent solver time steps and simulated-time progress to judge its pace before estimating completion or moving it to another device.
 
+### Saving finished trial packs
+
+On infer1, keep normal directories for the parent, work in progress, comparisons, selected versions, handoffs and held inputs. Use the same pack when only shading changes. When a new trial would leave many similar packs behind, produce short batches in a temporary workspace you own. Keep it locked with `flock` throughout if it is on local scratch. Scheduled remote jobs need shared inputs.
+
+After the last comparison, name the finished temporary directories explicitly. Each must have a distinct name and contain only ordinary files. Check the live input list, holds, scripts and links into the batch. A clean directory cannot tell you whether an outside reader still needs it.
+
+```sh
+tool=~/projects/qq-workflows/storage/study_pack.py
+qq-job -- python3 -IB "$tool" save "$study/trials.tar.zst" "$batch/A" "$batch/B" "$batch/C"
+qq-job -- python3 -IB "$tool" restore "$study/trials.tar.zst" "$batch/reopened"
+```
+
+Run the first command at the end of the batch. The second is for later use. Inside a job allocation run Python directly.
+
+Save checks the decoded bytes against every original by SHA-256, checks that the inputs stayed put and publishes a new self-contained archive. Grouping the files lets Zstandard reuse unchanged data even when it moves within a file. Both copies need space during the save. Only after success, let the producer end its own disposable workspace. On failure retain the originals. The tool leaves sources intact. Saving beside retained originals increases storage.
+
+Restore creates a fresh directory with the named packs and checks the hashes. Use trusted archives from this tool. Standard tar with Zstandard also reads them. The archive preserves file names and contents. It omits permissions, timestamps and links. Keep an archive needed at a fixed path with the [reader's hold](../../storage/study-hold.md).
+
 ### What shapes the fold?
 
 Hold the pose, camera and scale fixed. Under one plain light compare the dense drape with the reduced surface before material shading. Find the same fold in the finished game frame at match size. A deep knee pinch survived from the drape while smaller folds above it faded during reduction.
