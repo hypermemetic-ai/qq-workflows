@@ -547,10 +547,10 @@ def recover_findings(home):
             print(f"Deferred advisor finding recovery for {path.parent.name}: {exc}", file=sys.stderr)
 
 
-def owner_notes(home, thread):
+def owner_notes(home, thread, *, finish=False):
     """The seat's open owner notes for this thread, or None. A read failure adds nothing."""
     try:
-        return sibling("owner_notes").advisor_notes(home, thread)
+        return sibling("owner_notes").advisor_notes(home, thread, finish=finish)
     except Exception:  # noqa: BLE001 - an unreadable list must never fail the reply
         return None
 
@@ -717,7 +717,8 @@ def review(folder, snapshot, architect, draft, command, **options):
 
 FINISH_DECISION = (
     "The lead proposes to stop here. What did the owner ask to have resolved? "
-    "Compare each material concern with the evidence in the whole result. "
+    "Check earlier concerns still in scope against the whole result, including anything held fixed. "
+    "Distinguish an owner's choice from a temporary control. Later decisions take precedence. "
     "An active goal, passing checks and work since your last objection do not settle that question. "
     "When appearance matters, which version was reviewed and which will the owner see? "
     "To say ready, cite what the lead or reviewer saw in the whole outgoing result at viewing size, "
@@ -951,7 +952,7 @@ def main():
                 reporter.observe()
             except (OSError, ValueError, sqlite3.Error) as exc:
                 print(f"Goal history unavailable: {exc}", file=sys.stderr)
-        notes = owner_notes(home, thread) if snapshot is not None else None
+        notes = owner_notes(home, thread, finish=args.finish) if snapshot is not None else None
         stopped, running = (None, None) if advice else seat_workers(home, thread)
         result = review(folder, snapshot, args.architect, draft, None if advice else codex_command(home),
                         consult=args.consult, saved_draft=source, reporter=reporter, notes=notes,
