@@ -185,6 +185,67 @@ class Fitting(unittest.TestCase):
         self.call('skin-tag', 'shader', 'other', status=2)
         self.assertFalse((self.root/'other').exists())
 
+    def test_tag_only_a_known_layer(self):
+        source = self.root/'shader'
+        split = '    let ju_trouser = material_in == 0u && !folded_jacket;\n'
+        output = '@@ to\n    return fighter_shade(v,outside_face,visibility,true);\n'
+        for count in (0, 2):
+            source.write_text(split * count + output)
+            self.call('skin-tag', source, 'tag', '--layer', 'jacket', status=2)
+        source.write_text(split + output)
+        self.call('skin-tag', source, 'tag', '--layer', 'jacket')
+        self.assertIn('if folded_jacket {return', (self.root/'tag').read_text())
+        self.assertEqual(source.read_text(), split + output)
+
+    @unittest.skipUnless(importlib.util.find_spec('cv2'), 'requires OpenCV with FFmpeg')
+    def test_layer_requires_matched_motion(self):
+        import cv2
+        import numpy as np
+        (self.root/'shader').write_text('    let ju_trouser = material_in == 0u && !folded_jacket;\n'
+                                       '@@ to\n    return fighter_shade(v,outside_face,visibility,true);\n')
+        self.call('skin-tag', 'shader', 'tag', '--layer', 'trousers')
+        for name in ('shader', 'tag'):
+            clip = self.root/(name + '.avi')
+            writer = cv2.VideoWriter(str(clip), cv2.VideoWriter_fourcc(*'FFV1'), 120, (80, 64))
+            self.assertTrue(writer.isOpened())
+            try:
+                frame = np.zeros((64, 80, 3), dtype=np.uint8)
+                frame[:8, :8] = [20, 0, 255]  # red HUD on both
+                for tick in range(3):
+                    if name == 'tag':
+                        frame[12:22, :8] = [230, 0, 255]
+                        frame[-6:, :8] = [20, 0, 255]
+                        if tick == 2:
+                            frame[30, 70] = [20, 0, 255]
+                    writer.write(frame)
+            finally:
+                writer.release()
+            clip.with_suffix('.log').write_text(
+                f'perf: THREE_SEN_PERF_SUB: 1 substitutions from {self.root/name}\n'
+                f'video: 3 pictures to {clip} (ffv1)\nprivate guard.cast abc on mesh\n'
+                'private fall.dat def\nprivate reach.dat ghi\npass draws 24 from day.bin\n')
+            clip.with_suffix('.fit').write_bytes(b'pose')
+            clip.with_suffix('.cam').write_text('tick clock_ns pre.eye.x\n' +
+                ''.join(f'{i} {i + (name == "tag")} 5\n' for i in range(3)))
+        scan = ['skin-scan', 'tag.avi', '--source', 'shader', '--tag', 'tag', '--frames', '3']
+        self.call(*scan, '--layer', 'trousers', status=2)
+        scan.extend(['--ordinary', 'shader.avi', '--layer', 'trousers'])
+        lines = self.call(*scan, '--witness', '3', '5', '14', '--layer-witness', '3', '70', '30')
+        header, *rows, summary = map(json.loads, lines.splitlines())
+        self.assertEqual(header['layer'], 'trousers')
+        self.assertEqual(summary['layer_frames'], 3)
+        self.assertCountEqual(rows[-1]['layer_patches'], [[0, 58, 8, 6, 48], [70, 30, 1, 1, 1]])
+        self.assertIn('missed', self.call(*scan, '--layer-witness', '1', '4', '4', status=2))
+        self.assertIn('Wrong diagnostic', self.call(*scan[:-1], 'jacket', status=2))
+        for ext, old, new, reason in (('log', 'day.bin', 'old.bin', 'player input'),
+                                       ('fit', 'pose', 'other', 'pose traces'),
+                                       ('cam', '2 3 5', '2 3 9', 'camera traces')):
+            p = self.root/('tag.' + ext)
+            saved = p.read_text()
+            p.write_text(saved.replace(old, new))
+            self.assertIn(reason, self.call(*scan, status=2))
+            p.write_text(saved)
+
     @unittest.skipUnless(importlib.util.find_spec('cv2'), 'requires OpenCV with FFmpeg')
     def test_visible_skin(self):
         import cv2
