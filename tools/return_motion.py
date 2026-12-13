@@ -1,4 +1,4 @@
-"""Find a second correction in a played strike return. All distances below are mm."""
+"""Trace guard contact and look for a second correction on return. Distances in mm."""
 import argparse
 import json
 import math
@@ -10,6 +10,7 @@ LIMBS = ["head"] + [joint + "_" + side for side in "lr"
                      for joint in ("hand", "forearm", "upper_arm", "shin")]
 TAIL = 40  # Same final quiet sample as the rule card.
 FLOOR = 3  # Sole-height cue, not a measure of load.
+COVER_TICKS = range(-2, 9)  # Include the approach. Read displayed ticks from the clip.
 
 
 def vector(value, size):
@@ -33,6 +34,69 @@ def runs(indices):
 
 def distances(points):
     return [0.] + [math.dist(x, y) for x, y in zip(points, points[1:])]
+
+
+def cover_windows(data, last):
+    """Measure each catch separately. Never include a subsequent contact."""
+    rows = data["rows"]
+    windows = {}
+    for i, row in enumerate(rows[:last+1]):
+        if (row["tick"] < data["press"] or row["b"]["action"] != "Blockstun"
+                or row["b"]["at"] != 0):
+            continue
+        samples = {}
+        for dt in COVER_TICKS:
+            j = i + dt
+            if not 0 <= j < len(rows):
+                continue
+            q = rows[j]["b"]
+            if j > i and q["action"] in CONTACT and q["at"] == 0:
+                break
+            for joint in ("hand_l", "forearm_l", "hand_r", "forearm_r"):
+                a = vector(q["joints"][joint], 3)
+                for base in ("head", "chest"):
+                    b = vector(q["joints"][base], 3)
+                    samples.setdefault((joint, base), {})[dt] = tuple(x-y for x, y in zip(a, b))
+        windows[row["tick"]] = samples
+    return windows
+
+
+def cover_trace(windows):
+    parts = []
+    for g, window in windows.items():
+        offsets = window["hand_l", "head"].keys()
+        parts.append(f"cover g{g} ticks {min(offsets):+}..{max(offsets):+} mm from block tick")
+        for (joint, base), path in window.items():
+            if base == "head":
+                dz = ",".join(str(round(p[2]-path[0][2])) for p in path.values())
+                parts.append(f"{joint} head dz {dz}")
+            travel = ",".join(str(round(math.dist(p, path[0]))) for p in path.values())
+            parts.append(f"{base} 3D {travel}")
+    return " | ".join(parts)
+
+
+def cover_changes(data, windows, prior, last):
+    """When the catch was meant to stay put, locate changes including at touch."""
+    before = cover_windows(prior, last)
+    if (not prior["checkout"] or not data["case"] or not data["source"]
+            or any(data[k] != prior[k] for k in ("case", "source", "press"))
+            or windows.keys() != before.keys()):
+        raise ValueError("guard control needs matching inputs and block ticks")
+    changes = []
+    for g, window in windows.items():
+        if any(len(w["hand_l", "head"]) != len(COVER_TICKS) for w in (window, before[g])):
+            raise ValueError(f"incomplete guard comparison at g{g}")
+        for dt in COVER_TICKS:
+            a, b = (d["rows"][g+dt-d["rows"][0]["tick"]] for d in (data, prior))
+            if any(a[who][k] != b[who][k] for who in "ab" for k in ("action", "at")):
+                raise ValueError(f"guard control action clocks differ at g{g+dt}")
+        delta, tick, joint, base = max(
+            (math.dist(p, before[g][key][dt]), g+dt, *key)
+            for key, path in window.items() for dt, p in path.items())
+        if round(delta, 1):
+            changes.append(f"cover g{g} changed vs control: {joint} relative to {base} "
+                           f"{delta:.1f} at g{tick}")
+    return changes
 
 
 def block_return(rows, start, points, speed):
@@ -175,7 +239,7 @@ def catch_motion(rows, who, start, free, walking, incoming):
     return summary, flags
 
 
-def inspect_take(data, action, outcome, seat, miss_active):
+def strike_start(data, action, outcome, seat, miss_active):
     if (data["format"], data["kind"], data["hz"]) != ("three-sen-motion 1", "game", 120):
         raise ValueError("expected 120 Hz game rows")
     if (type(data["player"]) is not int or seat not in (1, 2) or data["player"] != seat
@@ -210,17 +274,30 @@ def inspect_take(data, action, outcome, seat, miss_active):
     start = events[0][0] if events else onset + miss_active - 1
     if not onset <= start < end:
         raise ValueError("first active tick outside strike")
+    return start
+
+
+def inspect_take(data, action, outcome, seat, miss_active, control=None):
+    start = strike_start(data, action, outcome, seat, miss_active)
+    rows = data["rows"]
     results = []
     for who in "ab":
-        free = first(who, "Stand", start)
+        free = next((i for i in range(start, len(rows)) if rows[i][who]["action"] == "Stand"), None)
         if free is None or any(q[who]["action"] != "Stand" for q in rows[free:]):
             raise ValueError(f"{who} needs a separate uninterrupted take")
-        walk = not events and who == "b" and rows[start][who]["action"].startswith(("Walk", "Evade"))
-        results.append(catch_motion(rows, who, start, free, walk, bool(events)))
+        walk = outcome == "miss" and who == "b" and rows[start][who]["action"].startswith(("Walk", "Evade"))
+        summary, flags = catch_motion(rows, who, start, free, walk, outcome != "miss")
+        if who == "b" and outcome == "guarded":
+            windows = cover_windows(data, start)
+            summary += " | " + cover_trace(windows)
+            if control is not None:
+                last = strike_start(control, action, outcome, seat, miss_active)
+                flags.extend(cover_changes(data, windows, control, last))
+        results.append((summary, flags))
     return results
 
 
-def scan_pair(paths, action, name, miss_active, origins):
+def scan_pair(paths, action, name, miss_active, origins, controls=None):
     status = 0
     for seat, path in enumerate(paths, 1):
         label = f"{name} P{seat} {path}"
@@ -230,7 +307,11 @@ def scan_pair(paths, action, name, miss_active, origins):
                 raise ValueError("no source checkout")
             origins.add((data["checkout"], data["rules"], data.get("revision"),
                          json.dumps(data.get("replay_provenance"), sort_keys=True)))
-            result = inspect_take(data, action, name, seat, miss_active)
+            control = None
+            if controls:
+                label += f" vs {controls[seat-1]}"
+                control = json.loads(controls[seat-1].read_text())
+            result = inspect_take(data, action, name, seat, miss_active, control)
         except (OSError, ValueError, TypeError, IndexError, KeyError, AttributeError, OverflowError) as exc:
             print(f"UNKNOWN {label}: {exc}")
             status = 2
@@ -250,6 +331,8 @@ def main(argv=None):
     for name in OUTCOMES:
         parser.add_argument("--"+name, required=True, nargs=2, type=Path, metavar=("P1", "P2"))
     parser.add_argument("--extra", nargs=3, action="append", default=[], metavar=("OUTCOME", "P1", "P2"))
+    parser.add_argument("--guard-control", nargs=2, type=Path, action="append", metavar=("P1", "P2"),
+                        help="flag changes to the catch against earlier rows, once per guarded pair")
     args = parser.parse_args(argv)
     pairs = [(name, getattr(args, name)) for name in OUTCOMES]
     for name, one, two in args.extra:
@@ -257,7 +340,12 @@ def main(argv=None):
             parser.error("use hit, guarded or miss for each extra pair")
         pairs.append((name, [Path(one), Path(two)]))
     origins = set()
-    statuses = [scan_pair(paths, args.action, name, args.miss_active, origins) for name, paths in pairs]
+    if args.guard_control and len(args.guard_control) != sum(name == "guarded" for name, _ in pairs):
+        parser.error("supply one --guard-control per guarded pair, in order")
+    controls = iter(args.guard_control or [])
+    statuses = [scan_pair(paths, args.action, name, args.miss_active, origins,
+                          next(controls, None) if name == "guarded" else None)
+                for name, paths in pairs]
     if len(origins) > 1:
         print("UNKNOWN mixed checkout, rules or replay provenance")
         return 2
