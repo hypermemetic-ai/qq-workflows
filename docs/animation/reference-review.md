@@ -197,6 +197,10 @@ Before drawing, name any planned step, pivot or slide and what it does. For inhe
 
 At first play, mark which foot takes the weight, when the other lifts and where each lands in the reference. Follow both fighters’ weight through impact to guard in both seats on each outcome. If the reference steps through and the game hops, resolve the difference before refining contact. For a jump or throw, compare the takeoff and landing. Mark obscured or missing views as unknown.
 
+At plant, contact and return, compare the hip midpoint to the same landmark on the supporting foot. Measure forward and sideways in the fighter’s starting direction in both seats. If only joints match, use ankle to ankle. With heel and toe on both sides, compare their midpoint and foot heading together. A pivot can put the hips over the same point with a different stance. Mark estimates and check the views before changing the pose.
+
+Match played joints and foot transforms by fighter and game tick. Slowdown can repeat a tick. Check the repeats agree before using one.
+
 Run [return_motion.py](../../tools/return_motion.py) on the first playable strike and again on the outgoing 120 Hz rows after changes. Pair the hit, guard and miss by attacking seat. Use the final action name and its one-based first active tick from the same rules. For example, if the last action is active from its sixteenth tick, run
 
 ```sh
