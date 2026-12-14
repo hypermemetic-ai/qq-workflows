@@ -48,7 +48,7 @@ Save source, replay and fit version. Check fit, HUD, decoded cues, touches and i
 
 The [owner’s rules](rules.md) govern the result, including outcome differences and named exceptions. Compare hit, guard and miss when they matter to the change. A new animation can use the fitted outfit as it stands. Send a visible cloth problem to Models with the pose that reveals it.
 
-Time a move from how it should look. [Check the source drawing][Trace the drawing]. Use pre-6.3 takes only as controls. Compare requested references directly. Check the dated ruling for this fighter and outcome against the loaded rule and test. Keep agreed rules and remeasure motion on the redraw.
+Time a move from how it should look. [Check the source drawing][Trace the drawing]. Use pre-6.3 takes only as controls. Compare requested references directly. Before calling a reference settled, check the latest decision in `openspec/visuals.md`. Check the dated ruling for this fighter and outcome against the loaded rule and test. Keep agreed rules and remeasure motion on the redraw.
 
 Measure any conflict with the game clock and show the cost in play.
 
