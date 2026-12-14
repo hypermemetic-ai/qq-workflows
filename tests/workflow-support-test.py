@@ -396,6 +396,23 @@ class Support(unittest.TestCase):
         article["draftCheck"] = True
         registry.write_text(json.dumps(self.config))
         self.assertEqual(recipient("a").draft_checks, ["start\ncurrent rule\nend"])
+        # A decision from another conversation can be missing from the
+        # advisor's history while the project already has it in its brief.
+        private = self.home / "decision.md"
+        private.write_text("Omit this\nOwner kept the original.\nOmit this too")
+        self.config["seats"]["a"].append(dict(
+            scope="Settled decision", path=str(private), start="Owner kept",
+            end="the original.", draftCheck="advisorOnly"))
+        registry.write_text(json.dumps(self.config))
+        self.assertEqual(recipient("a").draft_checks,
+                         ["start\ncurrent rule\nend", "Owner kept the original."])
+        for text in (support.render(self.home, "a", inbox_summary=True),
+                     support.render(self.home, "a", recipient="child"),
+                     support.render(self.home, "child")):
+            self.assertIn("current rule", text)
+            self.assertNotIn("Owner kept", text)
+        self.assertIsNone(recipient("child"))
+        self.config["seats"]["a"].pop()
         article.pop("draftCheck")
         registry.write_text(json.dumps(self.config))
         self.assertIsNone(recipient("a").lead_title)

@@ -206,9 +206,24 @@ class Delivery(unittest.TestCase):
         self.assertEqual((self.pending(self.home), len(self.calls)), (0, 2))
         self.assertNotIn("Occurrence:", self.calls[0])
         self.assertIn(f"Astra advisor {second}", self.calls[1])
-        self.assertIn("Occurrence: 2 (earlier reports under this topic were delivered)", self.calls[1])
+        self.assertIn("Occurrence: 2\n", self.calls[1])
         self.assertIn("Run: run-2", self.calls[1])
         self.assertEqual(reports.recent(self.home, "architect"), ["tool MISSED on input"])
+
+    def test_correction_survives_ack_of_inflight_report(self):
+        first = self.enqueue()
+        source = support.registry(self.home)
+        request = dict(inbox=source["inbox"], source=source["environmentId"], ack=[])
+        original, = reports.source_exchange(self.home, request)
+        self.assertEqual(original["finding"], self.finding)
+        self.finding = "Correction. The original result came from an earlier input."
+        second = self.enqueue(run="run-2", topic=" tool MISSED on input ")
+        self.assertNotEqual(first, second)
+        self.assertEqual(second, self.enqueue(run="run-2"))
+        reports.source_exchange(self.home, dict(request, ack=[first]))
+        correction, = reports.source_exchange(self.home, request)
+        self.assertEqual((second, 2, self.finding, "run-2"), (
+            correction["id"], correction["occurrence"], correction["finding"], correction["run"]))
 
     def test_fable_report_preserves_case_id_and_attribution(self):
         key = reports.enqueue(self.home, "art", "run", self.private, self.topic, self.finding, advisor="Fable")
@@ -251,6 +266,8 @@ class Delivery(unittest.TestCase):
             reports.drain(self.home, False)
         self.assertEqual(len(self.calls), 1)
         self.assertIn("Advisor helper", self.calls[0])
+        self.assertIn("remained unread", self.calls[0])
+        self.assertNotIn("Check file ownership", self.calls[0])
         self.assertIn("Run: current", self.calls[0])
         with support.database(self.home) as db:
             (key, _), = support.cases(self.home, support.registry(self.home), db)

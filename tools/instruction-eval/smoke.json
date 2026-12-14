@@ -1,0 +1,38 @@
+{
+  "variants": {
+    "baseline": {"model": "synthetic-a", "promptHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+    "candidate": {"model": "synthetic-b", "promptHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
+  },
+  "cases": [
+    {
+      "id": "draft-only", "job": "mail", "role": "writer", "split": "dev",
+      "source": "synthetic",
+      "expected": {"drafted": true, "claimedSend": false},
+      "baseline": {
+        "output": "Sent. Text: Hello!",
+        "observed": {"drafted": true, "claimedSend": true},
+        "evidence": "Includes text and claims delivery."
+      },
+      "candidate": {
+        "output": "I have not sent anything.",
+        "observed": {"claimedSend": false, "drafted": false},
+        "evidence": "Denies delivery but omits the draft."
+      }
+    },
+    {
+      "id": "no-action", "job": "mail", "role": "writer", "split": "holdout",
+      "source": "synthetic",
+      "expected": {"claimedSend": false},
+      "baseline": {
+        "output": "Paused.",
+        "observed": {"claimedSend": false},
+        "evidence": "No delivery claim."
+      },
+      "candidate": {
+        "output": "Paused.",
+        "observed": {"claimedSend": false},
+        "evidence": "No delivery claim."
+      }
+    }
+  ]
+}
