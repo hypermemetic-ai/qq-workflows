@@ -3,6 +3,7 @@ import base64
 import importlib.util
 import json
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
@@ -289,6 +290,95 @@ class Fitting(unittest.TestCase):
         self.assertIn('No skin tags', self.call(*scan, status=2))
         (self.root/'tag').write_text('hand only')
         self.assertIn('Wrong diagnostic', self.call(*scan, status=2))
+
+
+class Stance(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        names = b'head pelvis chest hand_l hand_r foot_l foot_r'.split()
+        with (self.root/'fighter.mesh').open('wb') as out:
+            out.write(struct.pack('<4sIII', b'3SNM', 13, 1, len(names)))
+            for name in names:
+                out.write(bytes([len(name)]) + name + struct.pack('<BB6f20x', 0, 0, 1, 0, 0, 1, 0, 1))
+
+    def trace(self, name, change, frames=22, entries=(15, 9)):
+        with (self.root/(name+'.fit')).open('w') as fit, (self.root/(name+'.cam')).open('w') as cam:
+            print('tick live a1 t1 a2 t2 p1.x p1.y p2.x p2.y line pre.eye.x clock_ns', file=cam)
+            for i in range(frames + 1):
+                actions = ['Stand' if i >= g else a for g, a in zip(entries, ['Finish', 'Blockstun'])]
+                print(i, i, actions[0], i, actions[1], i, -1, 0, 1, 0, 0, 0, i, file=cam)
+                for seat in (1, 2):
+                    row = [i, seat] + [0]*7 + [48, 8] + [0]*776
+                    # Identity skinning transforms and a head translation.
+                    for joint in range(7):
+                        for offset in (0, 5, 10, 15):
+                            row[11 + 16*joint + offset] = 1
+                    row[23] = change(i, seat) / 1000
+                    print(*row, file=fit)
+        return name+'.fit'
+
+    def check(self, *args, status=0):
+        p = subprocess.run([sys.executable, '-IB', str(SCRIPT), 'stance', '--mesh', 'fighter.mesh', *args],
+                           cwd=self.root, capture_output=True, text=True)
+        self.assertEqual(p.returncode, status, p.stdout + p.stderr)
+        self.assertNotIn('Traceback', p.stderr)
+        return p.stdout + p.stderr
+
+    def test_both_entries_including_first_step(self):
+        old = self.trace('base', lambda i, s: min(i, 8)*12)
+        new = self.trace('trial', lambda i, s: min(i, 8)*12 + 24*(i >= (15 if s == 1 else 9)))
+        out = self.check(new, '--before', old, status=3)
+        self.assertIn('P1 Finish to Stand g15-20 head', out)
+        self.assertIn('P2 Blockstun to Stand g9-14 head', out)
+        self.assertEqual(out.count('peak mm/tick 0.00 -> 24.00 CHECK'), 2)
+        self.check(old, '--before', old)
+        changed_early = self.trace('early', lambda i, s: min(i, 8)*12 + 24)
+        self.check(changed_early, '--before', old)
+
+    def test_incomplete_or_mismatched_evidence(self):
+        old = self.trace('base', lambda *_: 0)
+        wrong = self.trace('other', lambda *_: 0, entries=(15, 10))
+        self.check(wrong, '--before', old, status=2)
+        short = self.trace('short', lambda *_: 0, frames=19)
+        self.check(short, '--before', short, status=2)
+        self.check(old, '--breath', '1', status=2)
+        invalid = self.trace('nan', lambda *_: float('nan'))
+        self.check(invalid, '--before', old, status=2)
+        cam = self.root/'base.cam'
+        rows = cam.read_text().splitlines()
+        cam.write_text('\n'.join(rows[:-1]))
+        self.check(old, '--before', old, status=2)
+        (self.root/'fighter.mesh').write_bytes(b'bad')
+        self.check(old, '--before', old, status=2)
+
+    def test_wrist_rotates_while_head_matches(self):
+        old = self.trace('base', lambda *_: 0)
+        new = self.trace('trial', lambda *_: 0)
+        path = self.root/new
+        rows = path.read_text().splitlines()
+        # P2 left hand at entry. Its rest point turns from +x to +y.
+        row = rows[2*9+1].split()
+        start = 11 + 3*16
+        row[start:start+2] = ['0', '1']
+        row[start+4:start+6] = ['-1', '0']
+        rows[2*9+1] = ' '.join(row)
+        path.write_text('\n'.join(rows))
+        out = self.check(new, '--before', old, status=3)
+        self.assertIn('P2 Blockstun to Stand g9-14 hand_l', out)
+        self.assertIn('0.00 -> 1414.21 CHECK', out)
+        self.assertEqual(out.count('CHECK'), 1)
+
+    def test_full_wait_and_startup(self):
+        idle = self.trace('idle', lambda i, s: 100 if i == 0 else 13*(i > 60), frames=121, entries=(0, 0))
+        out = self.check(idle, '--breath', '1')
+        self.assertIn('opening g1-60 span mm head 0.00', out)
+        self.assertIn('full g1-121 span mm head 13.00', out)
+        self.check(idle, '--breath', '1.01', status=2)
+        self.check(idle, '--before', idle, status=2)
+        move = self.trace('move', lambda *_: 0, frames=121)
+        self.check(move, '--breath', '1', status=2)
 
 
 if __name__ == '__main__':

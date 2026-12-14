@@ -16,7 +16,7 @@ Trace [chosen parts][parts], belt and seams into play.
 
 Judge [layers on and off][flat] close up and at delivery size. Show losses, limits and timings.
 
-[Compare poses][pose] with last shown and reviewed builds. Trace drift at fixed pose.
+[Compare poses][pose] with last shown and reviewed. Stiff? Check breath and return.
 
 Reuse packs for shaders. [Batch finished temporary packs][packs].
 
