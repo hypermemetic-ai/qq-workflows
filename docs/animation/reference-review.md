@@ -165,6 +165,20 @@ Follow each path in play through contact corrections, gaze tracking and the blen
 
 Before showing the transfer, trace relevant failing checks to the setup, instant and visible consequence. A failure in both builds can predate the edit and still spoil the result. A crowded block and a walk-in hit can share a symptom for different reasons. Reproduce the disputed passage itself. Fix a material fault before recommending the transfer. An explicitly requested diagnostic can show the fault.
 
+### Entering and leaving guard
+
+When a move, stance or contact adjustment changes, replay the walk into guard in both seats. From the same settled pose, vary only the first input. Include the affected move and every other available exit. Repeat at ordinary range. Visuals owns the played transition.
+
+Use paired 120 Hz game rows named `NAME-p1.json` and `NAME-p2.json` in each directory. Mark the first press with `@`. These commands compare a stop and seven first inputs.
+
+```sh
+python3 -I tools/return_motion.py entry OLD NEW --stop approach
+python3 -I tools/return_motion.py entry OLD NEW --fork jab Jab --fork walk WalkForward \
+  --fork back WalkBack --fork two 2 --fork throw Throw --fork kick Kick --fork duck Crouch
+```
+
+Check both fighters at the join and through the next five ticks. Exit 2 means incomplete or mismatched evidence. Exit 3 marks increased first steps or larger or displaced peaks to inspect in play. A sharp contact can be intentional. Exit 0 covers only the listed paths and can still leave an inherited snap.
+
 ### Check the return
 
 Before drawing, name any planned step, pivot or slide and what it does. For inherited motion, run the same check on the chosen base. Compare new and inherited flags separately. An old fault can still spoil the take.

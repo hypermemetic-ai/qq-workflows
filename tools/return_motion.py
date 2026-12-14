@@ -1,7 +1,8 @@
-"""Trace guard contact and look for a second correction on return. Distances in mm."""
+"""Trace guard contact and returns, or use "entry --help" for stops and first inputs. Distances in mm."""
 import argparse
 import json
 import math
+import sys
 from pathlib import Path
 
 OUTCOMES = ("hit", "guarded", "miss")
@@ -271,7 +272,7 @@ def catch_motion(rows, who, start, free, walking, incoming):
     return summary, flags
 
 
-def strike_start(data, action, outcome, seat, miss_active):
+def marked_press(data, seat):
     if (data["format"], data["kind"], data["hz"]) != ("three-sen-motion 1", "game", 120):
         raise ValueError("expected 120 Hz game rows")
     if (type(data["player"]) is not int or seat not in (1, 2) or data["player"] != seat
@@ -284,6 +285,11 @@ def strike_start(data, action, outcome, seat, miss_active):
     press = data["press"] - rows[0]["tick"]
     if type(data["press"]) is not int or not 0 <= press < len(rows):
         raise ValueError("marked press missing")
+    return rows, press
+
+
+def strike_start(data, action, outcome, seat, miss_active):
+    rows, press = marked_press(data, seat)
     if not action or action == "Stand":
         raise ValueError("name the last strike")
 
@@ -355,7 +361,115 @@ def scan_pair(paths, action, name, miss_active, origins, controls=None):
     return status
 
 
+def entry_steps(old, new, i):
+    """Compare the step into the action separately from the next five ticks."""
+    if i < 1 or i + 5 >= len(new):
+        raise ValueError("need the preceding tick and six ticks of motion")
+    changes, flags = [], []
+    for who in "ab":
+        for joint in LIMBS + ["foot_l", "foot_r", "pelvis", "chest"]:
+            def travel(rows):
+                points = [vector(r[who]["joints"][joint], 3) for r in rows[i-1:i+6]]
+                return distances(points)[1:]
+            a, b = travel(old), travel(new)
+            # A smaller first step can hide the same jump one tick later.
+            x, y = max(a), max(b)
+            change = max(b[0] - a[0], y - x)
+            moved = round(y, 1) == round(x, 1) and round(y - a[b.index(y)], 1) > 0
+            label = (f"{who}.{joint} first {a[0]:.2f}->{b[0]:.2f} "
+                     f"peak {x:.2f}@{old[i+a.index(x)]['tick']}->{y:.2f}@{new[i+b.index(y)]['tick']}")
+            if round(change, 1) > 0 or moved:
+                flags.append(label)
+            changes.append((max(abs(u-v) for u, v in zip(a, b)), b[0], label))
+    return flags, max(changes)[-1]
+
+
+def entry_take(path, seat, action, origin, prefixes, version):
+    data = json.loads(path.read_text())
+    rows, press = marked_press(data, seat)
+    if not all(data[k] for k in ("case", "source", "checkout")):
+        raise ValueError("missing replay or origin")
+    origin.add((data["checkout"], data["rules"], data.get("revision")))
+    if action is not None:
+        if not press or rows[press-1]["a"]["action"] != "Stand" or rows[press]["a"]["action"] != action:
+            raise ValueError(f"expected Stand into {action} on the marked tick")
+        # Stance edits can change the guard. Within each build all branches must
+        # start from the very same played history, including the other fighter.
+        prefix = rows[:press]
+        if prefix != prefixes.setdefault(version, prefix):
+            raise ValueError("different approach or guard before the first press")
+    return data
+
+
+def entry_windows(control, trial, action):
+    old, new = control["rows"], trial["rows"]
+    if (any(control[k] != trial[k] for k in ("case", "source", "press"))
+            or len(old) != len(new) or old[0]["tick"] != new[0]["tick"]
+            or any(a[w][k] != b[w][k] for a, b in zip(old, new)
+                   for w in "ab" for k in ("action", "at", "place"))):
+        raise ValueError("input, action clock or placement changed against control")
+    if action is not None:
+        return [(trial["press"] - new[0]["tick"], f"a Stand->{action}")]
+    joins = [(i, f"{w} walk->Stand") for i in range(1, len(new)) for w in "ab"
+             if new[i-1][w]["action"] in ("WalkForward", "WalkBack")
+             and new[i][w]["action"] == "Stand"]
+    if not joins:
+        raise ValueError("no walk into Stand")
+    return joins
+
+
+def entry_main(argv):
+    parser = argparse.ArgumentParser(description=(
+        "Compare both seats in OLD and NEW directories of NAME-p1.json and NAME-p2.json. "
+        "List each first input from the same guard. Use separate calls for different approaches."))
+    parser.add_argument("old", type=Path)
+    parser.add_argument("new", type=Path)
+    parser.add_argument("--fork", nargs=2, action="append", default=[], metavar=("NAME", "ACTION"),
+                        help="marked first tick leaving Stand, with the recorded action name")
+    parser.add_argument("--stop", action="append", default=[], metavar="NAME",
+                        help="trace every walk into Stand for either fighter in this replay")
+    args = parser.parse_args(argv)
+    if not args.fork and not args.stop:
+        parser.error("supply --fork cases or --stop")
+    cases = args.fork + [(name, None) for name in args.stop]
+    if any(not name or Path(name).name != name for name, _ in cases):
+        parser.error("use a case name inside each replay directory")
+    if any(not action or action == "Stand" for _, action in args.fork):
+        parser.error("a first input must leave Stand")
+    if args.fork and len({action for _, action in args.fork}) < 2:
+        parser.error("compare at least two distinct first actions from guard")
+    origins = [set(), set()]
+    status = 0
+    for seat in (1, 2):
+        prefixes = {}
+        for name, action in cases:
+            label = f"{name} P{seat}"
+            try:
+                control, trial = (entry_take(root / f"{name}-p{seat}.json", seat, action,
+                                             origins[v], prefixes, v)
+                                  for v, root in enumerate((args.old, args.new)))
+                old, new = control["rows"], trial["rows"]
+                joins = entry_windows(control, trial, action)
+                for i, join in joins:
+                    flags, summary = entry_steps(old, new, i)
+                    if flags and not status:
+                        status = 3
+                    print(f"{'LOOK' if flags else 'TRACE'} {label} g{new[i]['tick']} {join} "
+                          f"{' / '.join(flags) or summary}")
+            except (OSError, ValueError, TypeError, IndexError, KeyError, AttributeError, OverflowError) as exc:
+                print(f"UNKNOWN {label}: {exc}")
+                status = 2
+    if any(len(group) > 1 for group in origins):
+        print("UNKNOWN mixed sources within one side of the comparison")
+        return 2
+    print("Distances in mm. Inspect added or displaced steps in play, including any contact.")
+    return status
+
+
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["entry"]:
+        return entry_main(argv[1:])
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--action", required=True, help="recorded action of the last blow")
     parser.add_argument("--miss-active", type=int, required=True,
