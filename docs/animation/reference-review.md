@@ -61,13 +61,15 @@ Match the opening once for scale and position. Project each played revision besi
 
 ### Where does the reach come from?
 
-At the first playable strike, run `card.py first-play MOVE --action ACTION --hit HIT.json --guarded BLOCK.json --miss CLEAR.json` on matching rows from each seat. Repeat when the rules change. Compare the ground gained from the tick before the action and the first return to Stand. Check a stopped string separately.
+At the first playable strike, run `card.py first-play MOVE --action ACTION --hit HIT.json --guarded BLOCK.json --miss CLEAR.json` on matching rows from each seat. Repeat when the rules change. Compare peak advance with the ground kept at first Stand, both measured from the tick before the action. The card shows the second distance when it differs at whole millimetres. Check a stopped string separately.
 
 The command flags a [Rule 6](rules.md) timing mismatch with exit 3. Hit and block should release the attacker together. A miss can add up to ten ticks. Exit 2 means the comparison is incomplete. Exit 0 covers only that timing estimate. The full diagnostic card still reports whether it collected usable evidence.
 
 Try fresh inputs on the last locked and first free ticks and watch the immediate follow-up. A private trial can isolate a conflict. Keep a confirmed conflict out of review until fixed or the owner grants a specific exception. Equal durations alone cannot tell you whether the drawing or the transition works.
 
-Before drawing, ask how much ground this blow should cover. Check which values are provisional in the rules the player loads. An eased step makes up the distance between the strike’s standing reach against guard and its declared reach. A drawn step supplies its own travel.
+Before drawing, match the dated decision to the fighter and outcome it covers. A ruling on whether the defender can step clear says nothing about where the attacker finishes a miss. Compare the loaded rule and what the test expects with the played positions in both seats. If they disagree, send Logic the ruling, test and replay. Keep the conflict in the move notes until they agree. Preserve the original failure and check any other behaviour the test protected.
+
+How much ground should this blow cover? Check which values are provisional in the rules the player loads. An eased step makes up the distance between the strike’s standing reach against guard and its declared reach. A drawn step supplies its own travel.
 
 Compare neighbouring moves with the matching simulation’s `rules_json` reader. Set `READER` to that executable and `RULES` to the player’s rules file. The columns give the move, declared reach and full step in mm, step duration in ticks and first active tick. The table includes moves the current inputs may never trigger.
 
