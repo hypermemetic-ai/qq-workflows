@@ -499,6 +499,10 @@ class Stance(unittest.TestCase):
         self.assertFalse((self.root/'bad.sub').exists())
         self.assertEqual((self.root/'day.sub').read_text(), src)
         self.assertEqual((self.root/'test.sub').read_text(), diagnostic)
+        self.assertEqual(tag('hand_r', out='right.sub'), 0)
+        right = (self.root/'right.sub').read_text()
+        self.assertIn('bones==vec4u(4u)', right)
+        self.assertIn('v.toe_rest.x>.99', right)
 
     def test_bone_log_checks_the_actual_scene_substitutions(self):
         (self.root/'day.sub').write_text('@@ from\na\n@@ to\nb\n@@ end\n')
@@ -516,6 +520,48 @@ class Stance(unittest.TestCase):
             (self.root/'play.log').write_text(report)
             p = subprocess.run([*cmd, '--log', 'play.log'], cwd=self.root, capture_output=True)
             self.assertEqual(p.returncode, 0 if report == good else 2, report)
+
+    def test_hand_tag_inside_existing_movement_edits(self):
+        rest = ('        vec3f(select(abs(position.x),position.x,extra.y==0u || '
+                '(extra.y==1u && vertex>=g.hand_runs.x)), select(-position.y,blocked,coatOnly), '
+                'select(position.z,tailorZ,coatOnly)) * 1000.0,')
+        call = '    return fighter_shade(v,outside_face,visibility,true);'
+        other = '@@ from\na\n@@ to\nb\n@@ end\n'
+        fragment = f'@@ from\nold light\n@@ to\n{call}\n}}\n@@ end\n'
+        vertex = f'@@ from\nold rest\n@@ to\n{rest}\n@@ end\n'
+        source = fragment + other + vertex + other
+        src, dst = self.root/'night.sub', self.root/'hand.sub'
+        src.write_text(source)
+        cmd = [sys.executable, '-IB', str(SCRIPT), 'skin-bone', 'night.sub', 'hand.sub',
+               '--mesh', 'fighter.mesh', '--bone', 'hand_l']
+        subprocess.run(cmd, cwd=self.root, check=True, capture_output=True)
+        diagnostic = dst.read_text()
+        self.assertEqual(src.read_text(), source)
+        self.assertEqual(diagnostic.count('@@ end'), 4)
+        self.assertIn('select(0.,1.,vertex>=g.hand_runs.x)', diagnostic)
+        self.assertIn('bones==vec4u(3u)', diagnostic)
+        self.assertIn('vec4f(0.,1.,1.,1.)', diagnostic)
+        self.assertEqual(diagnostic.count(other), 2)
+
+        def applied(i, label):
+            return f'perf: substitution {i} applied 1 times to the {label} shader\n'
+
+        header = 'perf: THREE_SEN_PERF_SUB: 4 substitutions from hand.sub\n'
+        scene, hills = applied(2, 'scene'), applied(0, 'hills')
+        good = header + scene + hills
+        for report in (good, header + scene, header + hills, header + scene + applied(3, 'scene'),
+                       header + scene + applied(0, 'scene'), good + hills, good + applied(2, 'hills')):
+            (self.root/'play.log').write_text(report)
+            p = subprocess.run([*cmd, '--log', 'play.log'], cwd=self.root, capture_output=True)
+            self.assertEqual(p.returncode, 0 if report == good else 2, report)
+        dst.unlink()
+        for invalid in (fragment, vertex, source + fragment, source + vertex, diagnostic,
+                        source.replace('old light', call).replace(call+'\n}', 'new light'),
+                        source.replace('@@ from', '@@ to', 1)):
+            src.write_text(invalid)
+            p = subprocess.run(cmd, cwd=self.root, capture_output=True)
+            self.assertEqual(p.returncode, 2, invalid)
+            self.assertFalse(dst.exists())
 
     def trace(self, name, change, frames=22, entries=(15, 9)):
         with (self.root/(name+'.fit')).open('w') as fit, (self.root/(name+'.cam')).open('w') as cam:

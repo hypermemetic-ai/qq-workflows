@@ -365,28 +365,55 @@ def bone_tag(source, mesh, name):
             '(extra.y==1u && vertex>=g.hand_runs.x)), select(-position.y,blocked,coatOnly), '
             'select(position.z,tailorZ,coatOnly)) * 1000.0')
     shade = '    let material_in = u32(v.albedo.w + 0.5);'
-    if (rest in shader or shade in shader or 'vec4f(1.,0.,.9,1.)' in shader
-            or not shader.rstrip().endswith('@@ end')):
+    call = '    return fighter_shade(v,outside_face,visibility,true);'
+    markers = [line.rstrip() for line in shader.splitlines() if line.startswith('@@ ')]
+    count = markers.count('@@ end')
+    if (not count or markers != ['@@ from', '@@ to', '@@ end'] * count
+            or not shader.rstrip().endswith('@@ end') or shade in shader
+            or 'vec4f(1.,0.,.9,1.)' in shader or 'v.toe_rest.y>.99' in shader):
         raise ValueError("Use the ordinary movement substitution without material tags")
     weight = f'dot(weights,select(vec4f(0.),vec4f(1.),bones==vec4u({index}u)))'
+    hand = name in ('hand_l', 'hand_r')
+    region = 'select(0.,1.,vertex>=g.hand_runs.x)' if hand else '0.'
+    vertex = f'        select({rest.lstrip()},vec3f({region},{weight},0.),extra.y==1u),'
+    if hand:
+        colour = """        if v.toe_rest.x>.99 {return select(vec4f(0.,1.,1.,1.),vec4f(0.,1.,0.,1.),v.toe_rest.y>.99);}
+        return vec4f(1.,0.,.9,1.);"""
+    else:
+        colour = '        return select(vec4f(1.,0.,1.,1.),vec4f(0.,1.,0.,1.),v.toe_rest.y>.99);'
+
+    # Older movement files supply these lines themselves. Edit only the two
+    # replacement bodies, keeping their original indices for the replay log.
+    if rest in shader or call in shader:
+        targets = (f'@@ to\n{rest},\n@@ end', f'@@ to\n{call}\n')
+        if (shader.count(rest) != 1 or shader.count(call) != 1
+                or any(shader.count(t) != 1 for t in targets)):
+            raise ValueError("Expected one unmarked vertex and fighter output replacement")
+        # The stage pass ("hills") draws the lit fighter. Its edit can
+        # precede the scene vertex edit and need not be adjacent to it.
+        edits = [(shader[:shader.index(t)].count('\n@@ end'), label)
+                 for t, label in zip(targets, ('scene', 'hills'))]
+        fragment = f'    if u32(v.albedo.w+.5)==1u {{\n{colour}\n    }}\n{call}'
+        return shader.replace(rest + ',', vertex).replace(call, fragment), edits
+
     return shader.rstrip() + f"""
 @@ from
 {rest},
 @@ to
-        select({rest.lstrip()},vec3f(0.,{weight},0.),extra.y==1u),
+{vertex}
 @@ end
 @@ from
 {shade}
 @@ to
 {shade}
     if material_in==1u {{
-        return select(vec4f(1.,0.,1.,1.),vec4f(0.,1.,0.,1.),v.toe_rest.y>.99);
+{colour}
     }}
 @@ end
-"""
+""", [(count, 'scene'), (count + 1, 'scene')]
 
 
-def verify_bone_tag(tagged, dest, log):
+def verify_bone_tag(tagged, edits, dest, log):
     """The player can finish normally even if it ignored a substitution."""
     if dest.read_bytes() != tagged.encode('utf8'):
         raise ValueError("The tag does not match this movement file and bone")
@@ -396,10 +423,10 @@ def verify_bone_tag(tagged, dest, log):
     if (len(tags) != 1 or report.count('THREE_SEN_PERF_SUB:') != 1
             or int(tags[0][0]) != count or not dest.samefile(tags[0][1])):
         raise ValueError("Player log does not identify the bone tag")
-    matches = re.findall(r'^perf: substitution (\d+) applied (\d+) times to the scene shader$', report, re.M)
-    for index in (count-2, count-1):
-        if [n for i, n in matches if int(i) == index] != ['1']:
-            raise ValueError(f"Bone substitution {index} must apply exactly once to the scene shader")
+    matches = re.findall(r'^perf: substitution (\d+) applied (\d+) times to the (.+) shader$', report, re.M)
+    for index, label in edits:
+        if [(n, target) for i, n, target in matches if int(i) == index] != [('1', label)]:
+            raise ValueError(f"Bone substitution {index} must apply exactly once to the {label} shader")
 
 
 def stance_joints(mesh):
@@ -798,12 +825,16 @@ def run(args):
         return stance(args)
     if args.command in ('skin-tag', 'skin-bone'):
         if args.command == 'skin-bone':
-            tagged = bone_tag(args.source, args.mesh, args.bone)
+            tagged, edits = bone_tag(args.source, args.mesh, args.bone)
         else:
             tagged = tagged_shader(args.source, args.layer)
         if args.command == 'skin-bone' and args.log:
-            verify_bone_tag(tagged, args.dest, args.log)
-            print(f"Both tags applied. Green: over 99% {args.bone} weight. Magenta: other skin.")
+            verify_bone_tag(tagged, edits, args.dest, args.log)
+            if args.bone in ('hand_l', 'hand_r'):
+                print(f"Both tags applied. Green: hand region over 99% {args.bone} weight. "
+                      "Cyan: remaining hand region. Magenta: other skin.")
+            else:
+                print(f"Both tags applied. Green: over 99% {args.bone} weight. Magenta: other skin.")
         else:
             with args.dest.open('x', encoding='utf8', newline='\n') as out:
                 out.write(tagged)
@@ -857,7 +888,7 @@ def main():
     kind.add_argument('--breath', type=float, help='longer breath period in seconds, for an idle clip')
     kind.add_argument('--before', type=Path, help='same action on the old guard (.fit)')
     tag = cmd.add_parser('skin-tag', help='make a diagnostic copy of a v13 lighting substitution')
-    bone = cmd.add_parser('skin-bone', help='locate skin strongly bound to one bone in the regular v13 player')
+    bone = cmd.add_parser('skin-bone', help='locate skin by bone in a v13 replay')
     bone.add_argument('--mesh', type=Path, required=True, help='fighter.mesh from the fitted replay')
     bone.add_argument('--bone', required=True, help='bone name in that mesh')
     bone.add_argument('--log', type=Path, help='verify the existing diagnostic against this player log')
