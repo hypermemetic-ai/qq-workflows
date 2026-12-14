@@ -181,6 +181,27 @@ Use the expected recording length. The scan needs OpenCV with FFmpeg. On the fai
 
 Check the exit status and final count. Each marked picture lists every patch as left, top, width, height and pixel count. Inspect unexpected marks in the ordinary movie, including small patches beside larger ones. A collar opening can be intentional. Check cuffs against their posed edges. Compression can erase small marks or add colour noise. The scan locates visible skin. Judge the fit separately and use geometry checks for hidden intersections. Report any missed views or actions to the recipients.
 
+If the body part is unclear, identify it before changing the fit. In a reverse throw, the lower edge of a suspected trouser opening belonged to the head. Rest height alone lumped it together with other skin.
+
+On the regular v13 player, start from the **untagged** movement file. Use the mesh worn in this replay. Repeat the suspect passage and keep lossless pictures alongside their ordinary partners.
+
+```sh
+python3 -I "$tool" skin-bone day.sub head.sub --mesh "$pack/fighter.mesh" --bone head
+# Replay with THREE_SEN_PERF_SUB set to the absolute path of head.sub. Save the player log.
+python3 -I "$tool" skin-bone day.sub head.sub --mesh "$pack/fighter.mesh" --bone head --log head.log
+```
+
+Use the colours only after log verification. Green marks skin with over 99% weight on the named bone. Magenta includes blended skin. Neither colour identifies the whole patch. Check a known region on that fighter and leave ambiguous pixels open. Keep this pass separate from `skin-scan`.
+
+For an opening during movement, map the picture to the played tick from the capture. Check the most affected joint against its parent on the same input with the original fighter and the fitted one. For example, use both seats of a throw with `bgrip-p1.json` and `bgrip-p2.json` in each directory.
+
+```sh
+python3 -I "$HOME/projects/qq-workflows/tools/return_motion.py" travel OLD NEW bgrip \
+  --joint shin_r --parent thigh_r --tick 138
+```
+
+Read the adjacent steps and peaks for both fighters. Here `shin_r` starts at the right knee and `thigh_r` at the hip. Subtraction removes hip translation and keeps rotation. If the motion is already present on the original, give Visuals the replay, seat, actor and ticks. Models keeps the fit check open. Isolate the motion change before assigning cause.
+
 ### Cloth over cloth
 
 Skin can stay covered while trousers break through a jacket. On overlapping garments, mark the inner material in a second colour during the same diagnostic replay. Follow suspicious marks through the turn in both movies before adjusting lighting or folds. Check the intended openings, especially side vents.
