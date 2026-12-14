@@ -18,6 +18,14 @@ Use the actual performance, including the entry and the return. Match the record
 
 Keep the input clock for responsiveness. Align on a shared event for shape. Compare the same elapsed time on each side, keeping the original frame numbers. A different starting guard can make a copied preparation look like an extra move.
 
+### Frames only?
+
+Start with the whole exchange and reference in order at playing size, including the return. Follow both fighters before looking at details. If the viewer receives sampled pictures, even at 60 per second, name that limit. A 1× export establishes the intended pace. Only continuous viewing can settle how that pace feels.
+
+Use consecutive displayed pictures around a disputed change. Map them to [the played ticks](#which-pictures-survived-the-cut), including repeats and omitted ticks. Compare the previous take or reference over the same elapsed time. For a return, [trace both fighters](#check-the-return) through waiting, then check the first reply and a delayed one separately. Compare a fast reply with that action from rest. For [cloth](#changing-model-or-stance) or [effects](#what-registers-at-contact), use the actual framing and the matching control.
+
+Fix visible faults and rerun the affected comparisons. Say what changed and which impression at speed remains unverified. Keep that question with the take. A clean trace or a second set of samples cannot answer it.
+
 ### Which pictures survived the cut?
 
 For each segment cut from a 120 Hz game recording, get the contact ticks from the played exchange. Use the matching camera log. A game tick can occupy several recorded pictures. Mark the first one. Keep a regular 60 fps rhythm for playback.
@@ -182,7 +190,9 @@ If the catch was meant to stay unchanged, append `--guard-control old/block-p1.j
 
 * **Exit 2** means evidence is missing or inconsistent. Restore the missing comparison.
 * **Exit 3** locates a possible correction. Step through the named ticks, including the approach. Did a foot move again on the same support? Did an arm or knee restart while the trunk was quiet? For a balance step, show how the hips travel over the supporting foot and where the other foot catches the weight. Keep purposeful motion with that evidence. Repair unexplained changes and rerun before showing.
-* **Exit 0** means no cue fired. Watch the whole return at speed. Joint centres cannot establish weight or reveal every heel roll.
+* **Exit 0** means no cue fired. Watch the whole return at speed or use the [frame comparison](#frames-only). Joint centres cannot establish weight or reveal every heel roll.
+
+At guard entry, a surge marks the pelvis and chest moving together more than twice as far in six ticks as in the neighbouring windows or idle, each over 6 mm with both feet down. Check for a second rise that a wrist measured relative to the chest can hide. After control returns, a change of support with both soles above the 3 mm floor band marks a possible unsupported step. Check the actual transfer or intended flight. Keep a sharp impact separate from the return.
 
 The scan follows individual ankles over the floor, both soles through landing, knees near touchdown and limb paths against the fighter’s own idle. A miss starts at first active. A walking opponent gets to finish the step. Check control and the drawn guard independently of the first standing tick. The thresholds locate review frames and do not change the [motion rules](rules.md).
 

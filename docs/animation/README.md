@@ -1,32 +1,33 @@
 # Animation from reference to play
 
-Start from our fighter’s guard. Keep owner choices and reference rhythm, weight and travel. Show requested comparisons before posing. [Vary defenders, same blow][views]. Watch both at 1×.
+Start from our fighter’s guard. Keep owner choices and reference rhythm, weight and travel. Show requested comparisons before posing. [Vary defenders, same blow][views]. Watch at 1×. [Step samples in order][film].
 
 Before drawing, [run `card.py first-play`][reach]. Check clear miss travel. Resolve [Rule 6](rules.md) with Logic before review.
 
 Trace both fighters’ weight through impact to guard before posing. Revise failed beats.
 
-Check [angles] and in-betweens. Short on block? [Check both sides][block]. [Test stops and continuations][links]. What sets up the next blow?
+Check [angles] and in-betweens. Short on block? [Check both sides][block]. [Test stops and links][links]. What sets up the next blow?
 
 Reuse the reconstruction. Recheck tracks on source changes.
 
-Show intent early and a distinct peak. Check Rule 10 [onset][onset] on hit, counter and guard without effects. At each height on both sides, compare cover at touch, pictures +1–4 and release with both references. [Trace interruptions][catch] from the incoming pose, feet included.
+Show intent early. Mark the peak. Check Rule 10 [onset] on hit, counter and guard without effects. At each height on both sides, compare cover at touch, pictures +1–4 and release with both references. [Trace interruptions][catch] from the incoming pose, feet included.
 
-At 1× [does the effect register][flash] before the trail? Check current game audio in the cut. [Map contacts][cut] with contact_cut.py. Keep even spacing.
+At 1× [does the effect register][flash] before the trail? Check current game audio. [Map contacts][cut] with contact_cut.py. Keep even spacing.
 
 Check current fit, overrides and HUD (v13 preview_source.py). New model or stance? [Trace both returns][stance]. Resolve shared failures. Check cloth width from guard through return (cloth_section.py).
 
 Run [design tests][links] on preview rules before review. Plan each step. Before showing, run [return_motion.py][return] on both seats. Fix extra steps and isolated resets through idle. Show who’s free first. Let recovery flow through that handoff.
 
-Watch your drawing in play through recovery from the fight camera. Check cloth swelling and final traces. At 1× with effects compare full cover at touch, catch and release at each height with both references.
+Watch your drawing in play through recovery from the fight camera. Check cloth swelling and traces. Compare full cover at touch, catch and release at each height with both references at 1× with effects. Frames can’t verify feel at speed.
 
 Carry the brief through previews. Blocked? Send the lead the replay for a fix or decision. Check who took it up. Continue independent work. Astra 6.3 leads keep private handoffs in the owner’s goal. Then start the next runnable test or verify it’s underway.
 
 Send the final take and constraints for [fresh review](../creative-review.md). Withhold edits and complaint. Recheck the complaint.
 
-Save source, replay and fit version. Verify outgoing fit, HUD and decoded cues. Check marked touches and input windows in linked clips. Lead at 1× or label slowdown and both gaps. Share the page early with its playable views.
+Save source, replay and fit version. Check fit, HUD, decoded cues, touches and input windows in linked clips. Lead at 1× or label slowdown and both gaps. Share the page early with its playable views.
 
 [views]: reference-review.md#establish-the-motion
+[film]: reference-review.md#frames-only
 [reach]: reference-review.md#where-does-the-reach-come-from
 [angles]: reference-review.md#compare-across-angles
 [block]: reference-review.md#short-on-block
