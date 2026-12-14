@@ -6,9 +6,9 @@ Before posing, [run `card.py first-play`]. Check clear miss travel against the r
 
 Resolve [Rule 6](rules.md) with Logic before review.
 
-Check setup, [angles] and in-betweens. [Check contact on each outcome]. [Test stops and links].
+Check setup, [angles], in-betweens. [Test just in and out of range] in both seats. [Test stops and links].
 
-Reuse tracks. Recheck source edits.
+Reuse tracks. Recheck edits.
 
 Show intent early. Mark peak. Step from [onset] to separation, effects off (Rule 10, hit, counter, guard). Compare cover at touch, +1–4 and release, both references, all heights and seats. [Trace interrupts] from the incoming pose, feet included.
 
@@ -16,15 +16,15 @@ At 1× check [effect before trail] and audio. [Map contacts] (contact_cut.py). K
 
 Check fit, overrides, HUD (v13 preview_source.py). New model or stance? [Trace both returns]. Fix shared faults. Move, stance or contact edit? [Test stop and each input from one close guard]. Trace cloth width through return (cloth_section.py).
 
-Plan steps. Before showing, [test preview rules]. Run [return_motion.py] both seats. Compare first inputs to waiting. Fix shuffles and resets through idle. Show who’s free first. Let recovery flow through that handoff.
+Plan steps. [Test preview rules] before showing. Run [return_motion.py] both seats. Compare first inputs to waiting. Fix shuffles and resets into idle. Show who’s free first. Let recovery flow through that handoff.
 
-Watch your drawing in play through recovery in fight view. Pre-6.3 controls only. Same support landmarks? Match rulings by actor. Trace cloth swelling. Clipping after touch? Full cover at touch, catch, release? All heights, both references, 1× with effects. Frames can’t verify feel at speed.
+Watch your drawing in play through recovery in fight view. Pre-6.3 controls only. Same support landmarks? Match rulings by actor. Trace cloth swelling. Clipping after touch? Miss clear? Full cover at touch, catch, release? All heights, both references, 1× with effects. Frames can’t verify feel at speed.
 
 Carry the brief through previews. Blocked? Send the replay for a fix or decision. Check who took it. Continue independent work. Astra 6.3, keep the owner’s goal. At handoff show the next test running or blocked. Fable 5.2, `reconsider` if an owed test can start but hasn’t.
 
 [Fresh review] gets the final take and constraints. Withhold edits and complaint. Recheck the complaint.
 
-Save source, replay and fit version. Check fit, HUD, decoded cues, touches and input windows in clips. Lead at 1× or label slowdown and both gaps. Share the page early with its playable views.
+Save source, replay, fit version. Check fit, HUD, decoded cues, touch and input windows. Lead at 1× or label slowdown and both gaps. Share the page early with its playable views.
 
 [Fresh review]: ../creative-review.md
 [Trace the drawing]: reference-review.md#which-drawing-is-this
@@ -32,7 +32,7 @@ Save source, replay and fit version. Check fit, HUD, decoded cues, touches and i
 [Step in order]: reference-review.md#frames-only
 [run `card.py first-play`]: reference-review.md#where-does-the-reach-come-from
 [angles]: reference-review.md#compare-across-angles
-[Check contact on each outcome]: reference-review.md#where-does-the-blow-land
+[Test just in and out of range]: reference-review.md#where-does-the-blow-land
 [Test stops and links]: reference-review.md#between-blows
 [test preview rules]: reference-review.md#between-blows
 [onset]: reference-review.md#when-does-the-blow-register
@@ -48,7 +48,7 @@ Save source, replay and fit version. Check fit, HUD, decoded cues, touches and i
 
 The [owner’s rules](rules.md) govern the result, including outcome differences and named exceptions. Compare hit, guard and miss when they matter to the change. A new animation can use the fitted outfit as it stands. Send a visible cloth problem to Models with the pose that reveals it.
 
-Time a move from how it should look. [Check the source drawing][Trace the drawing]. Use pre-6.3 takes only as controls. Compare requested references directly. Before calling a reference settled, check the latest decision in `openspec/visuals.md`. Check the dated ruling for this fighter and outcome against the loaded rule and test. Keep agreed rules and remeasure motion on the redraw.
+Time a move from how it should look. [Check the source drawing][Trace the drawing]. Use pre-6.3 takes only as controls. Compare requested references directly. For [reaction windows](reference-review.md#reaction-windows), compare gross ms from the same cue to the last input. Show delay assumptions separately for both games. Before calling a reference settled, check the latest decision in `openspec/visuals.md`. Check the dated ruling for this fighter and outcome against the loaded rule and test. Keep agreed rules and remeasure motion on the redraw.
 
 Measure any conflict with the game clock and show the cost in play.
 

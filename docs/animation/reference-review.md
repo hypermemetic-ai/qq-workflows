@@ -8,6 +8,14 @@ For an inherited pre-6.3 drawing, start again from the chosen reference. Keep th
 
 Separate the gameplay decision from what the drawing can do. For example, keep the agreed first free tick. On the new motion, measure where the foot is on that tick, follow it through the plant and try the first reply in both seats. A previous clearance measurement belongs to the take that produced it. If the new motion conflicts with the rule, show Logic the replay and the cost of changing either.
 
+## Reaction windows
+
+For each game record the cue, last successful input, first failed input and clock rate. Subtract picture numbers before converting to milliseconds. Keep impact and an earlier tell on separate lines. A spark may appear before the player can tell hit from block.
+
+Run [reaction_window.py](../../tools/reaction_window.py) with each game's rate, impact and last input. For example, `python3 tools/reaction_window.py --game 120 28 52 --reference 60 14 29 --early-ms 100` gives 200 and 250 ms from impact. Assuming a cue 100 ms earlier in both gives 300 and 350 ms. Label an assumed cue or a cutoff borrowed from another platform.
+
+Keep the gross comparison. Model delay only with matching endpoints, such as button to visible picture on both setups. Give each source and say which values are budgets. With `--delay-ms GAME REFERENCE` the worksheet deducts each delay once. A budget and a measurement on different hardware cannot establish a speed advantage.
+
 ## Establish the motion
 
 What should the comparison settle? If the owner wants to see it, share the matched plays before choosing a pose. Give the reviewer the same comparison. Keep any cases still missing in the brief.
@@ -89,6 +97,10 @@ On Ju’s jab, if the front leg locks to make the distance and the punching shou
 For a single jab, the replay card locates the widest step and the largest later shoulder advance relative to the hips. It also finds where the shoulder and returning wrist travel in opposite directions. Match the ticks to displayed pictures, including holds. Try the comparison on a rejected take without supplying the fault’s location. Can it distinguish a good take with similar travel?
 
 ### Where does the blow land?
+
+On each side, vary only the spacing to find the farthest connection and nearest miss. Confirm the outcomes in play. With effects off, follow both through separation. Does the miss clear the body and clothing? Does the same swing still reach on contact? Take a conflict to Logic with both replays before changing the drawing to suit the ruling.
+
+Check the surface the player draws. Record the fit, active material and face indices with the result. Reject a mismatched selection before measuring. The same mesh file can contain retired toes. Follow the draw indices to the vertices instead of taking the first vertices in the file. Check exposed skin and clothing separately.
 
 Compare the same strike on hit, counter and block in both seats. Keep a clear miss for the full stroke. With effects off, step every tick from just before contact until the fighters separate. What meets the blow, and is the striking surface still moving into it at contact? Follow the striking limb and the receiver through the fold. A foot can disappear behind a sleeve at touch and emerge through the back two ticks later. If one body hides the other, turn the camera around on the same replay. Match the player and game tick, including repeats during slowdown. When depth is hard to see or the outcomes share a reach correction, check the same ticks from above. Room for a raised guard can leave daylight on an ordinary hit.
 
