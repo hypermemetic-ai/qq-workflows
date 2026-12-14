@@ -278,5 +278,99 @@ class ReturnMotion(unittest.TestCase):
             self.assertEqual(2, check.main(extra))
 
 
+class GuardEntry(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.old, self.new = (Path(tmp.name) / name for name in ('old', 'new'))
+        for root in (self.old, self.new):
+            root.mkdir()
+            for seat in (1, 2):
+                for name, action in [('jab', 'Jab'), ('walk', 'WalkForward'), ('stop', 'Stand')]:
+                    data = take('miss', seat)
+                    data.update(checkout=root.name, case=name, source=name)
+                    data['rows'] = data['rows'][:12]
+                    for i, row in enumerate(data['rows']):
+                        if i >= 5:
+                            row['a']['action'] = action
+                        if name == 'stop' and i < 5:
+                            row['b']['action'] = 'WalkForward'
+                    (root / f'{name}-p{seat}.json').write_text(json.dumps(data))
+
+    def run_check(self, *args):
+        out = StringIO()
+        with redirect_stdout(out):
+            code = check.main(['entry', str(self.old), str(self.new), *args])
+        self.output = out.getvalue()
+        return code
+
+    def forks(self):
+        return self.run_check('--fork', 'jab', 'Jab', '--fork', 'walk', 'WalkForward')
+
+    def change(self, root, filename, edit):
+        path = root / filename
+        data = json.loads(path.read_text())
+        edit(data)
+        path.write_text(json.dumps(data))
+
+    @staticmethod
+    def jump(data, i=5, who='a'):
+        for row in data['rows'][i:]:
+            row[who]['joints']['hand_l'][0] += .3
+
+    def test_better_jab_hides_jump_on_other_press(self):
+        self.change(self.old, 'jab-p1.json', self.jump)
+        self.assertEqual(0, self.forks())
+        self.assertIn('first 300.00->0.00', self.output)
+        self.change(self.new, 'walk-p2.json', self.jump)
+        self.assertEqual(3, self.forks())
+        self.assertIn('LOOK walk P2 g15 a Stand->WalkForward a.hand_l first 0.00->300.00', self.output)
+
+    def test_stop_on_other_fighter_and_missing_seat(self):
+        self.change(self.new, 'stop-p1.json', lambda d: self.jump(d, who='b'))
+        self.assertEqual(3, self.run_check('--stop', 'stop'))
+        self.assertIn('g15 b walk->Stand b.hand_l', self.output)
+        (self.new / 'stop-p2.json').unlink()
+        self.assertEqual(2, self.run_check('--stop', 'stop'))
+        self.assertEqual(2, self.run_check('--stop', 'jab'))
+
+    def test_equal_peak_moved_to_last_sample(self):
+        self.change(self.old, 'jab-p1.json', self.jump)
+        self.change(self.new, 'jab-p1.json', lambda d: self.jump(d, 10))
+        self.assertEqual(3, self.forks())
+        self.assertIn('peak 300.00@15->300.00@20', self.output)
+
+    def test_one_sided_path_and_non_action_are_invalid(self):
+        for name, action in [(str(self.old / 'walk'), 'WalkForward'), ('stop', 'Stand')]:
+            with self.subTest(name=name), redirect_stderr(StringIO()), self.assertRaises(SystemExit) as exc:
+                self.run_check('--fork', 'jab', 'Jab', '--fork', name, action)
+            self.assertEqual(2, exc.exception.code)
+
+    def test_one_build_can_change_guard_but_branches_must_share_history(self):
+        self.change(self.new, 'walk-p2.json', lambda d: self.jump(d, 0, 'b'))
+        self.assertEqual(2, self.forks())
+        self.assertIn('different approach', self.output)
+        self.change(self.new, 'jab-p2.json', lambda d: self.jump(d, 0, 'b'))
+        self.assertEqual(0, self.forks())
+
+    def test_missing_evidence(self):
+        path = self.new / 'walk-p1.json'
+        original = path.read_text()
+        for edit in (lambda d: d.update(player=2), lambda d: d.update(press=10),
+                     lambda d: d.update(checkout='unrelated'), lambda d: d.update(case='other'),
+                     lambda d: d['rows'][5]['a'].update(action='Stand'),
+                     lambda d: d['rows'][6]['b'].update(place=[.1, 0]),
+                     lambda d: d['rows'][6].update(tick=55),
+                     lambda d: d['rows'][7]['b']['joints'].update(foot_l=[0, float('nan'), 0])):
+            with self.subTest(edit=edit):
+                path.write_text(original)
+                self.change(self.new, path.name, edit)
+                self.assertEqual(2, self.forks())
+        path.write_text(original)
+        for root in (self.old, self.new):
+            self.change(root, path.name, lambda d: d.update(rows=d['rows'][:10]))
+        self.assertEqual(2, self.forks())
+
+
 if __name__ == '__main__':
     unittest.main()
