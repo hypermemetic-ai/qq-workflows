@@ -79,7 +79,7 @@ def codex_command(t3_home, *, allow_override=True):
 
 
 def owner_answer(db, thread, key, at):
-    """T3 echoes the agent's question in the server message. Only the answer is the owner's."""
+    """Recover the answer separately. A resolved request does not identify its author."""
     request = key.removeprefix("async-answer:")
     row = db.execute("""
         SELECT json_extract(i.payload_json, '$.questionAnswer')
@@ -104,11 +104,18 @@ def owner_answer(db, thread, key, at):
             answers.append(answer.strip())
     if answers:
         return {"id": key, "at": at, "text": "\n\n".join(answers),
+                "via": "T3 question response (sender not recorded)",
                 "preceding_assistant_text": "\n\n".join(questions)}
 
 
 def conversation(t3_home, thread):
-    """Only first-party chat, from the current projection of this parent."""
+    """Direct chat and question responses, excluding confirmed peer replies."""
+    # CLI thread send can resolve a question as a server-authored user message.
+    # Bind a verified correction to the precise answer. Never filter by wording.
+    try:
+        peers = json.loads((t3_home / "workflow-support/peer-answers.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        peers = {}
     uri = (t3_home / "userdata/statev2.sqlite").resolve().as_uri() + "?mode=ro"
     with contextlib.closing(sqlite3.connect(uri, uri=True, timeout=5)) as db:
         db.execute("BEGIN")
@@ -141,7 +148,9 @@ def conversation(t3_home, thread):
         for key, at, body, source in rows:
             if source == "server":
                 answer = owner_answer(db, thread, key, at)
-                if answer:
+                receipt = peers.get(key, {})
+                if answer and not (receipt.get("thread") == thread and receipt.get("sender")
+                                   and receipt.get("sha256") == digest(answer["text"])):
                     messages.append(answer)
                 continue
             if not isinstance(body, str) or not body.strip():
@@ -180,8 +189,9 @@ def excerpt(message, limit, focus=None):
             half = (limit - 32) // 2
             text = text[:half] + "\n[excerpt omitted]\n" + text[-half:]
     result = {"at": message["at"], "text": text}
-    if "preceding_assistant_text" in message:
-        result["preceding_assistant_text"] = message["preceding_assistant_text"]
+    for field in ("preceding_assistant_text", "via"):
+        if field in message:
+            result[field] = message[field]
     return result
 
 
@@ -596,7 +606,7 @@ def arrived_since(home, thread, snapshot):
         return None
     try:
         seen = {m["id"] for m in snapshot["messages"]}
-        late = [{"at": m["at"], "text": m["text"][:600]}
+        late = [{"at": m["at"], "text": m["text"][:600], **({"via": m["via"]} if "via" in m else {})}
                 for m in conversation(home, thread)["messages"] if m["id"] not in seen]
         return late or None
     except Exception:  # noqa: BLE001 - an unreadable record must never fail the reply
@@ -818,8 +828,8 @@ def _review(folder, snapshot, architect, draft, command, *, consult=False, saved
         # was edited or rolled back. A temporary read failure cannot assert intent.
         last_result = state.get("result", {})
         settled = any(k in last_result for k in ("reply", "proceed", "ready"))
-        if (snapshot is None or state.get("brief_hash") != brief_hash
-                or hashes[:len(previous)] != previous
+        history_changed = hashes[:len(previous)] != previous
+        if (snapshot is None or state.get("brief_hash") != brief_hash or history_changed
                 or (settled and state.get("draft_chars", 0) >= DRAFT_REFRESH_CHARS)):
             session = None
         remembered = state.get("recall", []) if session else []
@@ -863,7 +873,7 @@ def _review(folder, snapshot, architect, draft, command, *, consult=False, saved
         # A new session has not seen its last answer, and a correction often
         # names it ("the reply just written"): carry it across the refresh.
         last_answer = {k: v for k, v in last_result.items() if k in RESULT_KINDS}
-        if (session is None and snapshot is not None and last_answer and answered_at is not None
+        if (session is None and snapshot is not None and not history_changed and last_answer and answered_at is not None
                 and state.get("brief_hash") == brief_hash):
             payload["your_last_answer_before_this_session"] = {
                 "at": datetime.fromtimestamp(answered_at, timezone.utc).isoformat(timespec="seconds"), **last_answer}
@@ -882,6 +892,11 @@ def _review(folder, snapshot, architect, draft, command, *, consult=False, saved
         if wording_only:
             payload["mode"] = "wording only"
             allowed = {"reply"}
+        if (any("via" in m for m in recent + older)
+                or "via" in payload.get("latest_owner_message_again", {})):
+            payload["question_responses"] = (
+                "A peer message can close a T3 question. Check that the reply answers it "
+                "before relying on a choice. Keep settled decisions.")
         payload["response_format"] = "Return one JSON string field: " + ", ".join(sorted(allowed))
         topics = state.get("report_topics", []) if session else []
         if reporter:
