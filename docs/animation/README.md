@@ -8,9 +8,9 @@ Resolve [Rule 6](rules.md) with Logic before review.
 
 Check setup, [angles] and in-betweens. [Check contact on each outcome]. [Test stops and links].
 
-Reuse tracks. Recheck if source changes.
+Reuse tracks. Recheck source edits.
 
-Show intent early and mark the peak. Check Rule 10 [onset] without effects on hit, counter and guard. Compare cover at touch, +1–4 and release, both references, all heights and seats. [Trace interrupts] from the incoming pose, feet included.
+Show intent early. Mark peak. Step from [onset] to separation, effects off (Rule 10, hit, counter, guard). Compare cover at touch, +1–4 and release, both references, all heights and seats. [Trace interrupts] from the incoming pose, feet included.
 
 At 1× check [effect before trail] and audio. [Map contacts] (contact_cut.py). Keep even spacing.
 
@@ -18,7 +18,7 @@ Check fit, overrides, HUD (v13 preview_source.py). New model or stance? [Trace b
 
 Plan steps. Before showing, [test preview rules]. Run [return_motion.py] both seats. Compare first inputs to waiting. Fix shuffles and resets through idle. Show who’s free first. Let recovery flow through that handoff.
 
-Watch your drawing in play through recovery in fight view. Pre-6.3 takes are controls. Same support landmarks? Match rulings by actor. Trace cloth swelling. Check full cover at touch, catch and release at each height against both references at 1× with effects. Frames can’t verify feel at speed.
+Watch your drawing in play through recovery in fight view. Pre-6.3 controls only. Same support landmarks? Match rulings by actor. Trace cloth swelling. Clipping after touch? Full cover at touch, catch, release? All heights, both references, 1× with effects. Frames can’t verify feel at speed.
 
 Carry the brief through previews. Blocked? Send the replay for a fix or decision. Check who took it. Continue independent work. Astra 6.3, keep the owner’s goal. At handoff show the next test running or blocked. Fable 5.2, `reconsider` if an owed test can start but hasn’t.
 
