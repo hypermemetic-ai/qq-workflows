@@ -311,6 +311,66 @@ class ReturnMotion(unittest.TestCase):
             self.assertEqual(2, check.main(extra))
 
 
+class Handoff(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.takes = {}
+        for seat in (1, 2):
+            for action in ('Stand', 'WalkForward', 'Jab'):
+                data = take('guarded', seat)
+                data['rows'][38]['b'].update(action=action, at=1)
+                self.takes[action, seat] = data
+
+    def run_check(self):
+        args = ['handoff', '--body', 'b', '--tick', '48']
+        for action in ('Stand', 'WalkForward', 'Jab'):
+            args.extend(['--wait'] if action == 'Stand' else ['--start', action])
+            for seat in (1, 2):
+                path = self.root / f'{action}-{seat}.json'
+                path.write_text(json.dumps(self.takes[action, seat]))
+                args.append(str(path))
+        with redirect_stdout(StringIO()) as log:
+            status = check.main(args)
+        self.output = log.getvalue()
+        return status
+
+    def test_both_seats_and_alternative_starts(self):
+        self.assertEqual(0, self.run_check())
+        start = self.takes['Jab', 2]['rows'][38]['b']
+        start['joints']['foot_l'][0] = .070
+        self.assertEqual(3, self.run_check())
+        self.assertIn('LOOK P2 b g48 Blockstun -> Jab', self.output)
+        self.assertIn('apart 70.00/0.00', self.output)
+        start['place'][0] = .01
+        self.assertEqual(0, self.run_check())
+        start['joints']['foot_r'][0] = .069
+        self.assertEqual(3, self.run_check())
+
+    def test_separation_alone_is_not_an_ankle_jump(self):
+        self.takes['Stand', 1]['rows'][38]['b']['joints']['foot_l'][2] = -.003
+        self.takes['WalkForward', 1]['rows'][38]['b']['joints']['foot_l'][2] = .008
+        self.assertEqual(0, self.run_check())
+        self.assertIn('apart 11.00/0.00', self.output)
+
+    def test_reject_unpaired_or_mistimed_branches_even_after_a_flag(self):
+        self.takes['Jab', 1]['rows'][38]['b']['joints']['foot_r'][0] = .07
+        original = json.dumps(self.takes['Jab', 2])
+        for edit in (lambda d: d.update(hz=60), lambda d: d.update(player=1),
+                     lambda d: d.update(rules='different'), lambda d: d.update(press=16),
+                     lambda d: d['rows'][37]['a'].update(at=99),
+                     lambda d: d['rows'][38]['b'].update(action='Stand'),
+                     lambda d: d['rows'][38]['b'].update(at=2),
+                     lambda d: d['rows'].pop(10), lambda d: d['rows'].__delitem__(slice(38, None))):
+            data = self.takes['Jab', 2] = json.loads(original)
+            edit(data)
+            self.assertEqual(2, self.run_check(), self.output)
+        self.takes['Jab', 2] = json.loads(original)
+        self.takes['Stand', 2]['rows'][38]['b']['action'] = 'Blockstun'
+        self.assertEqual(2, self.run_check())
+
+
 class GuardEntry(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()

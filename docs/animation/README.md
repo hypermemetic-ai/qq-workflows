@@ -16,7 +16,7 @@ At 1× [does the effect register][flash] before the trail? Check game audio. [Ma
 
 Check current fit, overrides and HUD (v13 preview_source.py). New model or stance? [Trace both returns][stance]. Resolve shared failures. Move, stance or contact edit? [Test the stop and each input from one close guard][entry]. Trace cloth width from guard to return (cloth_section.py).
 
-Plan each step. Before showing, run [design tests][links] on preview rules and [return_motion.py][return] in both seats. Fix extra steps and isolated resets through idle. Show who’s free first. Let recovery flow through that handoff.
+Plan steps. Before showing, [test preview rules][links]. Run [return_motion.py][return] both seats. Compare first inputs to waiting. Fix shuffles and resets through idle. Show who’s free first. Let recovery flow through that handoff.
 
 Watch your drawing in play through recovery from the fight camera. Trace cloth swelling. Compare full cover at touch, catch and release at each height with both references at 1× with effects. Frames can’t verify feel at speed.
 

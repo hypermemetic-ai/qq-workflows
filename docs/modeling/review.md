@@ -22,7 +22,15 @@ Before recommending a stage or fighter for play, check the proposed look on the 
 
 Check how often and where intervals exceed the budget, including the slowest exchange. A short offscreen run can expose a miss. Confirm sustained pacing on the display before calling it steady. Keep any cheaper version beside the approved look for a decision.
 
-Before cutting detail, hold the mesh and replay fixed and isolate the expensive pass. For example, replacing surface shading with flat colour can reveal how much time shading takes. Measuring the cost of geometry needs a separate control.
+Time the proposed fallback itself alongside the approved look and the current game. Name what changed. A flat shader can change the pipeline too. Keep that diagnostic separate from the candidate and from any claim about geometry cost.
+
+Before attributing a cost, check which draws ran and which edits reached each shader. Save the substitution file with the run. For single-use edits, give the exact player-side path and the intended shader labels in file order. For example, to replace one fighter fragment and one stage fragment, run
+
+```sh
+python3 -IB docs/modeling/fit_check.py substitutions run.log "$shader_file" scene stage
+```
+
+Exit 2 means the log failed to confirm the plan. Check for skipped fragments, including stage code appended after substitution. For deliberate multiple matches, check each index, label and count against the plan directly. A match confirms a source edit. Verify that the pass drew in the measured scene.
 
 Use the project's performance record. Time release builds in both orders with the same startup, moves and view. On infer1 use `scripts/three-sen-cost` for GPU time. Check intervals separately with `THREE_SEN_FRAME_LOG` and GPU timing off. Keep startup, long intervals, competing work and repeats visible. Headless spacing measures the game loop.
 

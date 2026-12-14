@@ -1,4 +1,4 @@
-"""Trace guard contact and returns. See "entry --help" for first inputs or "travel --help" for joint steps."""
+"""Trace guard contact and returns. Use entry for close guard, handoff for replies or travel for joint steps."""
 import argparse
 from itertools import groupby
 import json
@@ -408,12 +408,18 @@ def entry_steps(old, new, i):
     return flags, max(changes)[-1]
 
 
-def entry_take(path, seat, action, origin, prefixes, version):
+def played_take(path, seat, origin):
     data = json.loads(path.read_text())
     rows, press = marked_press(data, seat)
     if not all(data[k] for k in ("case", "source", "checkout")):
         raise ValueError("missing replay or origin")
-    origin.add((data["checkout"], data["rules"], data.get("revision")))
+    origin.add((data["checkout"], data["rules"], data.get("revision"),
+                json.dumps(data.get("replay_provenance"), sort_keys=True)))
+    return data, rows, press
+
+
+def entry_take(path, seat, action, origin, prefixes, version):
+    data, rows, press = played_take(path, seat, origin)
     if action is not None:
         if not press or rows[press-1]["a"]["action"] != "Stand" or rows[press]["a"]["action"] != action:
             raise ValueError(f"expected Stand into {action} on the marked tick")
@@ -551,8 +557,73 @@ def entry_main(argv):
     return status
 
 
+def handoff_step(wait, reply, who, tick, action):
+    """Compare the first step from the same played exit, including the other fighter."""
+    rows, branch = wait["rows"], reply["rows"]
+    i = tick - rows[0]["tick"]
+    if (not 1 <= i < min(len(rows), len(branch)) or tick <= wait["press"]
+            or wait["press"] != reply["press"] or rows[:i] != branch[:i]):
+        raise ValueError("need the same marked move and played history through the preceding tick")
+    last, idle, start = rows[i-1][who], rows[i][who], branch[i][who]
+    if idle["action"] != "Stand" or last["action"] == "Stand":
+        raise ValueError("expected the transition into Stand in the waiting take")
+    if action == "Stand" or start["action"] != action or start["at"] != 1:
+        raise ValueError(f"expected the first tick of {action}")
+
+    def steps(a, b):
+        return [math.dist(vector(a["joints"][j], 3), vector(b["joints"][j], 3))
+                for j in ("foot_l", "foot_r")]
+
+    def pair(values):
+        return f"{values[0]:.2f}/{values[1]:.2f}"
+
+    def place(q):
+        return math.dist(vector(last["place"], 2), vector(q["place"], 2))
+
+    gap, travel = steps(idle, start), steps(last, start)
+    # Small motions in opposite directions can separate without either jumping.
+    shifted = [min(distance, delta) > 10 for distance, delta in zip(travel, gap)]
+    # A purposeful first step can move one foot as the fighter advances.
+    look = all(shifted) or (place(start) == place(idle) == 0 and any(shifted))
+    return look, (f"{last['action']} -> {action} place wait/start {place(idle):.2f}/{place(start):.2f} "
+                  f"ankles wait {pair(steps(last, idle))} start {pair(travel)} "
+                  f"apart {pair(gap)} soles before {pair(vector(last['soles'], 2))} "
+                  f"wait {pair(vector(idle['soles'], 2))} start {pair(vector(start['soles'], 2))}")
+
+
+def handoff_main(argv):
+    parser = argparse.ArgumentParser(description="Check feet on the first free tick against waiting.")
+    parser.add_argument("--body", required=True, choices=("a", "b"))
+    parser.add_argument("--tick", required=True, type=int)
+    parser.add_argument("--wait", required=True, nargs=2, metavar=("P1", "P2"))
+    parser.add_argument("--start", nargs=3, action="append", required=True, metavar=("ACTION", "P1", "P2"))
+    args = parser.parse_args(argv)
+    origins = set()
+    status = 0
+    for seat, path in enumerate(args.wait, 1):
+        try:
+            wait, _, _ = played_take(Path(path), seat, origins)
+            for action, p1, p2 in args.start:
+                path = p1 if seat == 1 else p2
+                reply, _, _ = played_take(Path(path), seat, origins)
+                look, details = handoff_step(wait, reply, args.body, args.tick, action)
+                print(f"{'LOOK' if look else 'TRACE'} P{seat} {args.body} g{args.tick} {details} {path}")
+                if look:
+                    status = 3
+        except (OSError, ValueError, TypeError, IndexError, KeyError, AttributeError, OverflowError) as exc:
+            print(f"UNKNOWN P{seat} {path}: {exc}")
+            return 2
+    if len(origins) != 1:
+        print("UNKNOWN mixed sources across the handoff")
+        return 2
+    print("Anatomical left/right in mm. Check support in play and scan the waiting return separately.")
+    return status
+
+
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["handoff"]:
+        return handoff_main(argv[1:])
     if argv[:1] == ["travel"]:
         return travel_main(argv[1:])
     if argv[:1] == ["entry"]:

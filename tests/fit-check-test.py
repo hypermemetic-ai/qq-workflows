@@ -41,6 +41,27 @@ class Fitting(unittest.TestCase):
         self.assertEqual(p.returncode, status, p.stdout + p.stderr)
         return p.stdout + p.stderr
 
+    def test_profile_requires_each_intended_edit_once_on_the_right_shader(self):
+        path = '/player build/night.sub'
+        header = f'perf: THREE_SEN_PERF_SUB: 2 substitutions from {path}'
+        scene = 'perf: substitution 0 applied 1 times to the scene shader'
+        stage = 'perf: substitution 1 applied 1 times to the stage shader'
+
+        def check(lines, status):
+            (self.root/'run.log').write_text('\n'.join(lines))
+            return self.call('substitutions', 'run.log', path, 'scene', 'stage', status=status)
+
+        self.assertIn('1 applied once to stage', check([header, stage, 'startup', scene], 0))
+        for lines in ([header, scene], [header, scene, scene],
+                      [header, scene, stage.replace('stage', 'scene')],
+                      [header, scene, stage.replace('1 times', '2 times')],
+                      [header, scene, stage, stage], [header, scene, stage, header],
+                      [header.replace('night', 'day'), scene, stage],
+                      [header.replace('2 substitutions', '1 substitutions'), scene, stage],
+                      [scene, stage]):
+            with self.subTest(lines=lines):
+                self.assertIn('Unchecked comparison', check(lines, 2))
+
     def record(self, label, *extra, status=0):
         (self.root/'pose').write_text(json.dumps(dict(version=2, poses=dict(guard=self.guard))))
         (self.root/'rows').write_text(json.dumps(dict(kind='game', hz=120, rows=[self.row])))
