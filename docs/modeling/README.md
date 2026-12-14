@@ -2,11 +2,11 @@
 
 Start from the character. Try a fuller cut before bulk.
 
-Check design, anatomy and linked parts on an early editable rough at game size.
+Check design, anatomy and linked parts early on an editable game-size rough.
 
-Mark readings on the owner’s shot. Match landmarks before cutting.
+Mark readings on the owner’s shot. Match landmarks before cuts.
 
-Cite choices and scope. Reopen disputes. The owner decides the look.
+Cite picks and scope. Reopen disputes. The owner decides the look.
 
 For a new look, try a sketch first. If a game inspired it, study what creates that impression in play. Judge silhouette, expression and weight in motion where it matters.
 
@@ -16,13 +16,13 @@ Check [layers] close and as sent. Show losses, limits, [time and pixels].
 
 [Compare poses] to last shown and reviewed. Stiff? Check breath and return.
 
-For picks, [run fit_check.py game].
+For picks, [run fit_check.py game]. Test T480 at 60 fps.
 
 Reuse packs for shaders. [Batch finished trials].
 
 [Pin fit and motion overrides]. Scan both bodies. Tag inner cloth. [Trace skin by bone and motion]. [Track width through return].
 
-Pose the rig. Fix fit or attachments. Test drape and counterpose. Stop cloth with the body and preserve chosen exceptions.
+Pose, refit or reattach. Test drape and counterpose. Stop cloth with the body and preserve chosen exceptions.
 
 [run fit_check.py game]: review.md#checking-a-fighter-before-a-choice
 [Batch finished trials]: blender-tools.md#saving-finished-trial-packs

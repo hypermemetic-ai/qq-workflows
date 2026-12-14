@@ -18,6 +18,10 @@ Include the last line with the draft and name any gap beside the preview. Say wh
 
 ### Checking a rendering change
 
+Before recommending a stage or fighter for play, check the proposed look on the weakest target. For 3SEN the T480 needs a steady 60 fps. Sample a representative exchange in the affected lighting. Record the GPU, build, replay, fit, scene and output resolutions, settings and target rate. Reuse a matching run. Recheck changes before landing. If the target is untested or misses budget, keep that gap open with the performance owner.
+
+Check how often and where intervals exceed the budget, including the slowest exchange. A short offscreen run can expose a miss. Confirm sustained pacing on the display before calling it steady. Keep any cheaper version beside the approved look for a decision.
+
 Before cutting detail, hold the mesh and replay fixed and isolate the expensive pass. For example, replacing surface shading with flat colour can reveal how much time shading takes. Measuring the cost of geometry needs a separate control.
 
 Use the project's performance record. Time release builds in both orders with the same startup, moves and view. On infer1 use `scripts/three-sen-cost` for GPU time. Check intervals separately with `THREE_SEN_FRAME_LOG` and GPU timing off. Keep startup, long intervals, competing work and repeats visible. Headless spacing measures the game loop.
