@@ -102,12 +102,15 @@ def passage(source, *, body_only=False):
         return body
     text = f"{source['scope']} ({path}, line {first+1})\n" + body
     # A short route must change when its underlying method changes too.
+    compact = source.get("compactMethods")
+    if compact:
+        text += "\nMethods (SHA-256)"
     for name in source.get("methods", []):
         method = Path(name).expanduser()
         if not method.is_absolute():
             raise ValueError(f"method path must be absolute: {method}")
         digest = hashlib.sha256(method.read_bytes()).hexdigest()
-        text += f"\nMethod: {method} (SHA-256 {digest})"
+        text += f"\n{digest}  {method}" if compact else f"\nMethod: {method} (SHA-256 {digest})"
     return text
 
 
@@ -168,6 +171,18 @@ def case_history(home, config, db):
 
 def inbox_rows(home, config, db):
     return [(key, body, done) for key, body, done, _ in case_history(home, config, db)]
+
+
+def queue_summary(home, thread):
+    """Give the receiving lead's completion review counts, never private reports."""
+    config = registry(home)
+    if config["inbox"]["threadId"] != thread:
+        raise ValueError("case review belongs to the receiving workflow seat")
+    with database(home) as db:
+        rows = case_history(home, config, db)
+    pending = [stamp for _, _, done, stamp in rows if done is None]
+    return dict(received=len(rows), closed=len(rows) - len(pending), open=len(pending),
+                oldest_received=min(pending, default=None))
 
 
 def open_cases(home, config, db):
@@ -487,6 +502,10 @@ def render(home, thread=None, session=None, inbox_summary=False, recipient=None,
         if inbox_summary and not recipient and thread not in config["seats"]:
             methods = {line.removeprefix("Method: ") for part in parts for line in part.splitlines()
                        if line.startswith("Method: ")}
+            for part in parts:
+                _, _, compact = part.partition("\nMethods (SHA-256)\n")
+                for digest, path in re.findall(r"^([0-9a-f]{64})  (.+)$", compact, re.M):
+                    methods.add(f"{path} (SHA-256 {digest})")
             parts.extend(pin for pin in worker_pins(home, db, thread, session)
                          if pin.removeprefix("Applicable workflow: ") not in methods)
         inbox = config["inbox"]
@@ -495,8 +514,9 @@ def render(home, thread=None, session=None, inbox_summary=False, recipient=None,
             if pending:
                 parts.append(f"{len(pending)} open workflow case(s), oldest received {pending[0]['received']}. "
                              "Use workflow_support.py cases --open for topics, cases --case ID for evidence. "
-                             "Take owner messages first. Group related findings and delegate independent investigations "
-                             "when authorized. Verify each disposition against its own evidence.")
+                             "Take owner messages first. Keep one goal across batches. Work the oldest alongside urgent "
+                             "arrivals. Group related findings and delegate independent investigations when authorized. "
+                             "Verify each disposition against its own evidence. Recheck the queue before stopping.")
         if strict and sum(map(len, parts)) > CAP:
             raise ValueError(f"workflow disclosure for {bound} is {sum(map(len, parts))} characters, over {CAP}; narrow the registered passages")
         return "\n\n".join(parts)

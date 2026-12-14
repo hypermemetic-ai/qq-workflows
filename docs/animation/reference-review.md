@@ -181,6 +181,8 @@ python3 -I tools/preview_source.py "$kit" "$player" "$dev" "$hud" --light day --
 
 Keep both outputs. The second command reads the sibling player log. It needs absolute paths and the original files unchanged. Exit 2 means missing or ambiguous evidence. Exit 3 identifies differences. A shoulder trial can change only the substitution. Trace differences before reusing a take. Refresh outdated inputs for a current view and label older controls. Send Models any remaining fit fault with the exact pair and unmasked frame.
 
+When reproducing an approved reaction, add `--match "$chosen"` to the clip check. Use the original capture’s `.command` file for the same replay and seat. A matching outfit can still play an older block. Keep the new recording’s `.command` beside its movie and log. Each receipt needs the actual argument list (`cmd`), effective `JU_` and `THREE_SEN_` settings (`env`) and SHA-256 digests by absolute path (`sha`) for player, replay, guard, rules, mesh, light and motion. Capture these at launch. Omitted switches on both sides are invisible to the check.
+
 Exit 0 establishes agreement on the checked files and the presence of the HUD shader in the player. Compare the actual bars and round markers with current play in the same mode. A matching shader alone cannot establish which settings, masks or layout reached the screen.
 
 If a fitted garment changes shape, follow the [same cloth through the action and back](../modeling/review.md#does-the-garment-change-size). Visuals checks when the movement correction engages and releases. Models checks the cut, binding and clearance. Compare the same poses with the correction isolated before assigning the repair. Keep both checks on the combined take.

@@ -18,7 +18,7 @@ Picks? [run fit_check.py game]. Test T480 at 60 fps for a full match. Check stag
 
 Reuse packs. Verify shaders. [Batch finished trials].
 
-[Pin fit and motion]. Scan both bodies. Tag inner cloth. [Trace skin by bone and motion]. [Track width through return].
+[Pin fit and motion]. Match player and flags. Scan both bodies. Tag inner cloth. [Trace skin by bone and motion]. [Track width through return].
 
 Test drape and counterpose. Stop cloth with the body and preserve chosen exceptions.
 
@@ -43,6 +43,6 @@ When the fit fails, check whether to change the pose, refit or reattach.
 - [Editable tools and examples](blender-tools.md), including [posed corrections](blender-tools.md#editing-a-fitted-garment-in-motion) and [physical drape](blender-tools.md#settling-sewn-cotton-with-zozo)
 - [Assembly, comparison and one fresh review](review.md)
 
-Keep the current character, design, picks, sources and play notes. Adopt clear fixes. Ask on trade-offs. Check launch and swelling. Cite motion limits. Track gaps in goals and review. Check cited detail, worst view, ankle and both edges per light. One fresh full review. Share early. Continue. Picks? Give load and count. Per row give stage and fit. 60 fps? Worst late streak? Caption blockers, omitted fixes and older parts in view.
+Keep the current character, design, picks, sources and play notes. Adopt clear fixes. Ask on trade-offs. Check launch flags, player and swelling. Cite motion limits. Track gaps in goals and review. Check cited detail, worst view, ankle and both edges per light. One fresh full review. Share early. Continue. Picks? Give load and count. Per row give stage and fit. 60 fps? Worst late streak? Caption blockers, omitted fixes and older parts in view.
 
 Include the actual caption in the draft. For a fighter choice, give the advisor the [installed game result][run fit_check.py game] as evidence. Name the player that can show this version. Compare even unchanged parts with the latest trial of the same action. Beside the link, say what the viewer could still notice. For example, “Both lighting tests use the same sleeves. The newer elbow adjustment is still separate.”

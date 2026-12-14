@@ -14,7 +14,7 @@ Show intent early. Mark peak. Step from [onset] to separation, effects off (Rule
 
 At 1× check [effect before trail] and audio. [Map contacts] (contact_cut.py). Keep even spacing.
 
-Check fit, overrides, HUD (v13 preview_source.py). New model or stance? [Trace both returns]. Fix shared faults. Move, stance or contact edit? [Test stop and each input from one close guard]. Trace cloth width through return (cloth_section.py).
+Match player, flags, fit, HUD (preview_source.py). New model or stance? [Trace both returns]. Fix shared faults. Move, stance or contact edit? [Test stop and each input from one close guard]. Trace cloth width through return (cloth_section.py).
 
 Plan steps. [Test preview rules] before showing. Run [return_motion.py] both seats. Compare first inputs to waiting. Fix shuffles and resets into idle. Show who’s free first. Let recovery flow through that handoff.
 

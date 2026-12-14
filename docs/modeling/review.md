@@ -171,6 +171,8 @@ Give active users the exact mesh, guard, lighting and movement overrides, the co
 
 Run the recipient's command from their usual starting point. Check the loaded mesh and overrides in the player log against the frozen files. A launcher that requests a GPU slot can restart with a different outfit or substitution.
 
+For a v13 motion comparison, repeat the chosen take on both sides through the recipient’s launcher. Match the player and reaction switches against the action’s approved recording with [preview_source.py --clip and --match](../animation/reference-review.md#changing-model-or-stance). Check the actual contact and return. If an older control is intentional, name the visible difference in the outgoing note. Keep any unmatched action open with its maker.
+
 ### Does the garment change size?
 
 For a new fit in motion or a change to how it moves, follow both figures from guard through the action, hold and return. Start with the whole outgoing movie at game speed. Check adjacent pictures at native detail, especially over transitions. A sleeve can widen and stay wide until it shrinks back to an identical guard. Watch the whole sleeve beyond the repaired shoulder. Check other affected panels in the same pass. Report any limitation to frame-based review.
