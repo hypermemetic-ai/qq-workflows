@@ -78,11 +78,15 @@ On Ju’s jab, if the front leg locks to make the distance and the punching shou
 
 For a single jab, the replay card locates the widest step and the largest later shoulder advance relative to the hips. It also finds where the shoulder and returning wrist travel in opposite directions. Match the ticks to displayed pictures, including holds. Try the comparison on a rejected take without supplying the fault’s location. Can it distinguish a good take with similar travel?
 
+### Where does the blow land?
+
+Compare the same strike on hit, counter and block in both seats. Keep a clear miss for the full stroke. Step from the tick before contact through the tick after. What meets the blow, and is the striking surface still moving into it at contact? When depth is hard to see or the outcomes share a reach correction, check the same ticks from above. Room for a raised guard can leave daylight on an ordinary hit.
+
+Use the contact card on each replay with contact. For example, `python3 card.py contact hit.json --action Knee --striker shin_r --struck chest`. Pick landmarks for the actual target and keep them fixed across revisions. The distances locate differences. Judge the surfaces in the matched views. A rising knee can move back while still driving up. Check its travel toward the part it strikes. After a correction meant for one outcome, compare the others with their original takes too.
+
 ### Short on block
 
-The gloves can meet because the guard reaches out and cuts the punch short. Compare the same blow on a clear miss, hit and block. Where does play first depart from the drawing? Follow the delivery and the defender’s brace through release. Does the guard take the force?
-
-On the blocked beat, use the contact card with the striking and receiving landmarks you see in play. It shows how far each reaches from its own body. Check the surfaces in the matched views. Two points can be equally close in very different poses.
+The gloves can meet because the guard reaches out and cuts the punch short. On block the card shows how far each reaches from its own body. Where does play first depart from the drawing? Follow the delivery and the defender’s brace through release. Does the guard take the force?
 
 To isolate a correction, replay the same drawing, inputs and spacing with it off and on. Check both seats. Trace the attacker’s reach limit as well as the defender’s cover. If either is shared, try another move on that path and one outside it. A separately drawn block can use different fitting.
 
