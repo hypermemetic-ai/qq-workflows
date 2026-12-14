@@ -42,6 +42,8 @@ When a limit changes the look, show what it costs against the better version. Ci
 
 ## Comparing a fitting
 
+For stiffness in a film, [check the idle and return](#stiffness-and-stance-changes) before changing the pose. For a fitting change, hold the pose fixed and trace any drift.
+
 For a note about a particular picture, start with the owner's words and the exact view they saw. Keep your interpretation separate. Before editing, locate each plausible feature on the whole frame. A long line down the inner leg can run beside a bend at the knee. Follow each to its endpoints. If the evidence still leaves a consequential choice, show the two locations together and ask which one. Continue independent work.
 
 Give the maker and reader that source. Check the same feature on the outgoing fit. If the caption says a possible target was preserved, resolve that conflict before calling it repaired. Check what the change cost nearby. A hem can touch the thigh and still bunch up.
@@ -66,6 +68,21 @@ Take `@x,y,width,height` in pixels from the cited PNG. With `--seen`, each cropp
 Open `comparison/index.html` locally. For each view that changed since review, the sheet pairs the two versions at full frame and repeats any requested detail crops. A changed file tells you where to look. Each detail links to the full picture.
 
 Exit 2 means the comparison could not be made. Exit 3 lists differences in authored channels, played positions or file hashes. Account for changed joints in the handoff, keeping deliberate changes with their reason and repairing unintended ones. Exit 0 means the recorded inputs match. Both versions can still miss the drawing.
+
+### Stiffness and stance changes
+
+Start with the reported clip. Compare its opening with an uninterrupted wait covering a full breath for each fighter. Measure the head, pelvis and hands. A quiet half second can hide a longer movement. Judge the held silhouette separately. Models owns posture. Visuals owns idle motion and the paths into and out of guard.
+
+For a new stance, replay the same action on both guards in each seat. Check each fighter at their own return. The defender may settle first. A joint can follow the old path until guard starts, then move to the new target in a few ticks. A standing preview can show the choice. Before adopting it in motion, have Visuals [check both transitions and retarget affected paths](../animation/reference-review.md#changing-model-or-stance) with the paired takes.
+
+For the v13 player, use short 120 Hz `JU_FIT_TRACE` recordings with matching `THREE_SEN_CAM_LOG` files beside them as `.cam`. Verify the loaded mesh and keep the player, inputs, view and all overrides except the pose fixed. Supply the longer breath period in seconds from the active settings, including the second fighter’s pace.
+
+```sh
+python3 -I fit_check.py stance idle.fit --mesh fighter.mesh --breath "$seconds"
+python3 -I fit_check.py stance trial.fit --mesh fighter.mesh --before original.fit
+```
+
+Idle spans are the greatest separation between two samples in the first 60 ticks and in the recording, excluding the initial state. Map the actual cut separately. The paired check compares world positions at the final return to Stand. Exit 3 marks joints that match to a tenth of a millimetre for three ticks before entry and diverge in the first six ticks back. Inspect those frames. Exit 2 means incomplete or mismatched evidence. Exit 0 cannot rule out an earlier drift, a later adjustment or a stiff impression.
 
 <a id="assemble-parallel-garment-changes"></a>
 

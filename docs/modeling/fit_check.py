@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 from html import escape
+from itertools import combinations
 import json
 import math
 import os
@@ -311,6 +312,106 @@ def camera_trace(clip, frames):
                     for line in lines[1:]]
 
 
+def stance_joints(mesh):
+    """Rest heads for the v13 player's column-major skinning matrices."""
+    names = {'pelvis', 'chest', 'head', 'hand_l', 'hand_r', 'foot_l', 'foot_r'}
+    result = {}
+    with mesh.open('rb') as f:
+        magic, version, _, count = struct.unpack('<4sIII', f.read(16))
+        if (magic, version) != (b'3SNM', 13) or not 1 <= count <= 48:
+            raise ValueError("Expected a v13 fighter mesh")
+        for i in range(count):
+            name = f.read(struct.unpack('B', f.read(1))[0]).decode()
+            _, kind, *point = struct.unpack('<BB6f', f.read(26))
+            if kind > 3 or name in result or not all(map(math.isfinite, point)):
+                raise ValueError(f"Invalid bone {name}")
+            size = (20, 8, 5, 16)[kind]
+            if len(f.read(size)) != size:
+                raise ValueError(f"Incomplete bone {name}")
+            if name in names:
+                result[name] = (11 + 16*i, (*point[:3], 1.))
+    if names - result.keys():
+        raise ValueError("Missing stance joints")
+    return result
+
+
+def stance_trace(path, joints):
+    """Read a short 120 Hz v13 capture, including the initial state at g0."""
+    if path.suffix != '.fit':
+        raise ValueError("Expected a .fit trace")
+    players = ([], [])
+    with path.open() as f:
+        for i, line in enumerate(f):
+            row = list(map(float, line.split()))
+            if (len(row) != 787 or row[:2] != [i//2, i%2 + 1] or
+                    row[9:11] != [48, 8] or not all(map(math.isfinite, row))):
+                raise ValueError(f"Invalid v13 fit row {i+1} in {path}")
+            players[i%2].append({
+                name: tuple(1000 * math.fsum(row[start + 4*k + axis] * v
+                                           for k, v in enumerate(point)) for axis in range(3))
+                for name, (start, point) in joints.items()})
+    frames = len(players[0]) - 1
+    header, rows = camera_trace(path, frames)
+    if (header[:10] != 'tick live a1 t1 a2 t2 p1.x p1.y p2.x p2.y'.split()
+            or frames < 1 or len(rows) != frames + 1 or len(players[1]) != len(rows)
+            or any(int(row[0]) != i or int(row[1]) != i
+                   or not all(math.isfinite(float(row[j])) for j in (3, 5, 6, 7, 8, 9))
+                   for i, row in enumerate(rows))):
+        raise ValueError(f"Expected matching camera and fit ticks from zero for {path}")
+    # Camera following can differ slightly. Match action clocks and floor
+    # positions for the world-space comparison, not the projection.
+    return [r[:10] for r in rows], players
+
+
+def stance(args):
+    joints = stance_joints(args.mesh)
+    clock, trial = stance_trace(args.fit, joints)
+    if args.breath is not None:
+        # Tick zero precedes the first recorded picture.
+        if (not math.isfinite(args.breath) or args.breath <= 0
+                or len(clock)-2 < 120 * max(.5, args.breath)
+                or any(r[2] != 'Stand' or r[4] != 'Stand' for r in clock)):
+            raise ValueError("Need an uninterrupted idle covering the longer breath")
+        for seat, points in enumerate(trial, 1):
+            for label, end in [('opening', 60), ('full', len(points)-1)]:
+                spans = []
+                for name in ('head', 'pelvis', 'hand_l', 'hand_r'):
+                    pairs = combinations((p[name] for p in points[1:end+1]), 2)
+                    span = max(math.dist(a, b) for a, b in pairs)
+                    spans.append(f"{name} {span:.2f}")
+                print(f"P{seat} {label} g1-{end} span mm", *spans)
+        return 0
+
+    prior, control = stance_trace(args.before, joints)
+    if clock != prior:
+        raise ValueError("Match action clocks, seats and ground positions before comparing guards")
+    findings = []
+    for seat, (old, new) in enumerate(zip(control, trial), 1):
+        actions = [r[2*seat] for r in clock]
+        g = 1 + max((i for i, act in enumerate(actions) if act != 'Stand'), default=-1)
+        if not g:
+            print(f"P{seat} stood throughout, no return")
+            continue
+        if g < 4 or g+6 > len(clock):
+            raise ValueError(f"P{seat} needs the approach and six ticks back in Stand")
+        # A changed joint may still follow the old movement until Stand.
+        # Compare to the other take, even if recovery was already fast.
+        for name in joints:
+            gap = [math.dist(old[i][name], new[i][name]) for i in range(g-3, g+6)]
+            late = round(max(gap[:3]), 1) == 0 and round(max(gap[3:]), 1) > 0
+            if late or name == 'head':
+                peaks = [max(math.dist(points[i-1][name], points[i][name]) for i in range(g, g+6))
+                         for points in (old, new)]
+                cue = " CHECK late divergence" if late else ""
+                print(f"P{seat} {actions[g-1]} to Stand g{g}-{g+5} {name}",
+                      f"gap mm from g{g-1}", *(f"{d:.1f}" for d in gap[2:]),
+                      f"peak mm/tick {peaks[0]:.2f} -> {peaks[1]:.2f}{cue}")
+            findings.append(late)
+    if not findings:
+        raise ValueError("No return to compare")
+    return 3 if any(findings) else 0
+
+
 def check_capture(args):
     if args.frames < 1 or not args.clip.is_file():
         raise ValueError("Expected a local clip and a positive replay length")
@@ -422,6 +523,8 @@ def skin_scan(args):
 
 
 def run(args):
+    if args.command == 'stance':
+        return stance(args)
     if args.command == 'skin-tag':
         tagged = tagged_shader(args.source, args.layer)
         with args.dest.open('x', encoding='utf8', newline='\n') as out:
@@ -451,6 +554,12 @@ def run(args):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cmd = cli.add_subparsers(dest='command', required=True)
+    guard = cmd.add_parser('stance', help='measure idle or compare final returns on v13 traces')
+    guard.add_argument('fit', type=Path, help='120 Hz .fit with a sibling .cam')
+    guard.add_argument('--mesh', type=Path, required=True, help='same fighter.mesh for both takes')
+    kind = guard.add_mutually_exclusive_group(required=True)
+    kind.add_argument('--breath', type=float, help='longer breath period in seconds, for an idle clip')
+    kind.add_argument('--before', type=Path, help='same action on the old guard (.fit)')
     tag = cmd.add_parser('skin-tag', help='make a diagnostic copy of a v13 lighting substitution')
     tag.add_argument('source', type=Path)
     tag.add_argument('dest', type=Path)
@@ -484,7 +593,7 @@ def main():
     show.add_argument('--strength', nargs=3, action='append', metavar=('LABEL','EARLIER','VIEW'), default=[])
     try:
         return run(cli.parse_args())
-    except (ValueError, KeyError, OSError, TypeError, AttributeError) as exc:
+    except (ValueError, KeyError, OSError, TypeError, AttributeError, struct.error) as exc:
         cli.error(f"Unchecked comparison. {exc}")
 
 
