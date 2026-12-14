@@ -36,6 +36,39 @@ def flags(data, outcome='hit', seat=1):
 
 
 class ReturnMotion(unittest.TestCase):
+    def test_sole_trace_starts_before_the_press_and_follows_both_bodies(self):
+        for outcome in check.OUTCOMES:
+            for seat in (1, 2):
+                d = take(outcome, seat)
+                for i, row in enumerate(d['rows']):
+                    if i < 4:
+                        row['a']['soles'] = [.1, .1]  # earlier approach
+                    if 5 <= i < 8:
+                        row['a']['soles'] = [.003, .06]
+                    if 8 <= i < 11:
+                        row['a']['soles'] = [.11, .085 if i == 9 else .004]
+                    if 11 <= i < 15:
+                        row['a']['soles'] = [.09, 0]
+                row = d['rows'][10]
+                row['b']['soles'] = [.02, .03]
+                (a, _), (b, _) = check.inspect_take(d, 'Swing', outcome, seat, 8)
+                self.assertIn('press g15 | LR g14 | L g15-17 | clear g18-20 '
+                              '(lower sole peak 85.0 mm) | R g21-24 | LR g25-129', a)
+                self.assertIn('LR g14-19 | clear g20 (lower sole peak 20.0 mm) | LR g21-129', b)
+                self.assertNotIn('clear g10', a)
+
+    def test_sole_trace_distinguishes_a_step_from_an_intended_jump(self):
+        step = [(0, 10), (0, 0), (10, 0)]
+        self.assertIn('L g1 | LR g2 | R g3', check.sole_trace(step, 1, 1))
+        d = take()
+        d['rows'][6]['a']['soles'] = [.1, .1]
+        summary, cues = check.inspect_take(d, 'Swing', 'hit', 1, 8)[0]
+        self.assertIn('clear g16 (lower sole peak 100.0 mm)', summary)
+        self.assertEqual([], cues)
+        d['rows'][6]['a']['soles'] = [0, float('nan')]
+        with self.assertRaises(ValueError):
+            check.inspect_take(d, 'Swing', 'hit', 1, 8)
+
     def test_guard_restarts_the_whole_trunk_on_both_seats(self):
         # A relative arm test sees no change when the whole upper body rises.
         for outcome in ("hit", "guarded"):

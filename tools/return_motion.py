@@ -1,5 +1,6 @@
 """Trace guard contact and returns. See "entry --help" for first inputs or "travel --help" for joint steps."""
 import argparse
+from itertools import groupby
 import json
 import math
 import sys
@@ -149,7 +150,29 @@ def guard_pulse(speed, soles, start, guard):
     return " ".join(f"{j} {path}" for j, path in paths.items())
 
 
-def catch_motion(rows, who, start, free, walking, incoming):
+def sole_trace(soles, first_tick, press):
+    """Show the transfer even when it finishes before the strike lands."""
+    def near_floor(i):
+        left, right = soles[i]
+        if left <= FLOOR:
+            return "LR" if right <= FLOOR else "L"
+        return "R" if right <= FLOOR else "clear"
+
+    parts = [f"soles within {FLOOR} mm, press g{press}"]
+    # Include the last tick before the marked input, when recorded.
+    indices = range(max(0, press - first_tick - 1), len(soles))
+    for state, group in groupby(indices, near_floor):
+        start = end = next(group)
+        peak = min(soles[start])
+        for end in group:
+            peak = max(peak, min(soles[end]))
+        span = f"g{first_tick+start}" + (f"-{first_tick+end}" if end > start else "")
+        height = f" (lower sole peak {peak:.1f} mm)" if state == "clear" else ""
+        parts.append(f"{state} {span}{height}")
+    return " | ".join(parts)
+
+
+def catch_motion(rows, who, start, free, walking, incoming, press):
     """Trace floor paths in world space and isolated changes against the torso."""
     s = [row[who] for row in rows]
     def tick(i):
@@ -267,6 +290,7 @@ def catch_motion(rows, who, start, free, walking, incoming):
             flags.append(f"{joint} g{tick(i)}-{tick(i+5)} path {distance:.1f} vs idle {idle:.1f}")
     why = "walk held" if walking else "Stand"
     summary = f"{who} {why} g{tick(free)} guard g{tick(guard)} lifts {' '.join(lifts)}"
+    summary += " | " + sole_trace(soles, tick(0), press)
     if who == "b" and incoming and s[start]["action"] == "Blockstun":
         summary += " | " + block_return(rows, start, points, speed)
     return summary, flags
@@ -324,7 +348,7 @@ def inspect_take(data, action, outcome, seat, miss_active, control=None):
         if free is None or any(q[who]["action"] != "Stand" for q in rows[free:]):
             raise ValueError(f"{who} needs a separate uninterrupted take")
         walk = outcome == "miss" and who == "b" and rows[start][who]["action"].startswith(("Walk", "Evade"))
-        summary, flags = catch_motion(rows, who, start, free, walk, outcome != "miss")
+        summary, flags = catch_motion(rows, who, start, free, walk, outcome != "miss", data["press"])
         if who == "b" and outcome == "guarded":
             windows = cover_windows(data, start)
             summary += " | " + cover_trace(windows)

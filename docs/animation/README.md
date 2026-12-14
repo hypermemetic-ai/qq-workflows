@@ -2,7 +2,7 @@
 
 Start from our fighter’s guard. Keep owner choices and reference rhythm, weight and travel. Show requested comparisons before posing. [Vary defenders, same blow][views]. Watch at 1×. [Step in order][film].
 
-Before posing, [run `card.py first-play`][reach]. Check clear miss travel and both fighters’ weight through impact to guard. Fix failed beats.
+Before posing, [run `card.py first-play`][reach]. Check clear miss travel. [Match footwork and weight to reference][return]. Fix failed beats.
 
 Resolve [Rule 6](rules.md) with Logic before review.
 

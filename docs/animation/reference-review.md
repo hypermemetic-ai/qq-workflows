@@ -187,7 +187,9 @@ Check both fighters at the join and through the next five ticks. Exit 2 means in
 
 Before drawing, name any planned step, pivot or slide and what it does. For inherited motion, run the same check on the chosen base. Compare new and inherited flags separately. An old fault can still spoil the take.
 
-Before showing new strike motion, run [return_motion.py](../../tools/return_motion.py) on the outgoing 120 Hz rows. Pair the hit, guard and miss by attacking seat. Use the final action name and its one-based first active tick from the same rules. For example, if the last action is active from its sixteenth tick, run
+At first play, mark which foot takes the weight, when the other lifts and where each lands in the reference. Follow both fighters’ weight through impact to guard in both seats on each outcome. If the reference steps through and the game hops, resolve the difference before refining contact. For a jump or throw, compare the takeoff and landing. Mark obscured or missing views as unknown.
+
+Run [return_motion.py](../../tools/return_motion.py) on the first playable strike and again on the outgoing 120 Hz rows after changes. Pair the hit, guard and miss by attacking seat. Use the final action name and its one-based first active tick from the same rules. For example, if the last action is active from its sixteenth tick, run
 
 ```sh
 python3 -IB tools/return_motion.py --action Shove --miss-active 16 \
@@ -199,8 +201,9 @@ Repeat `--extra OUTCOME P1 P2` for each additional route shown. Use a separate s
 
 Recheck [the catch](#establish-the-motion) and release together after either changes. Mark full cover, when the hands part and how they settle with the body. Match crouch release separately. Check that the clip includes the rise. A guard can open too quickly even below the one-tick limit in rule 7.
 
-Read both traces even on exit 0.
+Read the traces even on exit 0.
 
+* **Feet.** From just before the marked press, each span names the soles within 3 mm of the floor. L and R are anatomical sides. LR means both. For each `clear` span, check the lower sole’s peak and the frames on either side against the reference. A gap can be intentional. Proximity alone cannot show which leg bears weight. Check the hips and knees too.
 * **Cover.** For each block from the marked press in a guarded take, read ticks −2 through +8 around the award, clipped at the recording start or next impact. Each wrist and elbow shows its rise relative to the head and its 3D displacement relative to the head and chest, all from tick 0. These remove translation but include rotation. Look up the ticks actually displayed in the clip, including holds. The award, first visible touch and first flash can differ.
 * **Release.** For the last block, read world travel of both hands and the pelvis in six-tick groups from +1 until the quiet sample. The last group can be shorter. Peaks give the largest displacement over one and two ticks, starting with the step into +8. Two-tick windows slide across every tick.
 
