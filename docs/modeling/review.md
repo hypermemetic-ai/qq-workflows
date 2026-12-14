@@ -18,6 +18,8 @@ Include the last line with the draft and name any gap beside the preview. Say wh
 
 ### Checking a rendering change
 
+Verify the stage and fighter in each run against the approved view. Trace the loaded assets or baked inputs to the build, including terrain, shaders, mesh and pose overrides. A stage name can survive a rebuild. A file in the kit can go unused. Check landmarks and stance in a saved frame. Label each comparison row with the stage version and fighter, including stock controls. If a row used the wrong inputs, set its timings aside and correct any totals that included it.
+
 Before recommending a stage or fighter for play, check the proposed look on the weakest target. For 3SEN the T480 needs a steady 60 fps. Sample a representative exchange in the affected lighting. Record the GPU, build, replay, fit, scene and output resolutions, settings and target rate. Reuse a matching run. Recheck changes before landing. If the target is untested or misses budget, keep that gap open with the performance owner.
 
 Check how often and where intervals exceed the budget, including the slowest exchange. A short offscreen run can expose a miss. Confirm sustained pacing on the display before calling it steady. Keep any cheaper version beside the approved look for a decision.
