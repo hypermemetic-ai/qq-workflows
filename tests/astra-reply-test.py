@@ -83,6 +83,35 @@ class ReplyTest(unittest.TestCase):
             self.assertEqual(snapshot["messages"][-1]["preceding_assistant_text"], "Which joint?\n\nWhen?")
             self.assertIn("saved picture?", snapshot["messages"][1]["preceding_assistant_text"])
             self.assertNotIn("preceding_assistant_text", snapshot["messages"][2])
+            actual = snapshot["messages"][-1]
+            self.assertIn("sender not recorded", actual["via"])
+            receipts = home / "workflow-support/peer-answers.json"
+            receipts.parent.mkdir()
+            proof = {"thread": "parent", "sender": "other-seat", "sha256": astra.digest(actual["text"])}
+            for key, entry in [("other", proof), ("actual", dict(proof, thread="elsewhere")),
+                               ("actual", dict(proof, sha256="changed")), ("actual", dict(proof, sender=""))]:
+                receipts.write_text(json.dumps({"async-answer:" + key: entry}))
+                self.assertEqual(astra.conversation(home, "parent"), snapshot)
+            before = {"messages": snapshot["messages"][:-1]}
+            self.assertEqual(astra.arrived_since(home, "parent", before)[0]["via"], actual["via"])
+            receipts.write_text(json.dumps({actual["id"]: proof}))
+            self.assertEqual(astra.conversation(home, "parent")["messages"], before["messages"])
+            self.assertIsNone(astra.arrived_since(home, "parent", before))
+
+    def test_corrected_question_history_cannot_reuse_previous_advice(self):
+        original = self.snap["messages"].copy()
+        self.snap["messages"].append(dict(message(2, "Keep the power check."), via="T3 question response",
+                                          preceding_assistant_text="Which drawing?"))
+        self.review("choice", answer={"reply": "Old decision."})
+        self.assertEqual(self.payload["owner_messages"][-1]["via"], "T3 question response")
+        self.assertIn("question_responses", self.payload)
+        self.assertIn("via", astra.excerpt(self.snap["messages"][-1], 10))
+        self.snap["messages"] = original
+        self.review("choice", answer={"reply": "Still open."})
+        self.assertIsNone(self.invoke.call_args.args[2])
+        self.assertNotIn("your_last_answer_before_this_session", self.payload)
+        self.assertNotIn("question_responses", self.payload)
+        self.assertEqual(self.payload["owner_messages"], [{"at": "00001", "text": "First request"}])
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
