@@ -39,4 +39,6 @@ Pose with the rig. Fix attachments or posed cloth. Test drape and counterpose. S
 - [Editable tools and examples](blender-tools.md), including [posed corrections](blender-tools.md#editing-a-fitted-garment-in-motion) and [physical drape](blender-tools.md#settling-sewn-cotton-with-zozo)
 - [Assembly, comparison and one fresh review](review.md)
 
-Keep the current character with sources, design, choices and play notes. Adopt clear fixes. Ask on trade-offs. Share early. Verify launch. State motion limits. Check for swelling. Track issues in goals and review. Check cited shot and feature, both contours per light, worst view and ankle. Batch edits for one fresh whole review. Continue past previews. Name older parts in view.
+Keep the current character, design, choices, sources and play notes. Adopt clear fixes. Ask on trade-offs. Verify launch. Check swelling. State motion limits. Track issues in goals and review. Check cited detail in shot, both edges per light, worst view and ankle. Batch for one fresh full review. Share early. Continue. Draft captions naming fixes left off controls and older parts in view.
+
+Before sharing a preview, compare even unchanged parts with the latest trial of the same action. Include the actual caption in the draft. Beside the link, say what the viewer could still notice. For example, “Both lighting tests use the same sleeves. The newer elbow adjustment is still separate.”
