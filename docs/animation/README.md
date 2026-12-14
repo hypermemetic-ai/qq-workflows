@@ -2,11 +2,11 @@
 
 Start from our fighter’s guard. [Trace the drawing]. Redraw pre-6.3 moves from the chosen reference. Keep owner choices and reference rhythm, weight and travel. Show requested comparisons before posing. [Vary defenders, same blow]. Watch at 1×. [Step in order].
 
-Before posing, [run `card.py first-play`][reach]. Check clear miss travel. [Match footwork and weight to reference][return]. Compare hips to the same foot landmarks. Fix failed beats.
+Before posing, [run `card.py first-play`]. Check clear miss travel against the ruling. [Match footwork and weight to reference][return]. Compare hips to the same foot landmarks. Fix failed beats.
 
 Resolve [Rule 6](rules.md) with Logic before review.
 
-Check setup, [angles] and in-betweens. [Check contact on each outcome]. [Test stops and links][links].
+Check setup, [angles] and in-betweens. [Check contact on each outcome]. [Test stops and links].
 
 Reuse tracks. Recheck if source changes.
 
@@ -16,9 +16,9 @@ At 1× check [effect before trail] and audio. [Map contacts] (contact_cut.py). K
 
 Check fit, overrides, HUD (v13 preview_source.py). New model or stance? [Trace both returns]. Fix shared faults. Move, stance or contact edit? [Test stop and each input from one close guard]. Trace cloth width through return (cloth_section.py).
 
-Plan steps. Before showing, [test preview rules][links]. Run [return_motion.py][return] both seats. Compare first inputs to waiting. Fix shuffles and resets through idle. Show who’s free first. Let recovery flow through that handoff.
+Plan steps. Before showing, [test preview rules]. Run [return_motion.py] both seats. Compare first inputs to waiting. Fix shuffles and resets through idle. Show who’s free first. Let recovery flow through that handoff.
 
-Watch your drawing in play through recovery from the fight camera. Pre-6.3 takes are controls. Same support landmarks? Trace cloth swelling. Check full cover at touch, catch and release at each height against both references at 1× with effects. Frames can’t verify feel at speed.
+Watch your drawing in play through recovery in fight view. Pre-6.3 takes are controls. Same support landmarks? Match rulings by actor. Trace cloth swelling. Check full cover at touch, catch and release at each height against both references at 1× with effects. Frames can’t verify feel at speed.
 
 Carry the brief through previews. Blocked? Send the replay for a fix or decision. Check who took it. Continue independent work. Astra 6.3, keep the owner’s goal. At handoff show the next test running or blocked. Fable 5.2, `reconsider` if an owed test can start but hasn’t.
 
@@ -30,15 +30,17 @@ Save source, replay and fit version. Check fit, HUD, decoded cues, touches and i
 [Trace the drawing]: reference-review.md#which-drawing-is-this
 [Vary defenders, same blow]: reference-review.md#establish-the-motion
 [Step in order]: reference-review.md#frames-only
-[reach]: reference-review.md#where-does-the-reach-come-from
+[run `card.py first-play`]: reference-review.md#where-does-the-reach-come-from
 [angles]: reference-review.md#compare-across-angles
 [Check contact on each outcome]: reference-review.md#where-does-the-blow-land
-[links]: reference-review.md#between-blows
+[Test stops and links]: reference-review.md#between-blows
+[test preview rules]: reference-review.md#between-blows
 [onset]: reference-review.md#when-does-the-blow-register
 [Trace interrupts]: reference-review.md#interrupting-a-move
 [effect before trail]: reference-review.md#what-registers-at-contact
 [Trace both returns]: reference-review.md#changing-model-or-stance
 [Test stop and each input from one close guard]: reference-review.md#entering-and-leaving-guard
+[return_motion.py]: reference-review.md#check-the-return
 [return]: reference-review.md#check-the-return
 [Map contacts]: reference-review.md#which-pictures-survived-the-cut
 
@@ -46,11 +48,11 @@ Save source, replay and fit version. Check fit, HUD, decoded cues, touches and i
 
 The [owner’s rules](rules.md) govern the result, including outcome differences and named exceptions. Compare hit, guard and miss when they matter to the change. A new animation can use the fitted outfit as it stands. Send a visible cloth problem to Models with the pose that reveals it.
 
-Time a move from how it should look. [Check the source drawing][origin]. Use pre-6.3 takes only as controls. Compare requested references directly. Keep agreed rules and remeasure motion on the redraw.
+Time a move from how it should look. [Check the source drawing][Trace the drawing]. Use pre-6.3 takes only as controls. Compare requested references directly. Check the dated ruling for this fighter and outcome against the loaded rule and test. Keep agreed rules and remeasure motion on the redraw.
 
 Measure any conflict with the game clock and show the cost in play.
 
-Changing reach or timing? Run the affected design tests unchanged on the preview simulation and rules before review. If a timing assertion stops the test, check the response separately on both sides.
+Changing reach, travel or timing? Run the affected design tests unchanged on the preview simulation and rules before review. If a timing assertion stops the test, check the response separately on both sides. Keep any conflict in the move notes until the rule, test and replay agree.
 
 Before proposing an exception, pair the owner's answer with the question. The lead includes that exchange and the [ruling](rules.md#exceptions-and-clashes) in the usual advisor check. Apply the ruling to the move and outcome it covers. Ask only about a choice still open for that move.
 
