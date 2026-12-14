@@ -589,28 +589,33 @@ def stamp_guard(event, now=None):
             "write a plan as one (\"by\", \"due\", \"will\"), then send it again.")}}
 
 
-def routed_fable_parent(home, thread, session):
-    """Only the selected parent in this environment can use its local exception."""
+def delegate_targets(home, thread, session):
+    """Return the model and provider pairs for the active parent in this environment."""
+    astra = ("gpt-6.3-astra", "codex")
+    fable = ("claude-fable-5-2", "claudeAgent")
+    default = (astra,)
     if not home or not isinstance(session, str) or not session:
-        return False
+        return default
     try:
         profile = registry(home).get("architectProfile", {})
         grants = profile.get("routedFableDelegates", {})
         if not grants:
-            return False
+            return default
         with database(home) as db:
             bound = native_thread(db, session)
             if not bound or (thread and thread != bound):
-                return False
+                return default
             project = grants.get(bound)
             if not project or project == profile.get("projectAdvisors", {}).get("scratchProject"):
-                return False
+                return default
             row = active_parent(db, bound, session, profile)
-            return bool(row and row[0] == "claudeAgent" and row[2] == project
-                        and row[3] == session and row[4] == "claude-fable-5-2")
+            if not row or row[2] != project or row[3] != session or (row[4], row[0]) != fable:
+                return default
+            if bound in profile.get("routedFableOnly", []):
+                return (fable,)
+            return astra, fable
     except (OSError, sqlite3.Error, ValueError, KeyError, TypeError, AttributeError):
-        # A failed hook process would let the attempted delegation through.
-        return False
+        return default
 
 
 def delegate_guard(event, home=None, thread=None):
@@ -618,15 +623,12 @@ def delegate_guard(event, home=None, thread=None):
     if event.get("tool_name") != "mcp__t3-code__delegate_task":
         return None
     target = (event.get("tool_input") or {}).get("target") or {}
-    if (target.get("model") == "gpt-6.3-astra" and target.get("providerInstanceId") == "codex"
-            and target.get("driverKind", "codex") == "codex"):
-        return None
-    choices = "target.model gpt-6.3-astra and target.providerInstanceId codex"
-    if routed_fable_parent(home, thread, event.get("session_id")):
-        if (target.get("model") == "claude-fable-5-2" and target.get("providerInstanceId") == "claudeAgent"
-                and target.get("driverKind", "claudeAgent") == "claudeAgent"):
+    allowed = delegate_targets(home, thread, event.get("session_id"))
+    for model, provider in allowed:
+        if (target.get("model") == model and target.get("providerInstanceId") == provider
+                and target.get("driverKind", provider) == provider):
             return None
-        choices += " or target.model claude-fable-5-2 and target.providerInstanceId claudeAgent"
+    choices = " or ".join(f"target.model {m} and target.providerInstanceId {p}" for m, p in allowed)
     return {"hookSpecificOutput": {
         "hookEventName": "PreToolUse", "permissionDecision": "deny",
         "permissionDecisionReason": f"Use {choices} for workers and reviewers. If unavailable, report it and wait."}}
