@@ -589,18 +589,47 @@ def stamp_guard(event, now=None):
             "write a plan as one (\"by\", \"due\", \"will\"), then send it again.")}}
 
 
-def delegate_guard(event):
-    """The existing Claude send hook must not let a new task inherit a Claude parent."""
+def routed_fable_parent(home, thread, session):
+    """Only the selected parent in this environment can use its local exception."""
+    if not home or not isinstance(session, str) or not session:
+        return False
+    try:
+        profile = registry(home).get("architectProfile", {})
+        grants = profile.get("routedFableDelegates", {})
+        if not grants:
+            return False
+        with database(home) as db:
+            bound = native_thread(db, session)
+            if not bound or (thread and thread != bound):
+                return False
+            project = grants.get(bound)
+            if not project or project == profile.get("projectAdvisors", {}).get("scratchProject"):
+                return False
+            row = active_parent(db, bound, session, profile)
+            return bool(row and row[0] == "claudeAgent" and row[2] == project
+                        and row[3] == session and row[4] == "claude-fable-5-2")
+    except (OSError, sqlite3.Error, ValueError, KeyError, TypeError, AttributeError):
+        # A failed hook process would let the attempted delegation through.
+        return False
+
+
+def delegate_guard(event, home=None, thread=None):
+    """Require an explicit allowed target, even when the parent uses that model."""
     if event.get("tool_name") != "mcp__t3-code__delegate_task":
         return None
     target = (event.get("tool_input") or {}).get("target") or {}
     if (target.get("model") == "gpt-6.3-astra" and target.get("providerInstanceId") == "codex"
             and target.get("driverKind", "codex") == "codex"):
         return None
+    choices = "target.model gpt-6.3-astra and target.providerInstanceId codex"
+    if routed_fable_parent(home, thread, event.get("session_id")):
+        if (target.get("model") == "claude-fable-5-2" and target.get("providerInstanceId") == "claudeAgent"
+                and target.get("driverKind", "claudeAgent") == "claudeAgent"):
+            return None
+        choices += " or target.model claude-fable-5-2 and target.providerInstanceId claudeAgent"
     return {"hookSpecificOutput": {
         "hookEventName": "PreToolUse", "permissionDecision": "deny",
-        "permissionDecisionReason": "Use target.model gpt-6.3-astra and target.providerInstanceId codex "
-                                    "for workers and reviewers. If unavailable, report it and wait."}}
+        "permissionDecisionReason": f"Use {choices} for workers and reviewers. If unavailable, report it and wait."}}
 
 
 def hook_output(home, thread, event, now=None):
@@ -724,7 +753,7 @@ def main():
     if args.operation == "hook":
         event = json.load(sys.stdin.buffer)
         if event.get("hook_event_name") == "PreToolUse":
-            decision = delegate_guard(event) or stamp_guard(event)
+            decision = delegate_guard(event, home, args.thread) or stamp_guard(event)
             if decision:
                 print(json.dumps(decision))
             return

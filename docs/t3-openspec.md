@@ -1,6 +1,8 @@
 # OpenSpec Architect in T3 Code
 
-New leads, workers and reviewers use `gpt-6.3-astra` on `codex`. A fresh reviewer starts with independent context. The global instructions set effort. This profile also serves existing Claude architects.
+New leads, workers and reviewers default to `gpt-6.3-astra` on `codex`. A fresh reviewer starts with independent context. The global instructions set effort and any exceptions.
+
+For an authorized routed Fable lead, the host's private workflow registry can map its T3 thread ID to its project ID in `architectProfile.routedFableDelegates`. The Claude hook checks the active parent session, project and selected model before allowing an explicit `claude-fable-5-2` target on `claudeAgent`. The grant stays with that thread. Astra remains available. Omitted targets and direct Claude routes remain blocked.
 The architect works with the engineer as [the profile instruction](t3-architect-instructions.md)
 says. When the engineer asks to be grilled, it follows the byte-original, pinned
 Matt Pocock grilling instructions: whole-frontier rounds, recommended answers,
