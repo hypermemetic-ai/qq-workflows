@@ -212,9 +212,9 @@ Use the expected recording length. The scan needs OpenCV with FFmpeg. On the fai
 
 Check the exit status and final count. Each marked picture lists every patch as left, top, width, height and pixel count. Inspect unexpected marks in the ordinary movie, including small patches beside larger ones. A collar opening can be intentional. Check cuffs against their posed edges. Compression can erase small marks or add colour noise. The scan locates visible skin. Judge the fit separately and use geometry checks for hidden intersections. Report any missed views or actions to the recipients.
 
-If the body part is unclear, identify it before changing the fit. In a reverse throw, the lower edge of a suspected trouser opening belonged to the head. Rest height alone lumped it together with other skin.
+Identify the body part before reporting a breach or changing the fit. A hand can pass in front of a belt. In a reverse throw, the lower edge of a suspected trouser opening belonged to the head.
 
-On the regular v13 player, start from the **untagged** movement file. Use the mesh worn in this replay. Repeat the suspect passage and keep lossless pictures alongside their ordinary partners.
+Start from the **untagged** v13 movement file and the mesh worn in this replay. The tool handles the regular player and older files that supply both shader replacements. Repeat the suspect passage and keep lossless pictures alongside their ordinary partners.
 
 ```sh
 python3 -I "$tool" skin-bone day.sub head.sub --mesh "$pack/fighter.mesh" --bone head
@@ -222,7 +222,7 @@ python3 -I "$tool" skin-bone day.sub head.sub --mesh "$pack/fighter.mesh" --bone
 python3 -I "$tool" skin-bone day.sub head.sub --mesh "$pack/fighter.mesh" --bone head --log head.log
 ```
 
-Use the colours only after log verification. Green marks skin with over 99% weight on the named bone. Magenta includes blended skin. Neither colour identifies the whole patch. Check a known region on that fighter and leave ambiguous pixels open. Keep this pass separate from `skin-scan`.
+Use the colours only after log verification. Green marks skin with over 99% weight on the named bone. For `--bone hand_l` or `hand_r`, green is restricted to the hand region and cyan marks the rest of both hands. Magenta marks remaining skin. Check a known region on that fighter and follow the patch through adjacent pictures. Leave ambiguous pixels open. Keep this pass separate from `skin-scan`.
 
 For an opening during movement, map the picture to the played tick from the capture. Check the most affected joint against its parent on the same input with the original fighter and the fitted one. For example, use both seats of a throw with `bgrip-p1.json` and `bgrip-p2.json` in each directory.
 
