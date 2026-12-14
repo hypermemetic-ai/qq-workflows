@@ -4,6 +4,18 @@
 
 Use the intended renderer, camera and size. Compare the whole character to the design and the chosen version. A turn can reveal depth, a light sweep a painted highlight. Magnify the feature in question when it helps explain what you saw.
 
+### Checking a fighter before a choice
+
+When putting a fighter forward for a choice, check the exact pack in the installed game. On infer1 use a known working raw game replay. Keep the private player's own replay for the motion comparison.
+
+```sh
+SLOT_LANE=light ~/.local/bin/qq-job -- python3 -IB ~/projects/qq-workflows/docs/modeling/fit_check.py game "$pack" "$input"
+```
+
+Keep the output with the shot. Reuse it while the installed build, mesh, fold maps and input match. Exit 0 means the mesh loaded, the replay agreed and the count met that build’s rule. Exit 3 reports a conflict. Exit 2 means incomplete evidence. A rejected format can still yield a usable count. The game counts the body and all six standard hand shapes separately from the extra shapes between poses.
+
+Include the last line with the draft and name any gap beside the preview. Say where the fighter works today. Include missing motion, shader or move support even when the mesh loads. Make clear what a yes would select and what still needs work. A rough study can go out as such. Keep the chosen look as the control. Measure frame time separately before proposing a visual compromise.
+
 ## Running an independent review
 
 Finish planned repairs and check the assembly in play before asking for [one fresh look](../creative-review.md). Ask how the figure stands and reads beside the design. Then bring back a stronger earlier example or a rejected version. What survived? What still misses?

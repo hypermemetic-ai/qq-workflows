@@ -10,6 +10,8 @@ from pathlib import Path
 import re
 import shutil
 import struct
+import subprocess
+import sys
 from urllib.parse import quote
 
 
@@ -522,7 +524,83 @@ def skin_scan(args):
     print(json.dumps(summary))
 
 
+def game_check(pack, raw, home):
+    """Run the two infer1 probes independently, using the installed player throughout."""
+    assets = home/'.local/share/3sen-assets'
+    install = home/'.local/share/three-sen-play'
+    player = install/'three-sen-game'
+    revision = install/'built-commit'
+    pack = pack.resolve(strict=True)
+    mesh = pack/'fighter.mesh'
+
+    def stamp(path):
+        try:
+            s = path.stat()
+        except FileNotFoundError:
+            return None
+        return s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns
+
+    def inputs():
+        paths = [player, mesh, pack/'folds_rest.tex', pack/'folds_bent.tex', raw]
+        return revision.read_text().strip(), [stamp(p) for p in paths]
+
+    def probe(script, *args):
+        result = subprocess.run([sys.executable, '-IB', assets/script, *args],
+                                text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=50)
+        print(result.stdout.rstrip())
+        return result
+
+    build, files = inputs()
+    if not re.fullmatch('[0-9a-f]{40}', build):
+        raise ValueError("Unknown installed build")
+    print("Installed revision", build)
+    for path in (mesh, pack/'folds_rest.tex', pack/'folds_bent.tex'):
+        if path.is_file():
+            print(path.name, digest(path))
+
+    # A private player can match the replay even when production refuses the file.
+    load_status, load_note = 2, "Loading this mesh in the installed game is unverified."
+    try:
+        check = probe('preview/check.py', player, pack, raw)
+        rejected = re.search(r'^MISMATCH .*fighter\.mesh: version (\d+), but the game reads versions',
+                             check.stdout, re.M)
+        if check.returncode == 0 and re.search(r'^MATCH ', check.stdout, re.M):
+            load_status, load_note = 0, "The installed game loads this mesh."
+        elif check.returncode == 3 and rejected:
+            load_status, load_note = 3, f"The installed game rejects mesh version {rejected[1]}."
+        elif check.returncode == 3:
+            load_status, load_note = 3, "The replay differs. Mesh compatibility is unverified."
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(exc)
+
+    count_status, count_note = 2, "The triangle comparison is unverified."
+    try:
+        count = probe('modeling-knowledge/fold-source/mesh_counts.py', mesh)
+        source = subprocess.check_output(
+            ['git', '-C', home/'projects/3sen', 'show', build+':crates/three-sen-game/src/mesh.rs'],
+            text=True, timeout=10)
+        limit = re.search(r'^pub const TRIANGLE_BUDGET: usize = ([0-9_]+);', source, re.M)
+        if (count.returncode or not limit or 'pub const RUN_COUNT: usize = 7;' not in source
+                or 'm.drawn.indices.len() / 3' not in source):
+            raise ValueError("Check the count method against this build's mesh test")
+        total = json.loads(count.stdout)['seven_run_triangles']
+        if type(total) is not int or total <= 0:
+            raise ValueError("Invalid triangle count")
+        budget = int(limit[1])
+        count_status = 3 if total > budget else 0
+        count_note = f"The fighter uses {total:,} triangles against the game's {budget:,} limit."
+    except (ValueError, TypeError, KeyError, OSError, subprocess.SubprocessError) as exc:
+        print(exc)
+
+    if inputs() != (build, files):
+        raise ValueError("Build, pack or replay changed during comparison")
+    print(load_note, count_note)
+    return 2 if 2 in (load_status, count_status) else max(load_status, count_status)
+
+
 def run(args):
+    if args.command == 'game':
+        return game_check(args.pack, args.input, Path.home())
     if args.command == 'stance':
         return stance(args)
     if args.command == 'skin-tag':
@@ -554,6 +632,9 @@ def run(args):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cmd = cli.add_subparsers(dest='command', required=True)
+    game = cmd.add_parser('game', help='check the installed 3SEN loader and triangle count on infer1')
+    game.add_argument('pack', type=Path, help='exact directory supplied to --mesh')
+    game.add_argument('input', type=Path, help='known working raw --replay input for the installed game')
     guard = cmd.add_parser('stance', help='measure idle or compare final returns on v13 traces')
     guard.add_argument('fit', type=Path, help='120 Hz .fit with a sibling .cam')
     guard.add_argument('--mesh', type=Path, required=True, help='same fighter.mesh for both takes')
