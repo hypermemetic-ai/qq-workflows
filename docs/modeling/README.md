@@ -1,37 +1,39 @@
 # Character modeling
 
-Start from the character. Try a fuller cut before adding bulk.
+Start from the character. Try a fuller cut before bulk.
 
-Compare one editable rough to the design early at game size. Check anatomy and linked parts.
+Check design, anatomy and linked parts on an early editable rough at game size.
 
-Mark plausible readings on the owner’s shot. Match design and fit landmarks before cutting.
+Mark readings on the owner’s shot. Match landmarks before cutting.
 
-Cite owner choices and scope. Reopen disputed parts. The owner’s taste decides the look.
+Cite choices and scope. Reopen disputes. The owner decides the look.
 
 For a new look, try a sketch first. If a game inspired it, study what creates that impression in play. Judge silhouette, expression and weight in motion where it matters.
 
-For a fitted outfit, compare cut, [raw drape] and real cloth in the same pose. Verify panel edits. Trace folds, [both edges][fit], [chosen parts], belt and seams into play. Fix the first loss. Locate limbs in cuffs.
+For a fitted outfit, pose cut, [raw drape] and real cloth alike. Check panel edits. Trace folds, [both edges], [chosen parts], belt and seams. Fix the first loss. Check limbs in cuffs.
 
-Judge [layers][flat] close up and at delivery size. Show losses, limits and timings.
+Check [layers] near and at delivery size. Show losses, limits and timings.
 
-[Compare poses][pose] with last shown and reviewed. Stiff? Check breath and return.
+[Compare poses] to last shown and reviewed. Stiff? Check breath and return.
 
-For fighter picks, [run fit_check.py game].
+For picks, [run fit_check.py game].
 
-Reuse packs for shaders. [Batch finished trials][packs].
+Reuse packs for shaders. [Batch finished trials].
 
-[Pin fit and motion overrides][issue]. Scan both moving bodies. Tag inner cloth. Trace width in action and return (cloth_section.py).
+[Pin fit and motion overrides]. Scan both bodies. Tag inner cloth. [Trace skin by bone and motion]. [Track width through return].
 
-Pose the rig. Fix cloth or attachments. Test drape and counterpose. Stop cloth with the body and preserve chosen exceptions.
+Pose the rig. Fix fit or attachments. Test drape and counterpose. Stop cloth with the body and preserve chosen exceptions.
 
 [run fit_check.py game]: review.md#checking-a-fighter-before-a-choice
-[packs]: blender-tools.md#saving-finished-trial-packs
+[Batch finished trials]: blender-tools.md#saving-finished-trial-packs
 [raw drape]: blender-tools.md#what-shapes-the-fold
-[flat]: review.md#flat-cloth
-[fit]: review.md#judging-the-assembled-outfit
+[layers]: review.md#flat-cloth
+[both edges]: review.md#judging-the-assembled-outfit
 [chosen parts]: review.md#chosen-parts-belt-and-seams
-[pose]: review.md#comparing-a-fitting
-[issue]: review.md#the-inexpensive-handoff
+[Compare poses]: review.md#comparing-a-fitting
+[Pin fit and motion overrides]: review.md#the-inexpensive-handoff
+[Trace skin by bone and motion]: review.md#visible-skin-in-motion
+[Track width through return]: ../../tools/cloth_section.py
 
 ## At the bench
 

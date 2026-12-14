@@ -370,6 +370,45 @@ class Stance(unittest.TestCase):
             for name in names:
                 out.write(bytes([len(name)]) + name + struct.pack('<BB6f20x', 0, 0, 1, 0, 0, 1, 0, 1))
 
+    def test_skin_uses_bone_order_from_the_replayed_mesh(self):
+        src = '@@ from\nbase\n@@ to\nfit\n@@ end\n'
+        (self.root/'day.sub').write_text(src)
+
+        def tag(bone, source='day.sub', out='test.sub'):
+            return subprocess.run([sys.executable, '-IB', str(SCRIPT), 'skin-bone', source, out,
+                                   '--mesh', 'fighter.mesh', '--bone', bone],
+                                  cwd=self.root, capture_output=True, text=True).returncode
+
+        self.assertEqual(tag('head'), 0)
+        diagnostic = (self.root/'test.sub').read_text()
+        self.assertTrue(diagnostic.startswith(src))
+        self.assertIn('bones==vec4u(0u)', diagnostic)
+        self.assertIn('v.toe_rest.y>.99', diagnostic)
+        self.assertIn('if material_in==1u', diagnostic)
+        self.assertEqual(tag('chest'), 2)
+        self.assertEqual(tag('chest', 'test.sub', 'bad.sub'), 2)
+        self.assertEqual(tag('missing', out='bad.sub'), 2)
+        self.assertFalse((self.root/'bad.sub').exists())
+        self.assertEqual((self.root/'day.sub').read_text(), src)
+        self.assertEqual((self.root/'test.sub').read_text(), diagnostic)
+
+    def test_bone_log_checks_the_actual_scene_substitutions(self):
+        (self.root/'day.sub').write_text('@@ from\na\n@@ to\nb\n@@ end\n')
+        cmd = [sys.executable, '-IB', str(SCRIPT), 'skin-bone', 'day.sub', 'test.sub',
+               '--mesh', 'fighter.mesh', '--bone', 'head']
+        subprocess.run(cmd, cwd=self.root, check=True, capture_output=True)
+        lines = ['perf: THREE_SEN_PERF_SUB: 3 substitutions from test.sub',
+                 'perf: substitution 1 applied 1 times to the scene shader',
+                 'perf: substitution 2 applied 1 times to the scene shader']
+        good = '\n'.join(lines)
+        for report in (good, 'three-sen-game: THREE_SEN_PERF_SUB: missing',
+                       good.replace('test.sub', 'day.sub'), good.replace('3 substitutions', '2 substitutions'),
+                       good.replace('scene shader', 'menu shader'), good.replace('applied 1', 'applied 2'),
+                       '\n'.join(lines[:-1]), good+'\n'+good):
+            (self.root/'play.log').write_text(report)
+            p = subprocess.run([*cmd, '--log', 'play.log'], cwd=self.root, capture_output=True)
+            self.assertEqual(p.returncode, 0 if report == good else 2, report)
+
     def trace(self, name, change, frames=22, entries=(15, 9)):
         with (self.root/(name+'.fit')).open('w') as fit, (self.root/(name+'.cam')).open('w') as cam:
             print('tick live a1 t1 a2 t2 p1.x p1.y p2.x p2.y line pre.eye.x clock_ns', file=cam)

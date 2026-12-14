@@ -216,6 +216,8 @@ Hold on to the owner’s words and compare the disputed passage in context. A ha
 
 For a suspected jolt, use the played rows to locate the instant. Separate travel over the floor from motion relative to the pelvis. Compare direction and distance at the same scale and elapsed time against readable footage. Both a strike and its reaction can be genuinely abrupt. A speed flag alone cannot distinguish either from a pop.
 
+When a clothing report points to a joint, [compare its travel against its parent](../modeling/review.md#visible-skin-in-motion) on the original and fitted fighters. Use the same replay through the whole move, including throws. Return the paired ticks to Models.
+
 For a snap into guard, follow the uninterrupted replay into idle. Compare when each fighter looks ready, when control returns and when the drawing changes. A cut on the first legal input answers the separate question of interruptibility. The [rule card](rules.md#the-rule-card) can locate these frames.
 
 ## Decide what to show

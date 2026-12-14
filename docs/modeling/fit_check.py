@@ -281,7 +281,7 @@ def tagged_shader(source, layer=None):
     """Instrument the final v13 material output without changing the wearer's geometry."""
     shader = source.read_text(encoding='utf8')
     target = '@@ to\n    return fighter_shade(v,outside_face,visibility,true);\n'
-    if shader.count(target) != 1:
+    if shader.count(target) != 1 or 'v.toe_rest.y>.99' in shader:
         raise ValueError("Expected one unmarked fighter output in the lighting substitution")
     replacement = """@@ to
     let shown = fighter_shade(v,outside_face,visibility,true);
@@ -314,9 +314,8 @@ def camera_trace(clip, frames):
                     for line in lines[1:]]
 
 
-def stance_joints(mesh):
-    """Rest heads for the v13 player's column-major skinning matrices."""
-    names = {'pelvis', 'chest', 'head', 'hand_l', 'hand_r', 'foot_l', 'foot_r'}
+def mesh_bones(mesh):
+    """The named bone indices and rest heads of the actual v13 pack."""
     result = {}
     with mesh.open('rb') as f:
         magic, version, _, count = struct.unpack('<4sIII', f.read(16))
@@ -330,8 +329,65 @@ def stance_joints(mesh):
             size = (20, 8, 5, 16)[kind]
             if len(f.read(size)) != size:
                 raise ValueError(f"Incomplete bone {name}")
-            if name in names:
-                result[name] = (11 + 16*i, (*point[:3], 1.))
+            result[name] = (i, point[:3])
+    return result
+
+
+def bone_tag(source, mesh, name):
+    """Show strong skin weights on a separate v13 diagnostic pass."""
+    bones = mesh_bones(mesh)
+    if name not in bones:
+        raise ValueError(f"No bone {name} in the supplied mesh")
+    index = bones[name][0]
+    shader = source.read_text(encoding='utf8')
+    # Carry the interpolated weight to the fragment shader on skin only.
+    # Leave the projected position and the other materials alone.
+    rest = ('        vec3f(select(abs(position.x),position.x,extra.y==0u || '
+            '(extra.y==1u && vertex>=g.hand_runs.x)), select(-position.y,blocked,coatOnly), '
+            'select(position.z,tailorZ,coatOnly)) * 1000.0')
+    shade = '    let material_in = u32(v.albedo.w + 0.5);'
+    if (rest in shader or shade in shader or 'vec4f(1.,0.,.9,1.)' in shader
+            or not shader.rstrip().endswith('@@ end')):
+        raise ValueError("Use the ordinary movement substitution without material tags")
+    weight = f'dot(weights,select(vec4f(0.),vec4f(1.),bones==vec4u({index}u)))'
+    return shader.rstrip() + f"""
+@@ from
+{rest},
+@@ to
+        select({rest.lstrip()},vec3f(0.,{weight},0.),extra.y==1u),
+@@ end
+@@ from
+{shade}
+@@ to
+{shade}
+    if material_in==1u {{
+        return select(vec4f(1.,0.,1.,1.),vec4f(0.,1.,0.,1.),v.toe_rest.y>.99);
+    }}
+@@ end
+"""
+
+
+def verify_bone_tag(tagged, dest, log):
+    """The player can finish normally even if it ignored a substitution."""
+    if dest.read_bytes() != tagged.encode('utf8'):
+        raise ValueError("The tag does not match this movement file and bone")
+    report = log.read_text(encoding='utf8')
+    count = sum(line.rstrip() == '@@ end' for line in tagged.splitlines())
+    tags = re.findall(r'^perf: THREE_SEN_PERF_SUB: (\d+) substitutions from (.+)$', report, re.M)
+    if (len(tags) != 1 or report.count('THREE_SEN_PERF_SUB:') != 1
+            or int(tags[0][0]) != count or not dest.samefile(tags[0][1])):
+        raise ValueError("Player log does not identify the bone tag")
+    matches = re.findall(r'^perf: substitution (\d+) applied (\d+) times to the scene shader$', report, re.M)
+    for index in (count-2, count-1):
+        if [n for i, n in matches if int(i) == index] != ['1']:
+            raise ValueError(f"Bone substitution {index} must apply exactly once to the scene shader")
+
+
+def stance_joints(mesh):
+    """Rest heads for the v13 player's column-major skinning matrices."""
+    names = {'pelvis', 'chest', 'head', 'hand_l', 'hand_r', 'foot_l', 'foot_r'}
+    result = {name: (11 + 16*i, (*point, 1.))
+              for name, (i, point) in mesh_bones(mesh).items() if name in names}
     if names - result.keys():
         raise ValueError("Missing stance joints")
     return result
@@ -603,10 +659,21 @@ def run(args):
         return game_check(args.pack, args.input, Path.home())
     if args.command == 'stance':
         return stance(args)
-    if args.command == 'skin-tag':
-        tagged = tagged_shader(args.source, args.layer)
-        with args.dest.open('x', encoding='utf8', newline='\n') as out:
-            out.write(tagged)
+    if args.command in ('skin-tag', 'skin-bone'):
+        if args.command == 'skin-bone':
+            tagged = bone_tag(args.source, args.mesh, args.bone)
+        else:
+            tagged = tagged_shader(args.source, args.layer)
+        if args.command == 'skin-bone' and args.log:
+            verify_bone_tag(tagged, args.dest, args.log)
+            print(f"Both tags applied. Green: over 99% {args.bone} weight. Magenta: other skin.")
+        else:
+            with args.dest.open('x', encoding='utf8', newline='\n') as out:
+                out.write(tagged)
+        if args.command == 'skin-bone':
+            print(f"Mesh {digest(args.mesh)}")
+            if not args.log:
+                print("After replay, repeat with --log PLAYER_LOG to verify both substitutions.")
         print(f"Source {digest(args.source)}  Diagnostic {digest(args.dest)}")
         return 0
     if args.command == 'skin-scan':
@@ -642,8 +709,13 @@ def main():
     kind.add_argument('--breath', type=float, help='longer breath period in seconds, for an idle clip')
     kind.add_argument('--before', type=Path, help='same action on the old guard (.fit)')
     tag = cmd.add_parser('skin-tag', help='make a diagnostic copy of a v13 lighting substitution')
-    tag.add_argument('source', type=Path)
-    tag.add_argument('dest', type=Path)
+    bone = cmd.add_parser('skin-bone', help='locate skin strongly bound to one bone in the regular v13 player')
+    bone.add_argument('--mesh', type=Path, required=True, help='fighter.mesh from the fitted replay')
+    bone.add_argument('--bone', required=True, help='bone name in that mesh')
+    bone.add_argument('--log', type=Path, help='verify the existing diagnostic against this player log')
+    for command in (tag, bone):
+        command.add_argument('source', type=Path)
+        command.add_argument('dest', type=Path)
     scan = cmd.add_parser('skin-scan', help='locate tagged skin, including intended openings')
     for command in (tag, scan):
         command.add_argument('--layer', choices=['trousers', 'jacket'], help='also mark this v13 cloth layer')

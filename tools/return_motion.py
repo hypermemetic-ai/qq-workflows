@@ -1,4 +1,4 @@
-"""Trace guard contact and returns, or use "entry --help" for stops and first inputs. Distances in mm."""
+"""Trace guard contact and returns. See "entry --help" for first inputs or "travel --help" for joint steps."""
 import argparse
 import json
 import math
@@ -401,13 +401,18 @@ def entry_take(path, seat, action, origin, prefixes, version):
     return data
 
 
-def entry_windows(control, trial, action):
+def matched_rows(control, trial):
     old, new = control["rows"], trial["rows"]
     if (any(control[k] != trial[k] for k in ("case", "source", "press"))
             or len(old) != len(new) or old[0]["tick"] != new[0]["tick"]
             or any(a[w][k] != b[w][k] for a, b in zip(old, new)
                    for w in "ab" for k in ("action", "at", "place"))):
         raise ValueError("input, action clock or placement changed against control")
+    return old, new
+
+
+def entry_windows(control, trial, action):
+    old, new = matched_rows(control, trial)
     if action is not None:
         return [(trial["press"] - new[0]["tick"], f"a Stand->{action}")]
     joins = [(i, f"{w} walk->Stand") for i in range(1, len(new)) for w in "ab"
@@ -416,6 +421,62 @@ def entry_windows(control, trial, action):
     if not joins:
         raise ValueError("no walk into Stand")
     return joins
+
+
+def joint_travel(rows, who, joint, parent):
+    """One-tick travel in world axes, with and without the parent's translation."""
+    world, relative = [], []
+    for row in rows:
+        points = row[who]["joints"]
+        tip, base = vector(points[joint], 3), vector(points[parent], 3)
+        world.append(tip)
+        relative.append(tuple(x-y for x, y in zip(tip, base)))
+    return distances(world), distances(relative)
+
+
+def travel_main(argv):
+    parser = argparse.ArgumentParser(description=(
+        "Compare matched NAME-p1.json and NAME-p2.json on the original and fitted fighters. "
+        "Trace each peak and requested step with its neighbours."))
+    parser.add_argument("old", type=Path)
+    parser.add_argument("new", type=Path)
+    parser.add_argument("name")
+    parser.add_argument("--joint", required=True)
+    parser.add_argument("--parent", required=True)
+    parser.add_argument("--tick", type=int, action="append", default=[], help="played tick ending the step")
+    args = parser.parse_args(argv)
+    if not args.name or Path(args.name).name != args.name or args.joint == args.parent:
+        parser.error("use a case name and two distinct joints")
+    origins = [set(), set()]
+    lines = []
+    for seat in (1, 2):
+        try:
+            old, new = matched_rows(*(entry_take(root / f"{args.name}-p{seat}.json",
+                                                 seat, None, origins[v], {}, v)
+                                      for v, root in enumerate((args.old, args.new))))
+            if any(a[w]["move"] != b[w]["move"] for a, b in zip(old, new) for w in "ab"):
+                raise ValueError("different moves against control")
+            requested = {tick-old[0]["tick"] for tick in args.tick}
+            if len(old) < 2 or any(not 1 <= i < len(old) for i in requested):
+                raise ValueError("need both ticks of the step")
+            for who in "ab":
+                ow, op = joint_travel(old, who, args.joint, args.parent)
+                nw, np = joint_travel(new, who, args.joint, args.parent)
+                steps = range(1, len(old))
+                peaks = {max(steps, key=s.__getitem__) for s in (ow, op, nw, np)}
+                for i in sorted({j for p in peaks | requested for j in (p-1, p, p+1) if j in steps}):
+                    lines.append(f"P{seat} {who} g{old[i]['tick']} {old[i][who]['action']} "
+                                 f"world {ow[i]:.2f}->{nw[i]:.2f} relative {op[i]:.2f}->{np[i]:.2f}")
+        except (OSError, ValueError, TypeError, IndexError, KeyError, AttributeError, OverflowError) as exc:
+            print(f"UNKNOWN {args.name} P{seat}: {exc}")
+            return 2
+    if any(len(group) != 1 for group in origins):
+        print("UNKNOWN mixed sources within one side of the comparison")
+        return 2
+    print(f"{args.name} {args.joint} relative to {args.parent}, mm per tick, old->new. "
+          "World axes retain rotation. Inspect in play.")
+    print(*lines, sep="\n")
+    return 0
 
 
 def entry_main(argv):
@@ -468,6 +529,8 @@ def entry_main(argv):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["travel"]:
+        return travel_main(argv[1:])
     if argv[:1] == ["entry"]:
         return entry_main(argv[1:])
     parser = argparse.ArgumentParser(description=__doc__)

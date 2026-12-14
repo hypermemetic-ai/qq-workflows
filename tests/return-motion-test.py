@@ -297,10 +297,10 @@ class GuardEntry(unittest.TestCase):
                             row['b']['action'] = 'WalkForward'
                     (root / f'{name}-p{seat}.json').write_text(json.dumps(data))
 
-    def run_check(self, *args):
+    def run_check(self, *args, command='entry'):
         out = StringIO()
         with redirect_stdout(out):
-            code = check.main(['entry', str(self.old), str(self.new), *args])
+            code = check.main([command, str(self.old), str(self.new), *args])
         self.output = out.getvalue()
         return code
 
@@ -317,6 +317,40 @@ class GuardEntry(unittest.TestCase):
     def jump(data, i=5, who='a'):
         for row in data['rows'][i:]:
             row[who]['joints']['hand_l'][0] += .3
+
+    def travel(self, *args):
+        return self.run_check('jab', '--joint', 'hand_l', '--parent', 'chest', *args, command='travel')
+
+    def test_joint_peak_and_witness_in_played_time(self):
+        def translate(data):
+            for row in data['rows'][5:]:
+                for j in ('hand_l', 'chest'):
+                    row['b']['joints'][j][0] += .3
+        self.change(self.old, 'jab-p2.json', translate)
+        self.change(self.new, 'jab-p2.json', lambda d: self.jump(d, 8, 'b'))
+        self.assertEqual(0, self.travel('--tick', '20'))
+        self.assertIn('P2 b g15 Stand world 300.00->0.00 relative 0.00->0.00', self.output)
+        self.assertIn('P2 b g18 Stand world 0.00->300.00 relative 0.00->300.00', self.output)
+        for tick in (19, 20, 21):
+            self.assertIn(f'P1 a g{tick} Jab', self.output)
+
+    def test_joint_travel_needs_both_matched_takes(self):
+        self.assertEqual(2, self.travel('--tick', '10'))  # no previous sample
+        self.assertEqual(2, self.travel('--tick', '22'))
+        for edit in (lambda d: d.update(player=1), lambda d: d.update(source='other'),
+                     lambda d: d['rows'][6]['a'].update(move='different'),
+                     lambda d: d['rows'][5]['b'].update(place=[1., 1.]),
+                     lambda d: d['rows'][7].update(tick=11),
+                     lambda d: d['rows'][7]['a']['joints'].pop('chest'),
+                     lambda d: d['rows'][7]['b']['joints'].update(hand_l=[0., float('nan'), 0.])):
+            path = self.new/'jab-p2.json'
+            prior = path.read_bytes()
+            self.change(self.new, path.name, edit)
+            self.assertEqual(2, self.travel())
+            self.assertNotIn('P1 a g', self.output)
+            path.write_bytes(prior)
+        path.unlink()
+        self.assertEqual(2, self.travel())
 
     def test_better_jab_hides_jump_on_other_press(self):
         self.change(self.old, 'jab-p1.json', self.jump)
