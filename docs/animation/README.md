@@ -18,9 +18,9 @@ Check current fit, overrides and HUD (v13 preview_source.py). New model or stanc
 
 Plan each step. Before showing, run [design tests][links] on preview rules and [return_motion.py][return] in both seats. Fix extra steps and isolated resets through idle. Show who’s free first. Let recovery flow through that handoff.
 
-Watch your drawing in play through recovery from the fight camera. Check cloth swelling and traces. Compare full cover at touch, catch and release at each height with both references at 1× with effects. Frames can’t verify feel at speed.
+Watch your drawing in play through recovery from the fight camera. Trace cloth swelling. Compare full cover at touch, catch and release at each height with both references at 1× with effects. Frames can’t verify feel at speed.
 
-Carry the brief through previews. Blocked? Send the lead the replay for a fix or decision. Check who took it up. Continue independent work. Astra 6.3 leads keep private handoffs in the owner’s goal. Then start the next runnable test or verify it’s underway.
+Carry the brief through previews. Blocked? Send the replay for a fix or decision. Check who took it. Continue independent work. Astra 6.3, keep the owner’s goal. At handoff show the next test running or blocked. Fable 5.2, `reconsider` if an owed test can start but hasn’t.
 
 Send the final take and constraints for [fresh review](../creative-review.md). Withhold edits and complaint. Recheck the complaint.
 
