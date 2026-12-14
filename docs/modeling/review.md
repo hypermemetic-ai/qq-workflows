@@ -16,6 +16,23 @@ Keep the output with the shot. Reuse it while the installed build, mesh, fold ma
 
 Include the last line with the draft and name any gap beside the preview. Say where the fighter works today. Include missing motion, shader or move support even when the mesh loads. Make clear what a yes would select and what still needs work. A rough study can go out as such. Keep the chosen look as the control. Measure frame time separately before proposing a visual compromise.
 
+### Checking a rendering change
+
+Before cutting detail, hold the mesh and replay fixed and isolate the expensive pass. For example, replacing surface shading with flat colour can reveal how much time shading takes. Measuring the cost of geometry needs a separate control.
+
+Use the project's performance record. Time release builds in both orders with the same startup, moves and view. On infer1 use `scripts/three-sen-cost` for GPU time. Check intervals separately with `THREE_SEN_FRAME_LOG` and GPU timing off. Keep startup, long intervals, competing work and repeats visible. Headless spacing measures the game loop.
+
+For a claim of unchanged pictures, compare every raw frame of the same replay. For regular v13 builds on infer1, run from the workflow checkout with a fresh output directory. Set `frames` to the length under review.
+
+```sh
+SLOT_GPU=share slot python3 -IB docs/modeling/fit_check.py pixels \
+  "$before" "$after" "$pack" "$replay" "$out" --stage starry-pass --frames "$frames"
+```
+
+This compares two distinct players at 1920×1080 and 120 Hz without shader substitutions. It saves input digests, logs and a hash per picture before encoding. Use `--dev DIR` for the same external motion assets on both builds. Otherwise each player uses its built-in moves. Repeat on the relevant lights, cameras, hands and actions, including overlap in motion. Keep the builds and controls fixed.
+
+Exit 0 means identical bytes on that run. Exit 3 locates the first difference, counting from one. Inspect the difference in play and take a proposed visual trade-off to the owner. Exit 2 means incomplete evidence. Report what matched and on which device. Matching images can preserve an existing fit problem. Take timings without the picture comparison running.
+
 ## Running an independent review
 
 Finish planned repairs and check the assembly in play before asking for [one fresh look](../creative-review.md). Ask how the figure stands and reads beside the design. Then bring back a stronger earlier example or a rejected version. What survived? What still misses?
