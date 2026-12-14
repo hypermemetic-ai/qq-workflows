@@ -124,6 +124,7 @@ class Support(unittest.TestCase):
                             (thread, json.dumps(ref), thread, instance))
 
         add_parent("lead")
+        add_parent("fable-only")
         add_parent("unrelated")
         del allowed["unrelated"]
         add_parent("moved", project="elsewhere")
@@ -153,7 +154,8 @@ class Support(unittest.TestCase):
                 return decision["permissionDecisionReason"]
 
         self.assertTrue(hook())  # No exception configured.
-        self.config["architectProfile"] = {"routedFableDelegates": allowed}
+        self.config["architectProfile"] = {"routedFableDelegates": allowed,
+                                           "routedFableOnly": ["fable-only", "unrelated", "moved"]}
         (self.home / "workflow-support/registry.json").write_text(json.dumps(self.config))
         for thread in ("unrelated", "moved", "worker", "delegated", "direct", "opus",
                        "archived", "deleted", "unbound"):
@@ -167,10 +169,18 @@ class Support(unittest.TestCase):
         for target in (None, {"model": fable["model"]}, {"providerInstanceId": "claudeAgent"},
                        dict(fable, providerInstanceId="direct"), dict(fable, model="claude-opus-5-5"),
                        dict(fable, driverKind="codex")):
-            with self.subTest(target=target):
-                self.assertTrue(hook(target=target))
+            for thread in ("lead", "fable-only"):
+                with self.subTest(thread=thread, target=target):
+                    self.assertTrue(hook(thread, target))
         self.assertIsNone(hook("unrelated", target=astra))
+        self.assertIsNone(hook("lead", target=astra))
         self.assertIsNone(hook())
+        self.assertIsNone(hook("fable-only"))
+        reason = hook("fable-only", astra)
+        self.assertIsNotNone(reason)
+        self.assertIn(fable["model"], reason)
+        self.assertIn(fable["providerInstanceId"], reason)
+        self.assertNotIn(astra["model"], reason)
         ahead = datetime.now(timezone.utc) + __import__("datetime").timedelta(minutes=9)
         self.assertIn(f"{ahead:%H:%M}Z", hook(task=f"Dispatched {ahead:%H:%M}Z: review the board."))
 
