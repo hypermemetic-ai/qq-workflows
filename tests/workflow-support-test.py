@@ -107,6 +107,73 @@ class Support(unittest.TestCase):
             self.assertIsNone(support.delegate_guard(event))
         self.assertIsNone(support.delegate_guard({"tool_name": "mcp__t3-code__t3_thread_send"}))
 
+    def test_routed_fable_delegation_requires_the_configured_active_parent(self):
+        fable = {"providerInstanceId": "claudeAgent", "model": "claude-fable-5-2"}
+        astra = {"providerInstanceId": "codex", "model": "gpt-6.3-astra"}
+        allowed = {}
+
+        def add_parent(thread, *, project="art", instance="claudeAgent", model=fable["model"],
+                       archived=None, deleted=None, native=None, **payload):
+            allowed[thread] = "art"
+            payload["modelSelection"] = {"model": model}
+            session = thread + "-session" if native is None else native
+            ref = {"nativeThreadRef": {"nativeId": session, "strength": "strong"}}
+            self.db.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,?,?)",
+                            (thread, deleted, json.dumps(payload), thread, archived, instance, project))
+            self.db.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?,?)",
+                            (thread, json.dumps(ref), thread, instance))
+
+        add_parent("lead")
+        add_parent("unrelated")
+        del allowed["unrelated"]
+        add_parent("moved", project="elsewhere")
+        add_parent("worker", lineage={"parentThreadId": "lead", "relationshipToParent": "subagent"})
+        add_parent("delegated", delegatedFrom={"threadId": "lead"})
+        add_parent("direct", instance="direct")
+        add_parent("opus", model="claude-opus-5-5")
+        add_parent("archived", archived="now")
+        add_parent("deleted", deleted="now")
+        add_parent("unbound", native="")
+        self.db.execute("""INSERT INTO orchestration_v2_projection_provider_threads
+                           VALUES ('lead',?,'old','claudeAgent')""",
+                        (json.dumps({"nativeThreadRef": {"nativeId": "old-session", "strength": "strong"}}),))
+        self.db.commit()
+
+        def hook(thread="lead", target=fable, session=None, task="Review the board."):
+            event = {"hook_event_name": "PreToolUse", "tool_name": "mcp__t3-code__delegate_task",
+                     "session_id": thread + "-session" if session is None else session,
+                     "tool_input": {"target": target, "task": task}}
+            result = subprocess.run([sys.executable, "-I", str(path), "hook"], input=json.dumps(event),
+                                    capture_output=True, text=True, env={**os.environ, "T3CODE_HOME": str(self.home),
+                                                                       "T3CODE_THREAD_ID": thread})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            if result.stdout:
+                decision = json.loads(result.stdout)["hookSpecificOutput"]
+                self.assertEqual("deny", decision["permissionDecision"])
+                return decision["permissionDecisionReason"]
+
+        self.assertTrue(hook())  # No exception configured.
+        self.config["architectProfile"] = {"routedFableDelegates": allowed}
+        (self.home / "workflow-support/registry.json").write_text(json.dumps(self.config))
+        for thread in ("unrelated", "moved", "worker", "delegated", "direct", "opus",
+                       "archived", "deleted", "unbound"):
+            with self.subTest(thread=thread):
+                self.assertTrue(hook(thread))
+        self.assertTrue(hook("unrelated", session="lead-session"))
+        self.assertTrue(hook("unbound", session=""))
+        for session in ("", "old-session", "unrelated-session"):
+            with self.subTest(session=session):
+                self.assertTrue(hook(session=session))
+        for target in (None, {"model": fable["model"]}, {"providerInstanceId": "claudeAgent"},
+                       dict(fable, providerInstanceId="direct"), dict(fable, model="claude-opus-5-5"),
+                       dict(fable, driverKind="codex")):
+            with self.subTest(target=target):
+                self.assertTrue(hook(target=target))
+        self.assertIsNone(hook("unrelated", target=astra))
+        self.assertIsNone(hook())
+        ahead = datetime.now(timezone.utc) + __import__("datetime").timedelta(minutes=9)
+        self.assertIn(f"{ahead:%H:%M}Z", hook(task=f"Dispatched {ahead:%H:%M}Z: review the board."))
+
     def test_a_worker_instruction_with_a_time_ahead_is_not_sent(self):
         now = datetime(2026, 12, 11, 6, 23, 30, tzinfo=timezone.utc)
         send = {"hook_event_name": "PreToolUse", "tool_name": "mcp__t3-code__t3_thread_send",
