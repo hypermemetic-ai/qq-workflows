@@ -271,7 +271,8 @@ def architect_passages(home, db, thread, session, profile):
 
 def actor_sources(home, db, config, bound, thread, session, lifecycle):
     sources = [source for source in config["seats"].get(bound, [])
-               if not source.get("seatOnly") or (lifecycle and thread == bound)]
+               if source.get("draftCheck") != "advisorOnly"
+               and (not source.get("seatOnly") or (lifecycle and thread == bound))]
     if lifecycle and config.get("architectProfile"):
         profile = config["architectProfile"]
         sources.extend(architect_passages(home, db, thread, session, profile))

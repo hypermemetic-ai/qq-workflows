@@ -1,0 +1,19 @@
+{
+  "version": "demo",
+  "role": "editor",
+  "stage": "handoff",
+  "task": "review a draft",
+  "layers": {
+    "guide": {"delivery": "injected", "basis": "source", "file": "guide.txt"},
+    "reminder": {"delivery": "injected", "basis": "rendered", "file": "reminder.txt"},
+    "review": {"delivery": "advisory", "missing": "private reviewer response unavailable"},
+    "runtime": {"delivery": "injected", "missing": "provider instructions unavailable"}
+  },
+  "decisions": {
+    "Who receives this draft?": {
+      "kind": "conflict",
+      "evidence": [["guide", "Send drafts to the entire team."], ["reminder", "Send private drafts only to the editor."]],
+      "resolution": "The private-draft exception applies here. Send only to the editor."
+    }
+  }
+}

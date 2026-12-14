@@ -186,6 +186,30 @@ class ReplyTest(unittest.TestCase):
             self.assertEqual(json.loads((self.folder/"state.json").read_text())["pending_findings"], [])
             send.assert_not_called()
 
+    def test_local_catch_can_be_reported_with_proceed_after_private_advice(self):
+        reporter = astra.CaseReporter(self.folder, "lead", advice_only=True)
+        self.snap["messages"] = [message(1, "Compare both sleeves with the original.")]
+        advice = "The right sleeve is missing. Compare it before sending the pair."
+        case = {"topic": "Right sleeve omitted from comparison",
+                "finding": "The owner asked for both sleeves. The draft showed only the left. "
+                           "The lead restored the right sleeve before delivery."}
+        self.invoke.side_effect = [
+            ("s", json.dumps({"reconsider": advice}), {}),
+            ("s", json.dumps({"proceed": "proceed", "workflow_case": case}), {})]
+        with patch.object(reporter, "enqueue") as send:
+            first = astra.review(self.folder, self.snap, "Lead", "Left only.", None, reporter=reporter)
+            self.assertEqual(first["reconsider"], advice)
+            send.assert_not_called()
+            result = astra.review(self.folder, self.snap, "Lead", "Both restored.", None, reporter=reporter)
+            self.assertEqual(self.invoke.call_args.args[2], "s")
+            self.assertEqual(set(result), {"proceed", "draft_path", "usage"})
+            send.assert_called_once()
+            packet = send.call_args.args[0]
+            self.assertEqual({key: packet[key] for key in case}, case)
+            self.assertNotIn(advice, json.dumps(packet))
+            self.assertIn("Optional workflow_case", self.payload["response_format"])
+            self.assertIn("incident evidence only", self.payload["response_format"])
+
     def test_claude_receives_advice_separately_from_wording(self):
         reporter = astra.CaseReporter(self.folder, "lead", advice_only=True, needs_writer=True,
                                       goal={"status":"unknown"})

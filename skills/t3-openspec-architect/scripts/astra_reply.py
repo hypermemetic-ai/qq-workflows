@@ -291,8 +291,9 @@ def read_state(path, reporter, snapshot, source):
                 reporter.enqueue(dict(
                     run=snapshot["thread"].get("activeRunId"), draft_path=str(source),
                     advisor="Helper", topic="Advisor state access denied",
-                    finding="Two reads of state.json failed before consultation. Check file ownership "
-                            "and access from the ordinary account. Preserve pending findings."))
+                    finding="Access to state.json was denied twice before consultation. "
+                            "No advice or completion verdict was produced. Any pending findings "
+                            "in that file remained unread."))
                 notice.touch()
             raise AdvisorStateDenied(
                 f"Cannot read {path}. Workflows report queued. No advice or completion verdict. "
@@ -519,7 +520,7 @@ class CaseReporter:
                        needs_writer=role == "advised-writer", local_only=inbox)
         if advice:
             for source in config.get("seats", {}).get(thread, []):
-                if source.get("draftCheck") is True:
+                if source.get("draftCheck") is True or source.get("draftCheck") == "advisorOnly":
                     try:
                         reporter.draft_checks.append(support.passage(source, body_only=True))
                     except (OSError, ValueError, KeyError) as exc:
@@ -897,11 +898,14 @@ def _review(folder, snapshot, architect, draft, command, *, consult=False, saved
             payload["question_responses"] = (
                 "A peer message can close a T3 question. Check that the reply answers it "
                 "before relying on a choice. Keep settled decisions.")
-        payload["response_format"] = "Return one JSON string field: " + ", ".join(sorted(allowed))
+        fields = ", ".join(sorted(allowed))
         topics = state.get("report_topics", []) if session else []
         if reporter:
-            payload["response_format"] += (". You may also include workflow_case with string fields "
-                                           "topic (a short stable incident name) and finding (up to 1600 characters).")
+            payload["response_format"] = (
+                f"Return one JSON object with exactly one primary string field from {fields}."
+                " Optional workflow_case object with two strings, topic (short stable incident name) "
+                "and finding (up to 1600 characters). Both case fields give incident evidence only. "
+                "Keep proposed fixes, checks and rules out of both.")
             try:
                 recent_topics = reporter.recent()[:8]
                 new_topics = [topic for topic in recent_topics if topic not in topics]
@@ -910,6 +914,8 @@ def _review(folder, snapshot, architect, draft, command, *, consult=False, saved
                 topics = recent_topics
             except (OSError, sqlite3.Error, ValueError):
                 pass
+        else:
+            payload["response_format"] = "Return one JSON string field: " + fields
         # After an interrupted append the session may already contain this draft.
         # Leave an unbound state so a retry can reconstruct it from the parent.
         pending = state.get("pending_findings", [])

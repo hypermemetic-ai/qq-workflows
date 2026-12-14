@@ -29,6 +29,8 @@ The workflow registry’s optional `architectProfile.delegation` passage points 
 
 Before replying, each project architect consults [Fable 5.2 high](../skills/t3-openspec-architect/references/art-advisor.md) once. Send the draft, decisive evidence and what continues. The architect decides. Codex leads use the installed `scripts/astra_reply.py --advise` with input on stdin and write their own replies. An existing Claude architect’s reply helper includes the advice. Workers and reviewers have no advisor step.
 
+The advisor challenges a proposed decision in time for the lead to act. Its separate private incident report carries evidence only, including consequential failures corrected locally. Workflows compares incidents and [tests changes](../skills/t3-openspec-architect/references/workflow-evaluation.md). Each domain lead delegates substantial separable execution early, stays available to the owner and checks the integrated result.
+
 Keep one goal for the whole requested outcome and how to demonstrate it. A preview can finish a preview request. Within a larger job, carry each pick or rejection into the next open part in the same turn. For example, once the owner chooses a sound, keep it fixed while testing the remaining sounds in the sequence. Respect a pause, blocker or decision reserved for the owner. Before marking the goal complete, add `--finish` to the usual consultation. Give evidence for each material concern and identify what remains open.
 
 The advisor normally sees the newest filed notes first. At completion the same space goes first to one open note per subject and part, newest first, then to earlier notes in the same order. A marked passage takes priority within a note. The packet can still omit concerns. Reconcile the brief with the owner's later words and decisions before closing.
@@ -215,8 +217,9 @@ checks verify activation.
 
 Send a workflow case through T3 to the destination returned by the installed
 architect skill's `scripts/workflow_support.py route`. Start the message with
-`[workflow case]`. Name the failing artifact, what the worker received and
-what the architect would try. On another host, use the linked destination
+`[workflow case]`. Name the intended outcome, what the worker received,
+the evidence and any local correction or outstanding risk. Leave proposed
+workflow changes out of the report. On another host, use the linked destination
 environment. Keep the message receipt. In the receiving seat, use
 `workflow_support.py cases --open` for the oldest open topics first. Use `cases --case ID` for one report or `cases` for the full history. To close one, supply the
 finding on stdin and run `workflow_support.py close --case MESSAGE_ID` with one of these outcomes.
@@ -241,7 +244,13 @@ and completion. Only the anchored lines travel to the advisor. Changing or
 removing the check retires the previous advice and session on the next call.
 The lead still decides and checks any changes made after consultation.
 
-Private advisor cases enter this same inbox with an advisor incident ID and a pointer to the source draft on the reporting host. Reports with the same topic from one seat collapse into one case until it is delivered. A later report under a delivered topic arrives as a new case marked with its occurrence number, so a repeat is never dropped. The advisor can report from either the writing or consultation path. Local recommendations, technical disagreements and routine fixes can stay within their project.
+When the project already records a decision made in a different conversation,
+`draftCheck: "advisorOnly"` gives that passage just to the named lead's
+advisor. Cite the owner, date and scope in the passage. It adds nothing to
+the lead reminder or worker brief. Remove the entry when superseded or when
+the advisor's own context covers it.
+
+Private advisor cases enter this same inbox with an advisor incident ID and a pointer to the source draft on the reporting host. Identical pending findings under one topic from a seat collapse into one case. Different evidence, including a correction while the first report is in transit, gets a separate ID under the same topic. The occurrence number counts reports, which may describe the same incident. A new report after delivery also gets a new ID. The advisor can report from either the writing or consultation path. Local recommendations, technical disagreements and routine fixes can stay within their project.
 
 The receiving timer stores each advisor report by ID in the private case journal before acknowledging the source. The two timer lanes share one notification lock. A busy architect gets one combined notice when idle, or at the next drain after ten minutes without a fresh owner message. An outstanding queue entry or question defers that notice. Failed sends retry against T3 receipts. Direct messages still go straight to the architect. A notice never closes a case.
 

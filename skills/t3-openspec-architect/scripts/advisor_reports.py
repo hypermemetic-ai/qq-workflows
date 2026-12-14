@@ -89,16 +89,22 @@ def enqueue(home, thread, run, draft_path, topic, finding, *, advisor="Astra"):
                   draft=limited(str(draft_path), 4096), topic=topic, finding=limited(finding, 4000))
     with closing(outbox(home)) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        # Reports of one incident collapse until it is delivered. The same name
-        # after delivery is a new occurrence, and the inbox must receive it.
-        handed = sum(1 for (name,) in db.execute(
-            "SELECT topic FROM reports WHERE thread=? AND delivered=1", (packet["thread"],))
-            if incident(name) == incident(topic))
-        if handed:
-            packet["occurrence"] = handed + 1
-        key = identity(packet["environment"], packet["thread"], topic, handed + 1)
-        db.execute("""INSERT INTO reports(id, thread, topic, packet) VALUES (?, ?, ?, ?)
-                      ON CONFLICT(id) DO NOTHING""", (key, packet["thread"], topic, json.dumps(packet)))
+        # A pending packet may already be in transit. Never overwrite it with
+        # a correction. Only collapse an identical pending finding.
+        occurrence = 1
+        for key, name, pending in db.execute(
+                "SELECT id, topic, CASE WHEN delivered=0 THEN packet END FROM reports WHERE thread=?",
+                (packet["thread"],)):
+            if incident(name) != incident(topic):
+                continue
+            if pending and json.loads(pending)["finding"] == packet["finding"]:
+                return key
+            occurrence += 1
+        if occurrence > 1:
+            packet["occurrence"] = occurrence
+        key = identity(packet["environment"], packet["thread"], topic, occurrence)
+        db.execute("INSERT INTO reports(id, thread, topic, packet) VALUES (?, ?, ?, ?)",
+                   (key, packet["thread"], topic, json.dumps(packet)))
     return key
 
 
@@ -172,7 +178,7 @@ def format_report(inbox, packet, source):
               f"\nRun: {limited(packet['run'], 512) if packet['run'] is not None else 'unavailable'}"
               f"\nSource draft (on reporting host): {limited(packet['draft'], 4096)}"
               f"\nTopic: {topic}"
-              + (f"\nOccurrence: {occurrence} (earlier reports under this topic were delivered)"
+              + (f"\nOccurrence: {occurrence}"
                  if occurrence > 1 else "")
               + f"\nFinding: {limited(packet['finding'], 4000)}")
     return report
