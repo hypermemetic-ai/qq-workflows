@@ -6,7 +6,7 @@ Before posing, [run `card.py first-play`][reach]. Check clear miss travel and bo
 
 Resolve [Rule 6](rules.md) with Logic before review.
 
-Check setup, [angles] and in-betweens. [Short on block? Check both sides][block]. [Test stops and links][links].
+Check setup, [angles] and in-betweens. [Check contact on each outcome][contact]. [Test stops and links][links].
 
 Reuse reconstruction. Source changed? Recheck tracks.
 
@@ -30,7 +30,7 @@ Save source, replay and fit version. Check fit, HUD, decoded cues, touches and i
 [film]: reference-review.md#frames-only
 [reach]: reference-review.md#where-does-the-reach-come-from
 [angles]: reference-review.md#compare-across-angles
-[block]: reference-review.md#short-on-block
+[contact]: reference-review.md#where-does-the-blow-land
 [links]: reference-review.md#between-blows
 [onset]: reference-review.md#when-does-the-blow-register
 [catch]: reference-review.md#interrupting-a-move
