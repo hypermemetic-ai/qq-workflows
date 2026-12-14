@@ -36,6 +36,53 @@ def flags(data, outcome='hit', seat=1):
 
 
 class ReturnMotion(unittest.TestCase):
+    def test_guard_restarts_the_whole_trunk_on_both_seats(self):
+        # A relative arm test sees no change when the whole upper body rises.
+        for outcome in ("hit", "guarded"):
+            for seat in (1, 2):
+                d = take(outcome, seat)
+                for i, row in enumerate(d["rows"][38:], 1):
+                    for j in ["pelvis", "chest", *check.LIMBS]:
+                        row["b"]["joints"][j][2] += .004 * min(i, 6)
+                self.assertIn("guard surge g48-53 mm per 6 ticks pelvis 0.0/24.0/0.0",
+                              flags(d, outcome, seat))
+
+    def test_continuous_rise_and_contact_are_not_restarts(self):
+        d = take()
+        for i, row in enumerate(d["rows"][12:]):
+            for j in ["pelvis", "chest", *check.LIMBS]:
+                row["b"]["joints"][j][2] = -.15 + .004 * min(i, 36)
+        self.assertEqual("", flags(d))
+
+    def test_support_changes_before_landing(self):
+        d = take()
+        for row in d["rows"][31:39]:
+            row["a"]["soles"][1] = .055
+        for row in d["rows"][35:45]:
+            row["a"]["soles"][0] = .0288
+        self.assertIn("both soles clear g45-48 peak 28.8", flags(d))
+        d["rows"][35]["a"]["soles"][0] = 0.
+        self.assertIn("both soles clear g46-48", flags(d))
+
+    def test_grounded_transfer_and_preexisting_flight(self):
+        for soles in (
+            [(0, 30), (0, 0), (20, 0)],  # ordinary step
+            [(0, 30), (12, 30), (0, 30)],  # same foot
+            [(0, 0), (30, 30), (0, 0)],  # jump
+            [(30, 10), (12, 30), (20, 0)],  # already airborne at release
+        ):
+            self.assertEqual([], list(check.support_gaps(soles, 1)))
+        self.assertEqual([(1, 1, 12)], list(check.support_gaps([(30, 0), (30, 12), (0, 30)], 1)))
+
+    def test_backdash_and_hit_flight_before_release(self):
+        for outcome, action in (("miss", "Backdash"), ("hit", "Hitstun")):
+            d = take(outcome)
+            for i in range(12, 38):
+                b = d["rows"][i]["b"]
+                b.update(action=action, move="flight", at=i-12)
+                b["soles"] = [.03 if i >= 18 else 0., .02 if i < 25 else 0.]
+            self.assertEqual("", flags(d, outcome))
+
     def test_early_climb_in_both_versions_despite_a_clean_return(self):
         d = take('guarded')
         for i, row in enumerate(d['rows'][12:]):

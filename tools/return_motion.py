@@ -122,6 +122,32 @@ def block_return(rows, start, points, speed):
     return " | ".join(parts)
 
 
+def support_gaps(soles, free):
+    """Locate a change of supporting foot with neither sole down in between."""
+    for i, end in runs(k for k in range(free, len(soles)) if min(soles[k]) > FLOOR):
+        if not i or end + 1 == len(soles):
+            continue
+        before = [s <= FLOOR for s in soles[i-1]]
+        after = [s <= FLOOR for s in soles[end+1]]
+        if sum(before) == sum(after) == 1 and before != after:
+            yield i, end, max(min(soles[k]) for k in range(i, end+1))
+
+
+def guard_pulse(speed, soles, start, guard):
+    """Find a second whole-body movement that arm paths relative to the chest can hide."""
+    if guard - 6 <= start or any(max(s) > FLOOR for s in soles[guard:guard+6]):
+        return
+    paths = {}
+    for joint in ("pelvis", "chest"):
+        v = speed[joint]
+        before, entry, after = (sum(v[i:i+6]) for i in (guard-6, guard, guard+6))
+        idle = max(sum(v[i:i+6]) for i in range(len(v)-TAIL, len(v)-5))
+        if entry <= max(6, 2 * max(before, after, idle)):
+            return
+        paths[joint] = f"{before:.1f}/{entry:.1f}/{after:.1f}"
+    return " ".join(f"{j} {path}" for j, path in paths.items())
+
+
 def catch_motion(rows, who, start, free, walking, incoming):
     """Trace floor paths in world space and isolated changes against the torso."""
     s = [row[who] for row in rows]
@@ -158,6 +184,12 @@ def catch_motion(rows, who, start, free, walking, incoming):
             raise ValueError("no settled torso after locomotion")
 
     flags, lifts = [], []
+    if not walking:
+        for i, end, peak in support_gaps(soles, free):
+            flags.append(f"both soles clear g{tick(i)}-{tick(end)} peak {peak:.1f}")
+        pulse = guard_pulse(speed, soles, start, guard)
+        if pulse:
+            flags.append(f"guard surge g{tick(guard)}-{tick(guard+5)} mm per 6 ticks {pulse}")
     for n, side in enumerate("lr"):
         foot, knee = feet[n], "shin_" + side
         air = list(runs(i for i in range(start, len(s)) if soles[i][n] > FLOOR))
@@ -349,7 +381,7 @@ def main(argv=None):
     if len(origins) > 1:
         print("UNKNOWN mixed checkout, rules or replay provenance")
         return 2
-    print("Review the marked ticks against planned steps. Judge the full motion in play.")
+    print("Check the marked ticks in the full exchange. These traces cannot establish feel at speed.")
     return 2 if 2 in statuses else max(statuses)
 
 
