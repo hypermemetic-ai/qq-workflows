@@ -8,10 +8,12 @@ import math
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 from urllib.parse import quote
 
 
@@ -580,6 +582,117 @@ def skin_scan(args):
     print(json.dumps(summary))
 
 
+def raw_frames(argv, stream):
+    """Read the player's pre-encode pipe. Only the two child processes see this encoder."""
+    if (len(argv) < 15 or argv[:7] != ['-nostdin', '-loglevel', 'error', '-y', '-f', 'rawvideo', '-pix_fmt']
+            or argv[7] not in ('bgra', 'rgba')
+            or argv[8:14] != ['-s', '1920x1080', '-framerate', '120', '-i', '-']):
+        raise ValueError("Expected raw four-channel 1080p at 120 Hz")
+    with Path(argv[-1]).open('x', encoding='ascii') as out:
+        print('1920x1080', argv[7], file=out)
+        size = 1920 * 1080 * 4
+        i = 0
+        while data := stream.read(size):
+            if len(data) != size:
+                raise ValueError("Partial raw picture")
+            i += 1
+            print(i, hashlib.sha256(data).hexdigest(), file=out)
+
+
+def picture_trace(path, frames):
+    log = path.with_suffix('.log').read_text()
+    gpu = re.findall(r'^gpu: (.+)$', log, re.M)
+    if (len(gpu) != 1 or 'display: none (headless); 120 fps' not in log
+            or 'THREE_SEN_PERF_SUB' in log
+            or re.findall(r'^video: (\d+) pictures to (.+) \(.+\)$', log, re.M) != [(str(frames), str(path))]
+            or re.findall(r'^exited at tick (\d+);', log, re.M) != [str(frames)]):
+        raise ValueError(f"Unconfirmed replay in {path.with_suffix('.log')}")
+    header, *rows = path.read_text(encoding='ascii').splitlines()
+    if (header not in ('1920x1080 bgra', '1920x1080 rgba') or len(rows) != frames
+            or not all(re.fullmatch(f'{i} [a-f0-9]{{64}}', row) for i, row in enumerate(rows, 1))):
+        raise ValueError(f"Invalid or incomplete picture sequence in {path}")
+    return (gpu[0], header), rows
+
+
+def replay_inputs(players, pack, replay, dev):
+    files = [*players, replay]
+    files.extend(pack/name for name in ('fighter.mesh', 'folds_rest.tex', 'folds_bent.tex',
+                                        'guard.cast', 'digit-mask.bin', 'reach.dat', 'fall.dat'))
+    if dev:
+        assets = dev/'assets'
+        if not (assets/'fighter/poses/guard.json').is_file():
+            raise ValueError("Expected a motion directory with assets/fighter/poses/guard.json")
+        for p in sorted(assets.rglob('*')):
+            if p.is_dir() and p.is_symlink():
+                raise ValueError(f"Cannot track a linked subdirectory: {p}")
+            if not p.is_dir():
+                files.append(p)
+    return {str(p): digest(p) for p in files}
+
+
+def replay_pixels(args):
+    """Compare two regular v13 builds on one fixed input, independently of timings."""
+    card = os.environ.get('SLOT_GPU_CARD')
+    if not card or os.environ.get('SLOT_GPU_HELD') != card:
+        raise ValueError("Run pixels under a slot GPU grant")
+    if os.environ.get('THREE_SEN_PERF_SUB') or os.environ.get('THREE_SEN_PERF_SKIP'):
+        raise ValueError("Use regular builds without performance overrides")
+    if args.frames < 1:
+        raise ValueError("Supply the expected number of pictures")
+    players = [p.resolve(strict=True) for p in (args.before, args.after)]
+    pack, replay = args.pack.resolve(strict=True), args.input.resolve(strict=True)
+    mesh_bones(pack/'fighter.mesh')
+    dev = args.dev.resolve(strict=True) if args.dev else None
+    out = args.out.resolve()
+    common = ['--mesh', str(pack), '--headless', '--gpu', card, '--no-title', '--no-links',
+              '--fps', '120', '--size', '1920x1080', '--replay', str(replay),
+              '--press', f'{args.frames}:Quit']
+    if dev:
+        common.extend(['--dev', str(dev)])
+    settings = {}
+    if args.stage != 'default':
+        settings['THREE_SEN_STAGE'] = args.stage
+    if args.view:
+        vector(args.view, 6)
+        settings['THREE_SEN_VIEW'] = ','.join(map(str, args.view))
+    inputs = replay_inputs(players, pack, replay, dev)
+    if inputs[str(players[0])] == inputs[str(players[1])]:
+        raise ValueError("Use two different builds")
+    out.mkdir()
+    manifest = dict(players=list(map(str, players)), arguments=common, settings=settings,
+                    stage=args.stage, substitutions=None, sha256=inputs)
+    (out/'inputs.json').write_text(json.dumps(manifest, indent=2)+'\n')
+    samples = []
+    for label, player in zip(('before', 'after'), players):
+        trace = out/(label+'.frames')
+        with tempfile.TemporaryDirectory() as tmp:
+            encoder = Path(tmp)/'ffmpeg'
+            command = shlex.join([sys.executable, '-IB', str(Path(__file__).resolve()), '_raw'])
+            encoder.write_text(f'#!/bin/sh\nexec {command} "$@"\n')
+            encoder.chmod(0o700)
+            env = {k: v for k, v in os.environ.items() if not k.startswith(
+                ('THREE_SEN_', 'JU_', 'DISPLAY', 'WAYLAND_DISPLAY', 'XDG_'))}
+            env.update(settings, PATH=tmp+os.pathsep+os.environ['PATH'], THREE_SEN_VIDEO_CODEC='libx264',
+                       THREE_SEN_DEV_SOCKET=tmp+'/player', XDG_RUNTIME_DIR=tmp,
+                       XDG_CONFIG_HOME=tmp, XDG_DATA_HOME=tmp, XDG_CACHE_HOME=tmp,
+                       SDL_AUDIODRIVER='dummy', SDL_AUDIO_DRIVER='dummy')
+            with trace.with_suffix('.log').open('x') as log:
+                subprocess.run([player, *common, '--video', trace], env=env, check=True,
+                               stdout=log, stderr=subprocess.STDOUT, timeout=900)
+        samples.append(picture_trace(trace, args.frames))
+        if replay_inputs(players, pack, replay, dev) != inputs:
+            raise ValueError("Replay inputs changed during comparison")
+    (setup, old), (other, new) = samples
+    if setup != other:
+        raise ValueError("GPU or raw format changed")
+    changed = [i for i, (a, b) in enumerate(zip(old, new), 1) if a != b]
+    if changed:
+        print(f"DIFFERENT {len(changed)} of {args.frames} pictures. First at {changed[0]} (one-based).")
+        return 3
+    print(f"IDENTICAL {args.frames} pre-encode pictures on this replay. {setup[0]} {setup[1]}")
+    return 0
+
+
 def game_check(pack, raw, home):
     """Run the two infer1 probes independently, using the installed player throughout."""
     assets = home/'.local/share/3sen-assets'
@@ -655,6 +768,8 @@ def game_check(pack, raw, home):
 
 
 def run(args):
+    if args.command == 'pixels':
+        return replay_pixels(args)
     if args.command == 'game':
         return game_check(args.pack, args.input, Path.home())
     if args.command == 'stance':
@@ -702,6 +817,13 @@ def main():
     game = cmd.add_parser('game', help='check the installed 3SEN loader and triangle count on infer1')
     game.add_argument('pack', type=Path, help='exact directory supplied to --mesh')
     game.add_argument('input', type=Path, help='known working raw --replay input for the installed game')
+    pixels = cmd.add_parser('pixels', help='compare two v13 players on one 1080p replay under slot')
+    for name in ('before', 'after', 'pack', 'input', 'out'):
+        pixels.add_argument(name, type=Path)
+    pixels.add_argument('--frames', required=True, type=int)
+    pixels.add_argument('--stage', required=True, choices=['default', 'starry-pass', 'lacquer-room'])
+    pixels.add_argument('--dev', type=Path, help='one fixed set of motion assets for both builds')
+    pixels.add_argument('--view', nargs=6, type=float, help='fixed x y z yaw pitch distance')
     guard = cmd.add_parser('stance', help='measure idle or compare final returns on v13 traces')
     guard.add_argument('fit', type=Path, help='120 Hz .fit with a sibling .cam')
     guard.add_argument('--mesh', type=Path, required=True, help='same fighter.mesh for both takes')
@@ -746,9 +868,12 @@ def main():
     show.add_argument('--strength', nargs=3, action='append', metavar=('LABEL','EARLIER','VIEW'), default=[])
     try:
         return run(cli.parse_args())
-    except (ValueError, KeyError, OSError, TypeError, AttributeError, struct.error) as exc:
+    except (ValueError, KeyError, OSError, TypeError, AttributeError, struct.error, subprocess.SubprocessError) as exc:
         cli.error(f"Unchecked comparison. {exc}")
 
 
 if __name__ == '__main__':
+    if sys.argv[1:2] == ['_raw']:
+        raw_frames(sys.argv[2:], sys.stdin.buffer)
+        raise SystemExit(0)
     raise SystemExit(main())

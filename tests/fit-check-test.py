@@ -1,9 +1,11 @@
 """Offline regression tests for the shared fitting comparison."""
 import base64
+import argparse
 from contextlib import redirect_stdout
 import importlib.util
-from io import StringIO
+from io import BytesIO, StringIO
 import json
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -357,6 +359,91 @@ class InstalledGame(unittest.TestCase):
         self.assertNotIn('rejects mesh', line)
         with self.assertRaisesRegex(ValueError, 'changed during comparison'):
             self.check(10, change=True)
+
+
+class ReplayPixels(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location('fit_check', SCRIPT)
+        self.fit = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.fit)
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.trace = self.root/'test.frames'
+        self.log = self.trace.with_suffix('.log')
+        self.report = ('gpu: card\ndisplay: none (headless); 120 fps\n'
+                       f'video: 2 pictures to {self.trace} (libx264)\nexited at tick 2;\n')
+        self.frames = '1920x1080 bgra\n1 '+'a'*64+'\n2 '+'b'*64+'\n'
+
+    def test_pipe_counts_full_raw_pictures_only(self):
+        argv = ('-nostdin -loglevel error -y -f rawvideo -pix_fmt bgra -s 1920x1080 '
+                '-framerate 120 -i - -pix_fmt yuv420p').split()+[str(self.trace)]
+        picture = bytes(1920*1080*4)
+        for index, bad in [(7,'rgb'), (9,'1280x720'), (11,'60')]:
+            with self.assertRaises(ValueError):
+                self.fit.raw_frames(argv[:index]+[bad]+argv[index+1:], BytesIO())
+        with self.assertRaisesRegex(ValueError, 'Partial'):
+            self.fit.raw_frames(argv, BytesIO(picture[:-1]))
+        self.trace.unlink()
+        self.fit.raw_frames(argv, BytesIO(picture+picture))
+        self.log.write_text(self.report)
+        setup, rows = self.fit.picture_trace(self.trace, 2)
+        self.assertEqual(setup, ('card', '1920x1080 bgra'))
+        self.assertEqual(rows[0][2:], rows[1][2:])
+        with self.assertRaises(FileExistsError):
+            self.fit.raw_frames(argv, BytesIO())
+
+    def test_bad_order_count_and_unmatched_logs(self):
+        self.log.write_text(self.report)
+        for data in (self.frames[:-3], self.frames.replace('2 ', '1 '), self.frames+'\n',
+                     self.frames.replace('bgra', 'rgb')):
+            self.trace.write_text(data)
+            with self.assertRaises(ValueError):
+                self.fit.picture_trace(self.trace, 2)
+        self.trace.write_text(self.frames)
+        for log in (self.report.replace('test.frames', 'other.frames'),
+                    self.report.replace('2 pictures', '3 pictures'), self.report.replace('tick 2', 'tick 3'),
+                    self.report+'perf: THREE_SEN_PERF_SUB: stale', self.report*2):
+            self.log.write_text(log)
+            with self.assertRaises(ValueError):
+                self.fit.picture_trace(self.trace, 2)
+
+    def compare(self, change=''):
+        before, after, replay = [self.root/name for name in ('before','after','replay')]
+        for p in (before, after, replay):
+            p.write_text(p.name)
+        for name in ('folds_rest.tex', 'folds_bent.tex', 'guard.cast', 'digit-mask.bin', 'reach.dat', 'fall.dat'):
+            (self.root/name).touch()
+        (self.root/'fighter.mesh').write_bytes(struct.pack('<4sIIIB4sBB6f20x', b'3SNM', 13, 1, 1,
+                                                         4, b'head', 0, 0, 1, 0, 0, 1, 0, 1))
+        args = argparse.Namespace(before=before, after=after, pack=self.root, input=replay, dev=None,
+                                  stage='default', view=None, frames=2, out=self.root/('out'+change))
+        def play(cmd, **kwargs):
+            self.assertIn('--headless', cmd)
+            self.assertNotIn('DISPLAY', kwargs['env'])
+            out = cmd[-1]
+            report, frames = self.report.replace(str(self.trace), str(out)), self.frames
+            if cmd[0] == after:
+                if change == 'gpu':
+                    report = report.replace('card', 'other')
+                if change == 'format':
+                    frames = frames.replace('bgra', 'rgba')
+                if change == 'pixel':
+                    frames = frames.replace('b'*64, 'd'*64)
+                if change == 'input':
+                    replay.write_text('changed')
+            kwargs['stdout'].write(report)
+            out.write_text(frames)
+        with patch.dict(os.environ, SLOT_GPU_CARD='card', SLOT_GPU_HELD='card', THREE_SEN_PERF_SUB='',
+                        THREE_SEN_PERF_SKIP=''), patch.object(subprocess, 'run', play), redirect_stdout(StringIO()):
+            return self.fit.replay_pixels(args)
+
+    def test_comparison_distinguishes_different_and_unknown(self):
+        self.assertEqual(self.compare(), 0)
+        self.assertEqual(self.compare('pixel'), 3)
+        for reason in ('input','format','gpu'):
+            with self.assertRaises(ValueError):
+                self.compare(reason)
 
 
 class Stance(unittest.TestCase):

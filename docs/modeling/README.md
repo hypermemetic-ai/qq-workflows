@@ -12,7 +12,7 @@ For a new look, try a sketch first. If a game inspired it, study what creates th
 
 For a fitted outfit, pose cut, [raw drape] and real cloth alike. Check panel edits. Trace folds, [both edges], [chosen parts], belt and seams. Fix the first loss. Check limbs in cuffs.
 
-Check [layers] near and at delivery size. Show losses, limits and timings.
+Check [layers] close and as sent. Show losses, limits, [time and pixels].
 
 [Compare poses] to last shown and reviewed. Stiff? Check breath and return.
 
@@ -28,6 +28,7 @@ Pose the rig. Fix fit or attachments. Test drape and counterpose. Stop cloth wit
 [Batch finished trials]: blender-tools.md#saving-finished-trial-packs
 [raw drape]: blender-tools.md#what-shapes-the-fold
 [layers]: review.md#flat-cloth
+[time and pixels]: review.md#checking-a-rendering-change
 [both edges]: review.md#judging-the-assembled-outfit
 [chosen parts]: review.md#chosen-parts-belt-and-seams
 [Compare poses]: review.md#comparing-a-fitting
