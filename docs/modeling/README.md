@@ -18,7 +18,7 @@ Picks? [run fit_check.py game]. Test T480 at 60 fps for a full match. Check stag
 
 Reuse packs. Verify shaders. [Batch finished trials].
 
-[Pin fit and motion]. Match player and flags. Scan both bodies. Tag inner cloth. [Trace skin by bone and motion]. [Track width through return].
+[Pin fit and motion]. Match player and flags. Scan both bodies. Tag inner cloth. [Trace skin by bone and motion]. [Track cloth and skin through return].
 
 Test drape and counterpose. Stop cloth with the body and preserve chosen exceptions.
 
@@ -34,7 +34,7 @@ When the fit fails, check whether to change the pose, refit or reattach.
 [Compare poses]: review.md#comparing-a-fitting
 [Pin fit and motion]: review.md#the-inexpensive-handoff
 [Trace skin by bone and motion]: review.md#visible-skin-in-motion
-[Track width through return]: ../../tools/cloth_section.py
+[Track cloth and skin through return]: review.md#does-the-garment-change-size
 
 ## At the bench
 
