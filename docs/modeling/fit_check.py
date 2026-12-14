@@ -294,6 +294,23 @@ def tagged_shader(source, layer=None):
     return shader.replace(target, replacement)
 
 
+def check_substitutions(log, source, shaders):
+    """Check one run against its planned, single-use edits in file order."""
+    report = log.read_text(encoding='utf8')
+    headers = [line for line in report.splitlines() if 'THREE_SEN_PERF_SUB:' in line]
+    if headers != [f'perf: THREE_SEN_PERF_SUB: {len(shaders)} substitutions from {source}']:
+        raise ValueError(f"Expected one load of {source} with {len(shaders)} edits. Got {headers}")
+    expected = {f'perf: substitution {i} applied 1 times to the {shader} shader'
+                for i, shader in enumerate(shaders)}
+    for line in report.splitlines():
+        if line.startswith('perf: substitution '):
+            if line not in expected:
+                raise ValueError(f"Unexpected or repeated edit: {line}")
+            expected.remove(line)
+    if expected:
+        raise ValueError("Missing edits: " + ", ".join(sorted(expected)))
+
+
 def capture_log(clip, path, substitution, frames):
     log = (path or clip.with_suffix('.log')).read_text(encoding='utf8')
     tags = re.findall(r'^perf: THREE_SEN_PERF_SUB: \d+ substitutions from (.+)$', log, re.M)
@@ -768,6 +785,11 @@ def game_check(pack, raw, home):
 
 
 def run(args):
+    if args.command == 'substitutions':
+        check_substitutions(args.log, args.source, args.shaders)
+        for index, shader in enumerate(args.shaders):
+            print(f"{index} applied once to {shader}")
+        return 0
     if args.command == 'pixels':
         return replay_pixels(args)
     if args.command == 'game':
@@ -814,6 +836,10 @@ def run(args):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cmd = cli.add_subparsers(dest='command', required=True)
+    subs = cmd.add_parser('substitutions', help='verify one shader match per planned edit')
+    subs.add_argument('log', type=Path)
+    subs.add_argument('source', help='exact path passed to THREE_SEN_PERF_SUB on the player host')
+    subs.add_argument('shaders', nargs='+', help='expected shader labels in substitution file order')
     game = cmd.add_parser('game', help='check the installed 3SEN loader and triangle count on infer1')
     game.add_argument('pack', type=Path, help='exact directory supplied to --mesh')
     game.add_argument('input', type=Path, help='known working raw --replay input for the installed game')

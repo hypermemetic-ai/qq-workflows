@@ -16,9 +16,9 @@ Check [layers] close and as sent. Show losses, limits, [time and pixels].
 
 [Compare poses] to last shown and reviewed. Stiff? Check breath and return.
 
-For picks, [run fit_check.py game]. Test T480 at 60 fps.
+Picks? [run fit_check.py game]. Test T480 at 60 fps.
 
-Reuse packs for shaders. [Batch finished trials].
+Reuse packs. Verify shaders. [Batch finished trials].
 
 [Pin fit and motion overrides]. Scan both bodies. Tag inner cloth. [Trace skin by bone and motion]. [Track width through return].
 

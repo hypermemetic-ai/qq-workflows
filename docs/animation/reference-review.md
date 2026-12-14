@@ -197,7 +197,17 @@ python3 -IB tools/return_motion.py --action Shove --miss-active 16 \
   --miss miss-p1.json miss-p2.json --extra miss turn-p1.json turn-p2.json
 ```
 
-Repeat `--extra OUTCOME P1 P2` for each additional route shown. Use a separate set for a string stopped earlier. Match the rows to the cut and its inputs. The same directory can contain different builds. Record an uninterrupted return through at least 40 quiet guard ticks. Check the first legal follow-up separately.
+Repeat `--extra OUTCOME P1 P2` for each additional route, including misses against a sidestep. Use a separate set for a string stopped earlier. Match the rows to the cut and its inputs. The same directory can contain different builds. Record an uninterrupted return through at least 40 quiet guard ticks.
+
+At each exit, compare waiting with each legal first input from the same played history. Check each fighter on their own first free tick in both seats. Use the input trace to confirm the tick. For example, if the blocker can act at g120, run
+
+```sh
+python3 -IB tools/return_motion.py handoff --body b --tick 120 \
+  --wait guard-p1.json guard-p2.json \
+  --start WalkForward walk-p1.json walk-p2.json --start Jab jab-p1.json jab-p2.json
+```
+
+Use `a` for the attacker. Repeat `--start` for other actions. The waiting take must enter Stand and the named reply must start on that tick. Report untested branches. Check the printed ankle steps and their separation from waiting, even with both soles down. Exit 3 flags a foot moving over 10 mm and ending over 10 mm from waiting with game position fixed, or both feet doing so even in motion. Inspect the weight transfer through the next plant. Keep a deliberate step. Fix a reset to different foot marks. A delayed input or a return that skips Stand needs a separate trace.
 
 Recheck [the catch](#establish-the-motion) and release together after either changes. Mark full cover, when the hands part and how they settle with the body. Match crouch release separately. Check that the clip includes the rise. A guard can open too quickly even below the one-tick limit in rule 7.
 
