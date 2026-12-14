@@ -1,5 +1,13 @@
 # From first viewing to a played comparison
 
+## Which drawing is this?
+
+When a move comes up in the owner’s order, identify the take that supplies the action. Record the source, the model that drew it and the chosen reference in the move notebook. Check the original keys against the take in play. A recent guard transfer, retiming or new reaction can leave the entire strike intact. Trace an unknown source before claiming a redraw.
+
+For an inherited pre-6.3 drawing, start again from the chosen reference. Keep the approved decisions, test inputs and old take for comparison. If the owner wants to choose between references, show those performances together before drawing. Label any old take used to diagnose a problem.
+
+Separate the gameplay decision from what the drawing can do. For example, keep the agreed first free tick. On the new motion, measure where the foot is on that tick, follow it through the plant and try the first reply in both seats. A previous clearance measurement belongs to the take that produced it. If the new motion conflicts with the rule, show Logic the replay and the cost of changing either.
+
 ## Establish the motion
 
 What should the comparison settle? If the owner wants to see it, share the matched plays before choosing a pose. Give the reviewer the same comparison. Keep any cases still missing in the brief.
