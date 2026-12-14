@@ -1,6 +1,6 @@
 # Animation from reference to play
 
-Start from our fighter’s guard. Keep owner choices and reference rhythm, weight and travel. Show requested comparisons before posing. [Vary defenders, same blow][views]. Watch at 1×. [Step in order][film].
+Start from our fighter’s guard. [Trace the drawing][origin]. Redraw pre-6.3 moves from the chosen reference. Keep owner choices and reference rhythm, weight and travel. Show requested comparisons before posing. [Vary defenders, same blow][views]. Watch at 1×. [Step in order][film].
 
 Before posing, [run `card.py first-play`][reach]. Check clear miss travel. [Match footwork and weight to reference][return]. Fix failed beats.
 
@@ -8,24 +8,26 @@ Resolve [Rule 6](rules.md) with Logic before review.
 
 Check setup, [angles] and in-betweens. [Check contact on each outcome][contact]. [Test stops and links][links].
 
-Reuse reconstruction. Source changed? Recheck tracks.
+Reuse tracks. Recheck if source changes.
 
-Show intent early and mark the peak. Check Rule 10 [onset] on hit, counter and guard without effects. Compare cover at touch, pictures +1–4 and release with both references, all heights and seats. [Trace interruptions][catch] from the incoming pose, feet included.
+Show intent early and mark the peak. Check Rule 10 [onset] without effects on hit, counter and guard. Compare cover at touch, +1–4 and release, both references, all heights and seats. [Trace interrupts][catch] from the incoming pose, feet included.
 
-At 1× [does the effect register][flash] before the trail? Check game audio. [Map contacts][cut] (contact_cut.py). Keep even spacing.
+At 1× check [effect before trail][flash] and audio. [Map contacts][cut] (contact_cut.py). Keep even spacing.
 
-Check current fit, overrides and HUD (v13 preview_source.py). New model or stance? [Trace both returns][stance]. Resolve shared failures. Move, stance or contact edit? [Test the stop and each input from one close guard][entry]. Trace cloth width from guard to return (cloth_section.py).
+Check fit, overrides, HUD (v13 preview_source.py). New model or stance? [Trace both returns][stance]. Fix shared faults. Move, stance or contact edit? [Test stop and each input from one close guard][entry]. Trace cloth width through return (cloth_section.py).
 
 Plan steps. Before showing, [test preview rules][links]. Run [return_motion.py][return] both seats. Compare first inputs to waiting. Fix shuffles and resets through idle. Show who’s free first. Let recovery flow through that handoff.
 
-Watch your drawing in play through recovery from the fight camera. Trace cloth swelling. Compare full cover at touch, catch and release at each height with both references at 1× with effects. Frames can’t verify feel at speed.
+Watch your drawing in play through recovery from the fight camera. Pre-6.3 takes are controls. Trace cloth swelling. Check full cover at touch, catch and release at each height against both references at 1× with effects. Frames can’t verify feel at speed.
 
 Carry the brief through previews. Blocked? Send the replay for a fix or decision. Check who took it. Continue independent work. Astra 6.3, keep the owner’s goal. At handoff show the next test running or blocked. Fable 5.2, `reconsider` if an owed test can start but hasn’t.
 
-Send the final take and constraints for [fresh review](../creative-review.md). Withhold edits and complaint. Recheck the complaint.
+[Fresh review][fresh] gets the final take and constraints. Withhold edits and complaint. Recheck the complaint.
 
-Save source, replay and fit version. Check fit, HUD, decoded cues, touches and input windows in linked clips. Lead at 1× or label slowdown and both gaps. Share the page early with its playable views.
+Save source, replay and fit version. Check fit, HUD, decoded cues, touches and input windows in clips. Lead at 1× or label slowdown and both gaps. Share the page early with its playable views.
 
+[fresh]: ../creative-review.md
+[origin]: reference-review.md#which-drawing-is-this
 [views]: reference-review.md#establish-the-motion
 [film]: reference-review.md#frames-only
 [reach]: reference-review.md#where-does-the-reach-come-from
@@ -44,7 +46,9 @@ Save source, replay and fit version. Check fit, HUD, decoded cues, touches and i
 
 The [owner’s rules](rules.md) govern the result, including outcome differences and named exceptions. Compare hit, guard and miss when they matter to the change. A new animation can use the fitted outfit as it stands. Send a visible cloth problem to Models with the pose that reveals it.
 
-Time a move from how it should look. Measure any conflict with the game clock and show the cost in play.
+Time a move from how it should look. [Check the source drawing][origin]. Use pre-6.3 takes only as controls. Compare requested references directly. Keep agreed rules and remeasure motion on the redraw.
+
+Measure any conflict with the game clock and show the cost in play.
 
 Changing reach or timing? Run the affected design tests unchanged on the preview simulation and rules before review. If a timing assertion stops the test, check the response separately on both sides.
 
