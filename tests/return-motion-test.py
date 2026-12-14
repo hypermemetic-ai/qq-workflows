@@ -236,6 +236,58 @@ class ReturnMotion(unittest.TestCase):
         self.assertIn('down g28 up again g31', report)
         self.assertIn('shin_r reversal g27', report)
 
+    def test_airborne_return_on_both_actors_and_seats(self):
+        for outcome in check.OUTCOMES:
+            for seat in (1, 2):
+                d = take(outcome, seat)
+                for who, side, joint in [('a', 1, 'foot_r'), ('b', 0, 'foot_l')]:
+                    for i, mm in enumerate([320, 210, 160, 207, 256, 225, 90], 20):
+                        q = d['rows'][i][who]
+                        q['soles'][side] = .050
+                        q['joints'][joint][side] = (3-2*seat)*mm/1000
+                        q['joints']['pelvis'][side] = (i-20)*.020
+                        q['place'][side] = (i-20)*.005
+                for (summary, cues), joint in zip(check.inspect_take(d, 'Swing', outcome, seat, 8),
+                                                   ['foot_r', 'foot_l']):
+                    self.assertIn(f'{joint} g32-34 away from plant g37 96.0 mm '
+                                  '(ankle 96.0, pelvis 40.0, place 10.0)', cues, summary)
+
+    def test_early_swing_does_not_mask_another_turn_before_plant(self):
+        gaps = [350, 330, 440, 520, 205, 160, 158, 164, 159, 254, 200, 0]
+        self.assertEqual([(1, 3), (6, 9)], list(check.retreats(gaps)))
+        for path in ([10, 99, 88, 50, 0], [220, 60, 70, 40, 0], [115, 110, 140, 0]):
+            self.assertEqual([], list(check.retreats(path)))
+
+    def test_counter_only_reversal_requests_inspection(self):
+        with tempfile.TemporaryDirectory() as folder, redirect_stdout(StringIO()) as trace:
+            args = ['--action', 'Swing', '--miss-active', '8']
+            for name in (*check.OUTCOMES, 'counter'):
+                counter = name == 'counter'
+                args.extend(['--extra', 'hit'] if counter else ['--' + name])
+                for seat in (1, 2):
+                    d = take('hit' if counter else name, seat)
+                    if counter and seat == 2:
+                        for i, x in enumerate([.300, .150, .246, .060], 26):
+                            q = d['rows'][i]['b']
+                            q['soles'][0] = .030
+                            q['joints']['foot_l'][0] = x
+                    path = Path(folder) / f'{name}-{seat}.json'
+                    path.write_text(json.dumps(d))
+                    args.append(str(path))
+            self.assertEqual(0, check.main(args[:-4]))
+            self.assertEqual(3, check.main(args))
+            turns = [line for line in trace.getvalue().splitlines() if 'away from plant' in line]
+            self.assertEqual(1, len(turns))
+            self.assertIn('counter-2.json b Stand', turns[0])
+            self.assertIn('foot_l g37-38 away from plant g40 96.0 mm', turns[0])
+
+    def test_no_bridge_across_plants_or_unknown_touchdown(self):
+        points = {'foot_l': [(x, 0, i*50) for i, x in enumerate([200, 20, 0, 95, 35, 0])]}
+        for heights in ([60, 45, 3, 65, 10, 0], [50]*6):
+            cues = check.swing_returns(points, [], [(z, 0) for z in heights],
+                                       0, 0, 'foot_l', int)
+            self.assertEqual([], list(cues))
+
     def test_contact_and_weight_transfer_are_allowed(self):
         d = take()
         d['rows'][12]['b']['joints']['shin_l'][0] = .13

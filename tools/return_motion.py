@@ -172,6 +172,47 @@ def sole_trace(soles, first_tick, press):
     return " | ".join(parts)
 
 
+def retreats(gaps):
+    """Locate each approach, retreat and renewed approach on the Stand path's 10 mm scale."""
+    far = 0
+    near = peak = None
+    for i, gap in enumerate(gaps):
+        if peak is not None:
+            if gap > gaps[peak]:
+                peak = i
+            elif gaps[peak] - gap > 10:
+                yield near, peak
+                near, peak = i, None
+        elif near is not None:
+            if gap < gaps[near]:
+                near = i
+            elif gap - gaps[near] > 10:
+                peak = i
+        elif gap > gaps[far]:
+            far = i
+        elif gaps[far] - gap > 10:
+            near = i
+
+
+def swing_returns(points, place, soles, start, side, foot, tick):
+    ankle = points[foot]
+    for lift, end in runs(i for i in range(start, len(soles)) if soles[i][side] > FLOOR):
+        plant = end + 1
+        if plant == len(soles):
+            continue
+        # Work in the floor plane. Vertical travel through the apex isn't a reversal.
+        gaps = [math.dist(p[:2], ankle[plant][:2]) for p in ankle[lift:plant+1]]
+        for low, high in retreats(gaps):
+            a, b = lift + low, lift + high
+
+            def shift(track):
+                return math.dist(track[a][:2], track[b][:2])
+
+            yield (f"{foot} g{tick(a)}-{tick(b)} away from plant g{tick(plant)} "
+                   f"{gaps[high]-gaps[low]:.1f} mm (ankle {shift(ankle):.1f}, "
+                   f"pelvis {shift(points['pelvis']):.1f}, place {shift(place):.1f})")
+
+
 def catch_motion(rows, who, start, free, walking, incoming, press):
     """Trace floor paths in world space and isolated changes against the torso."""
     s = [row[who] for row in rows]
@@ -194,6 +235,8 @@ def catch_motion(rows, who, start, free, walking, incoming, press):
              for i in range(len(s)-5)]
 
     feet = ["foot_l", "foot_r"]
+    flags = [cue for n, foot in enumerate(feet)
+             for cue in swing_returns(points, place, soles, start, n, foot, tick)]
     # Walking past a whiff includes a real last step. Start checking for a
     # restart once both feet first hold, not on the walk-to-Stand transition.
     if walking:
@@ -207,7 +250,7 @@ def catch_motion(rows, who, start, free, walking, incoming, press):
         if guard is None:
             raise ValueError("no settled torso after locomotion")
 
-    flags, lifts = [], []
+    lifts = []
     if not walking:
         for i, end, peak in support_gaps(soles, free):
             flags.append(f"both soles clear g{tick(i)}-{tick(end)} peak {peak:.1f}")

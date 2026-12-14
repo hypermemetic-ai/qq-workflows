@@ -224,10 +224,11 @@ Run [return_motion.py](../../tools/return_motion.py) on the first playable strik
 ```sh
 python3 -IB tools/return_motion.py --action Shove --miss-active 16 \
   --hit hit-p1.json hit-p2.json --guarded block-p1.json block-p2.json \
-  --miss miss-p1.json miss-p2.json --extra miss turn-p1.json turn-p2.json
+  --miss miss-p1.json miss-p2.json --extra hit counter-p1.json counter-p2.json \
+  --extra miss turn-p1.json turn-p2.json
 ```
 
-Repeat `--extra OUTCOME P1 P2` for each additional route, including misses against a sidestep. Use a separate set for a string stopped earlier. Match the rows to the cut and its inputs. The same directory can contain different builds. Record an uninterrupted return through at least 40 quiet guard ticks.
+Repeat `--extra OUTCOME P1 P2` for each additional route, including misses against a sidestep. Use a separate set for a string stopped earlier. Match the rows to the cut, played mesh and inputs. The same directory can contain different builds. Record an uninterrupted return through at least 40 quiet guard ticks. Save the log with the rows and name any untested outcome.
 
 At each exit, compare waiting with each legal first input from the same played history. Check each fighter on their own first free tick in both seats. Use the input trace to confirm the tick. For example, if the blocker can act at g120, run
 
@@ -244,6 +245,7 @@ Recheck [the catch](#establish-the-motion) and release together after either cha
 Read the traces even on exit 0.
 
 * **Feet.** From just before the marked press, each span names the soles within 3 mm of the floor. L and R are anatomical sides. LR means both. For each `clear` span, check the lower sole’s peak and the frames on either side against the reference. A gap can be intentional. Proximity alone cannot show which leg bears weight. Check the hips and knees too.
+* **Swing.** Check both fighters from contact or first active tick. `away from plant` marks an airborne ankle that closes on its next floor position, moves away and closes again by over 10 mm each way. Compare the change in that gap with the ankle, pelvis and game position (`place`) displacements in the floor plane. A wide arc can increase the gap too. Step the named ticks against the reference before changing the motion. A second lift after landing has its own check.
 * **Cover.** For each block from the marked press in a guarded take, read ticks −2 through +8 around the award, clipped at the recording start or next impact. Each wrist and elbow shows its rise relative to the head and its 3D displacement relative to the head and chest, all from tick 0. These remove translation but include rotation. Look up the ticks actually displayed in the clip, including holds. The award, first visible touch and first flash can differ.
 * **Release.** For the last block, read world travel of both hands and the pelvis in six-tick groups from +1 until the quiet sample. The last group can be shorter. Peaks give the largest displacement over one and two ticks, starting with the step into +8. Two-tick windows slide across every tick.
 
