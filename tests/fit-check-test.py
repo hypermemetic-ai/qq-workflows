@@ -1,6 +1,8 @@
 """Offline regression tests for the shared fitting comparison."""
 import base64
+from contextlib import redirect_stdout
 import importlib.util
+from io import StringIO
 import json
 from pathlib import Path
 import struct
@@ -8,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 SCRIPT = Path(__file__).resolve().parents[1] / 'docs/modeling/fit_check.py'
 PNG = base64.b64decode(
@@ -290,6 +293,70 @@ class Fitting(unittest.TestCase):
         self.assertIn('No skin tags', self.call(*scan, status=2))
         (self.root/'tag').write_text('hand only')
         self.assertIn('Wrong diagnostic', self.call(*scan, status=2))
+
+
+class InstalledGame(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location('fit_check', SCRIPT)
+        self.fit = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.fit)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        self.game = self.home/'.local/share/three-sen-play'
+        self.game.mkdir(parents=True)
+        (self.game/'built-commit').write_text('a'*40)
+        (self.game/'three-sen-game').touch()
+        for f in ('fighter.mesh', 'folds_rest.tex', 'folds_bent.tex', 'input.bin'):
+            (self.home/f).touch()
+
+    def check(self, total, status=0, message='MATCH installed', *, limit='50_000', change=False):
+        source = (f'pub const TRIANGLE_BUDGET: usize = {limit};\n'
+                  'pub const RUN_COUNT: usize = 7;\nlet drawn = m.drawn.indices.len() / 3;')
+        raw = self.home/'input.bin'
+        calls = []
+
+        def probe(cmd, **kwargs):
+            calls.append(cmd[2].name)
+            if cmd[2].name == 'check.py':
+                self.assertEqual(cmd[3:], [self.game/'three-sen-game', self.home, raw])
+                return subprocess.CompletedProcess(cmd, status, message)
+            self.assertEqual(cmd[3:], [self.home/'fighter.mesh'])
+            if change:
+                (self.home/'folds_bent.tex').write_bytes(b'new map')
+            counts = {'seven_run_triangles': total, 'packed_triangles': 95000, 'body_triangles': 20000}
+            return subprocess.CompletedProcess(cmd, 0, json.dumps(counts))
+
+        with patch.object(subprocess, 'run', probe), redirect_stdout(StringIO()) as out, \
+                patch.object(subprocess, 'check_output', return_value=source) as git:
+            result = self.fit.game_check(self.home, raw, self.home)
+        self.assertEqual(calls, ['check.py', 'mesh_counts.py'])
+        self.assertEqual(git.call_args.args[0][-1], 'a'*40+':crates/three-sen-game/src/mesh.rs')
+        return result, out.getvalue().splitlines()[-1]
+
+    def test_independent_loader_and_count(self):
+        error = 'MISMATCH game: fighter.mesh: version 13, but the game reads versions 9, 10 and 11'
+        for n in (30000, 71815):
+            status, line = self.check(n, 3, error)
+            self.assertEqual(status, 3)
+            self.assertIn('rejects mesh version 13', line)
+            self.assertIn(f'{n:,} triangles', line)
+        self.assertEqual(self.check(50000)[0], 0)
+        self.assertEqual(self.check(50001)[0], 3)
+        self.assertEqual(self.check(50001, limit='55_000')[0], 0)
+
+    def test_incomplete_and_changed_inputs(self):
+        status, line = self.check(71815, 2, 'UNKNOWN')
+        self.assertEqual(status, 2)
+        self.assertIn('unverified', line)
+        self.assertIn('71,815', line)
+        self.assertEqual(self.check(None)[0], 2)
+        self.assertEqual(self.check(10, 0, 'unexpected')[0], 2)
+        status, line = self.check(10, 3, 'MISMATCH ending hash')
+        self.assertEqual(status, 3)
+        self.assertNotIn('rejects mesh', line)
+        with self.assertRaisesRegex(ValueError, 'changed during comparison'):
+            self.check(10, change=True)
 
 
 class Stance(unittest.TestCase):
