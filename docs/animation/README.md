@@ -14,7 +14,7 @@ Show intent early. Mark peak. Step from [onset] to separation, effects off (Rule
 
 At 1× check [effect before trail] and audio. [Map contacts] (contact_cut.py). Keep even spacing.
 
-Match player, flags, fit, HUD (preview_source.py). New model or stance? [Trace both returns]. Fix shared faults. Move, stance or contact edit? [Test stop and each input from one close guard]. Trace cloth width through return (cloth_section.py).
+Match player, flags, fit, HUD (preview_source.py). [Match probe joints]. New model or stance? [Trace both returns]. Fix shared faults. Move, stance or contact edit? [Test stop and each input from one close guard]. [Trace cloth width through return].
 
 Plan steps. [Test preview rules] before showing. Run [return_motion.py] both seats. Compare first inputs to waiting. Fix shuffles and resets into idle. Show who’s free first. Let recovery flow through that handoff.
 
@@ -63,3 +63,6 @@ A fighter who can act should look ready and one still held should look held.
 - [Reference and playback](reference-review.md) for timing, contact, fitted motion or a disputed passage.
 - [Cascadeur](cascadeur.md) for the editor, rig and export.
 - The private move notebook holds the latest chosen source, binding decisions, runnable inputs, reference and rule card.
+
+[Trace cloth width through return]: ../../tools/cloth_section.py
+[Match probe joints]: reference-review.md#changing-model-or-stance

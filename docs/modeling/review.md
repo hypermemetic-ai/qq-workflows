@@ -179,6 +179,8 @@ For a new fit in motion or a change to how it moves, follow both figures from gu
 
 To locate a suspected change, follow the same material on the played surface. Prefer positions after all movement corrections. Label estimates from a matching CPU model. Hold the cut, pose trace, inputs and view fixed while isolating a correction. Repeat on both sides. Compare each limb with its own guard and check for exposed skin separately.
 
+Before tightening cloth, measure the body underneath in the same frame and direction. A straightening arm can project farther even at constant sleeve width. Check the cloth and skin at the elbow alongside a fixed section of the upper sleeve. Forcing the extended elbow into its guard outline can expose skin.
+
 For a closed section such as a sleeve or trouser leg, [cloth_section.py](../../tools/cloth_section.py) uses NumPy and SciPy. On one layer, select edges on the intended limb at several stations. Cut once in guard. Keep vertex order and topology fixed, even when a different fold crosses the plane. If the limb doubles back, use the optional `keep(points)` predicate at binding to select only the desired loop.
 
 ```python
