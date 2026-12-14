@@ -391,6 +391,37 @@ class ReplyTest(unittest.TestCase):
         self.assertIn("reconsider", finish())
         self.assertEqual(self.invoke.call_count, 2)
 
+    def test_receiver_finish_rechecks_the_queue_even_when_the_draft_is_unchanged(self):
+        lead = astra.CaseReporter(self.folder, "inbox", advice_only=True, local_only=True)
+        other = astra.CaseReporter(self.folder, "lead", advice_only=True)
+        support = astra.sibling("workflow_support")
+        sibling = astra.sibling
+        empty = dict(received=4, closed=4, open=0, oldest_received=None)
+        pending = dict(received=6, closed=4, open=2, oldest_received="2026-12-05T05:00:00Z")
+
+        def review(reporter, finish=True):
+            return astra.review(self.folder, self.snap, "Lead", "Finished the batch.", None,
+                                reporter=reporter, finish=finish)
+
+        with (patch.object(astra, "sibling", lambda n: support if n == "workflow_support" else sibling(n)),
+              patch.object(support, "queue_summary", return_value=empty) as summary):
+            self.invoke.return_value = ("session", '{"proceed":"proceed"}', {})
+            review(lead, False)
+            self.assertNotIn("workflow_queue", self.payload)
+            self.invoke.return_value = ("session", '{"ready":"The requested work is done."}', {})
+            review(other)
+            self.assertNotIn("workflow_queue", self.payload)
+            summary.assert_not_called()
+            self.assertIn("ready", review(lead))
+            self.assertEqual(self.payload["workflow_queue"], empty)
+            summary.return_value = pending
+            self.invoke.return_value = ("session", '{"reconsider":"Oldest report is still runnable."}', {})
+            self.assertIn("reconsider", review(lead))
+            self.assertEqual(self.payload["workflow_queue"], pending)
+            self.assertIn("batch boundary", self.payload["decision"])
+            self.assertIn("reconsider", review(lead))
+            self.assertEqual(self.invoke.call_count, 4)
+
     def test_finish_distinguishes_a_render_from_an_observation_of_that_render(self):
         reporter = astra.CaseReporter(self.folder, "lead", advice_only=True)
         self.snap["messages"] = [message(1, "Make the new symbol read clearly on the phone.")]

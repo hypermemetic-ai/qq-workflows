@@ -739,6 +739,13 @@ FINISH_DECISION = (
     "Use ready only with a short reason the evidence justifies ending the work.")
 
 
+QUEUE_DECISION = (
+    " For a workflow backlog assignment, check the live queue against the owner's scope. "
+    "Reconsider stopping at a batch boundary while older work can proceed. "
+    "Check what is running, blocked or explicitly paused. An unrelated owner request "
+    "can finish independently.")
+
+
 def finish_question(payload, messages):
     payload["mode"] = "proposed completion"
     # A resumed conversation usually has no new owner text. Put the owner's
@@ -796,6 +803,9 @@ def _review(folder, snapshot, architect, draft, command, *, consult=False, saved
             provider = {"model": MODEL, "effort": EFFORT} if fallback else ADVISOR
             # A previous ready verdict answered the question in force at the time.
             context.extend([provider, reporter.goal, reporter.history, FINISH_DECISION if finish else False])
+            if finish and reporter.local_only:
+                queue = sibling("workflow_support").queue_summary(reporter.home, reporter.thread)
+                context.extend([QUEUE_DECISION, queue])
             if state.get("advisor") != provider:
                 state = {"pending_findings": state.get("pending_findings", [])}
         key = digest(json.dumps(context))
@@ -864,6 +874,9 @@ def _review(folder, snapshot, architect, draft, command, *, consult=False, saved
         allowed = {"check", "reconsider", "ask_owner", "proceed" if consult else "reply"}
         if finish:
             finish_question(payload, messages)
+            if reporter.local_only:
+                payload["workflow_queue"] = queue
+                payload["decision"] += QUEUE_DECISION
             allowed.remove("proceed")
             allowed.add("ready")
         if wording_only:

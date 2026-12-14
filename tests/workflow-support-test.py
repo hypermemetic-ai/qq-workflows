@@ -477,6 +477,18 @@ class Support(unittest.TestCase):
                                      "rows": {"drawing": {"handles": {"childThreadId": "child", "taskId": "job"}}}}))
         return ledger, method
 
+    def test_compact_methods_retain_the_digest_and_do_not_repeat_the_worker_pin(self):
+        _, method = self.commission()
+        source = self.config["seats"]["a"][0]
+        source.update(methods=[str(method)], compactMethods=True)
+        (self.home / "workflow-support/registry.json").write_text(json.dumps(self.config))
+        event = {"hook_event_name": "UserPromptSubmit", "session_id": "native"}
+        for text in ("first revision", "restored after a correction"):
+            method.write_text(text)
+            brief = support.hook_context(self.home, None, event)
+            self.assertIn(f"{hashlib.sha256(method.read_bytes()).hexdigest()}  {method}", brief)
+            self.assertEqual(brief.count(str(method)), 1)
+
     def test_commissioned_files_restore_on_lifecycle_only(self):
         ledger, method = self.commission()
         before = ledger.read_bytes()
@@ -648,6 +660,24 @@ class Support(unittest.TestCase):
         return subprocess.run([sys.executable, "-I", str(path), *args], input="Finding on the reported case",
                               env={**os.environ, "T3CODE_HOME": str(self.home), "T3CODE_THREAD_ID": "qq"},
                               text=True, capture_output=True)
+
+    def test_queue_summary_keeps_older_work_visible_after_a_batch_close(self):
+        self.add_case("old")
+        self.add_case("batch")
+        with support.dispositions(self.home) as journal:
+            journal.execute("CREATE TABLE dispositions(id TEXT PRIMARY KEY, finding TEXT NOT NULL)")
+            journal.execute("INSERT INTO dispositions VALUES ('batch','private verdict')")
+            journal.execute("CREATE TABLE advisor_inbox(inbox, id, report, received)")
+            journal.executemany("INSERT INTO advisor_inbox VALUES ('qq',?,?,?)",
+                                [('batch', 'retry', 2), ('later', 'private details', 3)])
+        self.assertEqual(support.queue_summary(self.home, "qq"),
+                         dict(received=3, closed=1, open=2, oldest_received=1))
+        with self.assertRaises(ValueError):
+            support.queue_summary(self.home, "child")
+        brief = support.render(self.home, "qq", inbox_summary=True)
+        self.assertIn("2 open", brief)
+        self.assertIn("oldest alongside urgent", brief)
+        self.assertNotIn("private details", brief)
 
     def test_adoption_checks_all_current_receipts_and_source(self):
         self.add_case("example")
