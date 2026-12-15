@@ -8,7 +8,7 @@ Mark the owner’s shot. Match landmarks before cuts. Cite picks and scope. Reop
 
 For a new look, try a sketch first. If a game inspired it, study what creates that impression in play. Judge silhouette, expression and weight in motion where it matters.
 
-For a fitted outfit, pose cut, [raw drape] and real cloth alike. Trace panel edits, folds, [both edges], [chosen parts], belt and seams. Fix the first loss. Check limbs in cuffs.
+For a fitted outfit, [tailor]. Pose cut, [raw drape] and real cloth alike. Trace edits, folds, [both edges], [chosen parts], belt and seams. Fix first loss. Check limbs in cuffs.
 
 Show [layers] close and as sent, losses, limits, [time and pixels].
 
@@ -26,6 +26,7 @@ When the fit fails, check whether to change the pose, refit or reattach.
 
 [run fit_check.py game]: review.md#checking-a-fighter-before-a-choice
 [Batch finished trials]: blender-tools.md#saving-finished-trial-packs
+[tailor]: form.md#fitting-at-the-baste
 [raw drape]: blender-tools.md#what-shapes-the-fold
 [layers]: review.md#flat-cloth
 [time and pixels]: review.md#checking-a-rendering-change
