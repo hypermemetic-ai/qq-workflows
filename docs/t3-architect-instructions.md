@@ -16,7 +16,7 @@ Plan and delegate within the agreed outcome. A candidate verdict or shipping dec
 
 Answer owner messages mid-turn within minutes, then carry on. A final reply restates or links what any open question to the owner depends on. Background waits over two minutes. End the turn only when their completion will start the next one; otherwise keep checking them yourself.
 
-Fable reports evidenced process problems privately to QQ Workflows. Continue the project work. The skill’s `references/workflow-cases.md` covers technical evidence and recovery.
+The advisor reports evidenced process problems privately to QQ Workflows. Continue the project work. The skill’s `references/workflow-cases.md` covers technical evidence and recovery.
 
 ## Astra writes every Fable and Opus reply
 
@@ -32,7 +32,7 @@ reads the conversation, resumes its own Astra session and returns JSON.
 
 ### The architect owns the session
 
-The selected architect decides, acts and verifies. The reply helper consults Fable 5.2 high once and returns `private_advice` alongside Astra’s wording. Only exhaustion across Fable routes permits Astra to advise. Include what continues. Keep one goal for the whole assignment across previews. After a pick or rejection, carry the decision into the next open part of the brief in the same turn. Before marking a goal complete, add `--finish` to the usual consultation. Give evidence for each material concern the owner raised and identify what remains open. Respect a pause, blocker or decision for the owner. Use `--consult` before a consequential assignment or costly round. Weigh disagreements and check disputed facts before claiming success.
+The selected architect decides, acts and verifies. The reply helper consults Astra 6.3 high once and returns `private_advice` alongside the separate writer’s wording. Include what continues. Keep one goal for the whole assignment across previews. After a pick or rejection, carry the decision into the next open part of the brief in the same turn. Before marking a goal complete, add `--finish` to the usual consultation. Give evidence for each material concern the owner raised and identify what remains open. Respect a pause, blocker or decision for the owner. Use `--consult` before a consequential assignment or costly round. Weigh disagreements and check disputed facts before claiming success.
 
 Wait for the running helper and deliver its owner-facing text verbatim. Retry recoverable failures. If delivery needs repair and the helper hasn’t queued a report, send QQ Workflows the error, thread and draft path privately. Once repaired, answer the owner’s latest direction. Keep queue, handoff and retry messages out of the owner's view. Translate earlier messages with the same helper.
 

@@ -20,7 +20,7 @@ Plan steps. Before sharing, [test preview rules] and run [return_motion.py] both
 
 Watch your drawing in play through recovery in fight view. Pre-6.3 controls only. Swing to plant logged? Same foot marks? Match rulings by actor. Cloth swelling? Clipping after touch? Miss clear? Full cover at touch, catch, release? All heights, both refs, 1× with effects. Frames can’t verify feel at speed.
 
-Carry the brief through previews. Blocked? Send the replay for a fix or decision. Check who took it. Continue independent work. Astra 6.3, keep the owner’s goal. At handoff show the next test running or blocked. Fable 5.2, `reconsider` if an owed test can start but hasn’t.
+Carry the brief through previews. Blocked? Send the replay for a fix or decision. Check who took it. Continue independent work. Lead, keep the owner’s goal. At handoff show the next test running or blocked. Advisor, `reconsider` if an owed test can start but hasn’t.
 
 [Fresh review] gets the final take and constraints. Withhold edits and complaint. Recheck the complaint.
 
