@@ -4,6 +4,7 @@ from contextlib import redirect_stdout
 from datetime import datetime, timezone
 import asyncio
 import hashlib
+import hashlib
 import importlib.util
 import io
 import json
@@ -58,6 +59,49 @@ class Support(unittest.TestCase):
         self.db.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES ('child',?,'provider',NULL)",
                         (json.dumps({"nativeThreadRef":{"nativeId":"native","strength":"strong"}}),))
         self.db.commit()
+
+    def test_question_selects_pinned_evidence_for_active_lead_even_after_deduplication(self):
+        item = self.home / "comparison"
+        item.write_text("Observed nearby exception")
+        card = dict(when=[["post", "options"], ["opening move"]], follow=[["that reply"]],
+                    summary="Compare options", path=str(item), sha256=hashlib.sha256(item.read_bytes()).hexdigest())
+        self.db.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('a',NULL,'{}','p',NULL,'c','project')")
+        self.db.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES ('a',?,'p','c')",
+                        (json.dumps({"nativeThreadRef": {"nativeId": "live", "strength": "strong"}}),))
+        self.db.execute("INSERT INTO orchestration_v2_projection_messages VALUES ('a','last','assistant',1,?)",
+                        (json.dumps({"text": "Opening move."}),))
+        self.db.commit()
+        (self.home / "userdata/settings.json").write_text(json.dumps({"providerInstances": {"c": {"driver": "codex"}}}))
+        profile = {"projectAdvisors": {"scratchProject": "scratch", "passages": []}}
+        self.config.update(architectProfile=profile, decisionCards={"a": [card]})
+        (self.home / "workflow-support/registry.json").write_text(json.dumps(self.config))
+        event = dict(session_id="live", hook_event_name="UserPromptSubmit", prompt="Options post hit?")
+        def see(**kwargs):
+            return support.hook_output(self.home, "a", {**event, **kwargs})
+        for change in ({}, {}, {"prompt": "That reply?"}, {"prompt": "OPENING move"}):
+            self.assertIn("Observed nearby exception", see(**change))
+        for change in ({"prompt": "Post the review"}, {"prompt": "[T3 Code: peer] Opening move"},
+                       {"hook_event_name": "SessionStart", "source": "compact"}, {"session_id": "old"}):
+            self.assertNotIn("Observed nearby exception", see(**change))
+        self.assertNotIn("Observed nearby exception", support.hook_output(self.home, None, dict(event, session_id="native")))
+        self.assertIn("Observed nearby exception", see())
+        self.assertNotIn("current rule", see())
+        item.write_text("replacement")
+        self.assertIn("unavailable", see())
+        self.assertNotIn("replacement", see())
+        item.unlink()
+        self.assertIn("unavailable", see())
+
+    def test_evidence_retrieval_keeps_complete_contrasts_within_budget(self):
+        card = dict(when=[["test"]], summary="index", path=str(self.doc),
+                    sha256=hashlib.sha256(self.doc.read_bytes()).hexdigest())
+        self.assertEqual("", support.decision_evidence([card], "testing"))
+        self.assertEqual("", support.decision_evidence([card], "test", budget=3))
+        self.assertEqual(f"index\n{self.doc}", support.decision_evidence([card], "test", budget=len(str(self.doc))+6))
+        other = dict(card, summary="index two")
+        pair = support.decision_evidence([card, other], "test")
+        self.assertIn("index two", pair)
+        self.assertNotIn("current rule", pair)
 
     def test_a_long_disclosure_is_delivered_and_flagged_on_inspection(self):
         self.doc.write_text("start\n" + "x" * 9000 + "\nend")

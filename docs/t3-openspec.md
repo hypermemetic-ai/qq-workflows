@@ -219,6 +219,44 @@ against the source handoffs and evaluates planning and delegated roles. Source
 hashes verify the original grilling content; native discovery and installation
 checks verify activation.
 
+### Evidence for a decision
+
+An exact lookup is useful once the lead knows which option to ask about.
+If the failure was overlooking an option, replay the question from **before**
+the owner named it. Compare alternatives against the same input. Lead with
+the example that changes the decision, the assumption it breaks and the
+limit on that inference. Keep the source, version and reproducer beside it.
+Preserve a narrow question where a short answer already worked.
+
+The private registry can opt in an individual project lead with
+`decisionCards` keyed by registered thread ID. A value is a list of records
+like this synthetic example.
+
+```json
+{
+  "when": [["review", "wait time"], ["queue delay"]],
+  "follow": [["which attempt"]],
+  "path": "/absolute/private/location/comparison.txt",
+  "sha256": "<digest of the exact UTF-8 file bytes>",
+  "summary": "One request can have several attempts. Compare first checked delivery."
+}
+```
+
+Each inner list requires every phrase. Any matching list selects the
+record. Use words the owner actually uses for the situation. Include
+paraphrases and test nearby unrelated questions. A short follow-up can
+use the previous answer to identify its subject. The active parent gets
+the matched evidence on prompt submission, independently of the standing
+receipt. The advisor selects again from the draft or latest owner message.
+Workers keep the evidence supplied in their brief.
+
+Budget 1,400 characters including paths within the 8,000-character hook.
+Multiple matches use summaries. A changed or missing file withholds the
+figures. A digest checks the snapshot only. Date claims by revision, retire
+superseded advice and rerun the source check when the underlying facts
+change. Verify delivery and actual use separately. A standing receipt
+alone cannot show which comparison informed a decision.
+
 ### Reports and standing project decisions
 
 Send a workflow case through T3 to the destination returned by the installed

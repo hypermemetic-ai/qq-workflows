@@ -1,5 +1,6 @@
 """Owner provenance, memory across turns, and the two advisor entry points."""
 import importlib.util
+import hashlib
 import io
 import json
 import sqlite3
@@ -153,7 +154,7 @@ class ReplyTest(unittest.TestCase):
 
     def test_advice_only_is_separate_from_writing_and_can_report_privately(self):
         self.review(answer={"reply": "Old reply."})
-        reporter = Mock(advice_only=True, draft_checks=[], history=[], thread="art", lead_title="[3SEN] visuals", goal=None)
+        reporter = Mock(advice_only=True, draft_checks=[], decision_cards=[], history=[], thread="art", lead_title="[3SEN] visuals", goal=None)
         reporter.recent.return_value = []
         self.snap["thread"]["activeRunId"] = "current"
         self.invoke.return_value = ("separate", json.dumps({"reconsider": "The miss still folds early.",
@@ -185,6 +186,31 @@ class ReplyTest(unittest.TestCase):
             self.assertEqual(result["local_finding"], case)
             self.assertEqual(json.loads((self.folder/"state.json").read_text())["pending_findings"], [])
             send.assert_not_called()
+
+    def test_decision_evidence_tracks_the_question_and_invalidates_only_the_answer_cache(self):
+        reporter = astra.CaseReporter(self.folder, "lead", advice_only=True)
+        item = self.folder / "evidence"
+        item.write_text("Second option wins")
+        reporter.decision_cards = [dict(when=[["opening move"]], summary="Options", path=str(item),
+                                        sha256=hashlib.sha256(item.read_bytes()).hexdigest())]
+        self.invoke.return_value = ("advisor", json.dumps({"proceed":"proceed"}), {})
+        def review(draft):
+            astra.review(self.folder, self.snap, "Lead", draft, None, reporter=reporter)
+        review("Ordinary question")
+        self.assertNotIn("decision_evidence", self.payload)
+        review("Opening move")
+        self.assertIn("Second option wins", self.payload["decision_evidence"])
+        self.snap["messages"].append(message(2, "What about the opening move?"))
+        review("This has no other option.")
+        self.assertIn("Second option wins", self.payload["decision_evidence"])
+        review("This has no other option.")
+        self.assertEqual(3, self.invoke.call_count)
+        item.unlink()
+        review("This has no other option.")
+        self.assertEqual(4, self.invoke.call_count)
+        self.assertEqual("advisor", self.invoke.call_args.args[2])
+        self.assertIn("unavailable", self.payload["decision_evidence"])
+        self.assertNotIn("Second option wins", self.payload["decision_evidence"])
 
     def test_local_catch_can_be_reported_with_proceed_after_private_advice(self):
         reporter = astra.CaseReporter(self.folder, "lead", advice_only=True)
@@ -240,7 +266,7 @@ class ReplyTest(unittest.TestCase):
         self.assertEqual(send.call_args.args[0]["advisor"],"Fable")
 
     def test_advice_attribution_precedes_cache_lookup(self):
-        reporter = Mock(advice_only=True, draft_checks=[], history=[], thread="art", lead_title=None, goal=None)
+        reporter = Mock(advice_only=True, draft_checks=[], decision_cards=[], history=[], thread="art", lead_title=None, goal=None)
         reporter.recent.return_value = []
         self.invoke.return_value = ("session", '{"proceed":"proceed"}', {})
         def advise():
@@ -300,7 +326,7 @@ class ReplyTest(unittest.TestCase):
 
     def test_astra_fallback_rebuilds_owner_history_and_returns_to_fable(self):
         history = [{"observed":"earlier","goal":{"status":"complete"}}]
-        r = Mock(advice_only=True, draft_checks=[], history=history, thread="art", lead_title="Art",
+        r = Mock(advice_only=True, draft_checks=[], decision_cards=[], history=history, thread="art", lead_title="Art",
                  goal={"status":"active","objective":"fit"}, home=self.folder)
         r.recent.return_value = []
         ok = ("fable-session", '{"proceed":"proceed"}', {})
@@ -320,7 +346,7 @@ class ReplyTest(unittest.TestCase):
     def test_same_handoff_reconsidered_when_continuation_changes(self):
         self.review(answer={"reply":"Progress"})
         self.assertNotIn("lead_goal_at_last_sync", self.payload)
-        reporter = Mock(advice_only=True, draft_checks=[], history=[], thread="art", lead_title="Art")
+        reporter = Mock(advice_only=True, draft_checks=[], decision_cards=[], history=[], thread="art", lead_title="Art")
         reporter.recent.return_value = []
         self.invoke.return_value = ("session", '{"proceed":"proceed"}', {})
         for goal in ({"status":"complete"}, {"status":"active","objective":"Fit the sleeve"},
