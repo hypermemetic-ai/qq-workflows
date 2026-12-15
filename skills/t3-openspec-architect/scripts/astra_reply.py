@@ -1,4 +1,4 @@
-"""Private Fable advice for project architects and the existing Claude reply writer."""
+"""Private advice for project architects and the existing Claude reply writer."""
 import argparse
 import contextlib
 from datetime import datetime, timezone
@@ -38,10 +38,23 @@ ADVICE = BRIEF.with_name("art-advisor.md")
 MODEL = "gpt-6.3-astra"
 EFFORT = "high"
 ADVISOR = {"model": "claude-fable-5-2", "effort": "high"}
+ASTRA = {"model": MODEL, "effort": EFFORT}
 
 
 def digest(value):
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
+def local_object(path):
+    # Only absence selects the default. Reject malformed files and duplicate keys.
+    try:
+        path.lstat()
+    except FileNotFoundError:
+        return None
+    pairs = json.loads(path.read_text(encoding="utf-8-sig"), object_pairs_hook=tuple)
+    if not isinstance(pairs, tuple) or len(dict(pairs)) != len(pairs):
+        raise ValueError(f"Expected a JSON object with unique keys in {path}")
+    return dict(pairs)
 
 
 def codex_command(t3_home, *, allow_override=True):
@@ -328,6 +341,10 @@ class FableExhausted(RuntimeError):
     pass
 
 
+class ResumeUnsupported(RuntimeError):
+    """The CLI rejected thread/resume before a turn was started."""
+
+
 def exhausted(accounts):
     """The router tries subscriptions and Fable-enabled overflow before refusing."""
     limited = False
@@ -420,6 +437,10 @@ def invoke(command, cwd, session, payload, *, brief=None, fallback=False):
     proc = subprocess.run([*args, "-"], input=json.dumps(payload, ensure_ascii=False).encode(),
                           cwd=cwd, capture_output=True, timeout=420)
     if proc.returncode:
+        if (brief == ADVICE and fallback and session and proc.returncode == 1 and not proc.stdout
+                and proc.stderr.strip() == b"Error: thread/resume: thread/resume failed: "
+                                            b"list_turns is not supported yet (code -32601)"):
+            raise ResumeUnsupported(failure(proc))
         raise RuntimeError("Codex failed: " + failure(proc))
     events = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
     started = next(e for e in events if e["type"] == "thread.started")
@@ -526,6 +547,14 @@ class CaseReporter:
                     except (OSError, ValueError, KeyError) as exc:
                         print(f"Draft check unavailable: {exc}", file=sys.stderr)
         return reporter
+
+    @property
+    def direct_advice(self):
+        path = self.home / "astra-reply/advisor.json"
+        config = local_object(path)
+        if config is not None and config != ASTRA:
+            raise ValueError(f"{path} must specify exactly {json.dumps(ASTRA)}")
+        return config is not None
 
     def recent(self):
         return self.reports.recent(self.home, self.thread)
@@ -727,12 +756,55 @@ def clock_line(found, now):
 
 
 def review(folder, snapshot, architect, draft, command, **options):
+    reporter = options.get("reporter")
+    opted_in = reporter and reporter.advice_only and reporter.direct_advice is True
+    if not opted_in:
+        try:
+            return _review(folder, snapshot, architect, draft, command, **options)
+        except FableExhausted:
+            pass
+    # The direct advisor uses the active account. Keep the writer's environment separate.
+    previous = os.environ.get("CODEX_HOME")
     try:
-        return _review(folder, snapshot, architect, draft, command, **options)
-    except FableExhausted:
-        # Rebuild the owner context on the other provider, never resume its peer's session.
-        direct = codex_command(options["reporter"].home, allow_override=False)
-        return _review(folder, snapshot, architect, draft, direct, fallback=True, **options)
+        direct = codex_command(reporter.home, allow_override=False)
+        options.update(fallback=True, opted_in=opted_in)
+        try:
+            return _review(folder, snapshot, architect, draft, direct, **options)
+        except ResumeUnsupported:
+            # The interrupted call left no bound session. Rebuild from the lead once.
+            return _review(folder, snapshot, architect, draft, direct, **options)
+    finally:
+        if previous is None:
+            os.environ.pop("CODEX_HOME", None)
+        else:
+            os.environ["CODEX_HOME"] = previous
+
+
+def prior_draft(folder, result):
+    # Only a content-addressed draft from this thread can accompany a handoff.
+    path = Path(result.get("draft_path") or "")
+    if path.parent != folder or not re.fullmatch(r"[0-9a-f]{64}\.txt", path.name):
+        return None
+    try:
+        if path.is_symlink() or not path.is_file():
+            return None
+        text = path.read_bytes().decode("utf-8")
+    except (OSError, UnicodeError):
+        return None
+    if digest(text) == path.stem:
+        return excerpt({"at": None, "text": text}, DRAFT_REFRESH_CHARS)["text"]
+
+
+def handoff_context(folder, thread):
+    path = folder / "handoff.json"
+    note = local_object(path)
+    if note is None:
+        return None
+    context = note.get("context")
+    if (set(note) != {"thread", "context"} or note["thread"] != thread
+            or not isinstance(context, str) or not context.strip() or len(context) > 4000):
+        raise ValueError(f"Invalid advisor handoff for this thread in {path}")
+    return context
 
 
 FINISH_DECISION = (
@@ -783,7 +855,7 @@ def finish_response(result, goal):
 
 
 def _review(folder, snapshot, architect, draft, command, *, consult=False, saved_draft=None, reporter=None,
-            notes=None, workers=None, running=None, fallback=False, wording_only=False, finish=False):
+            notes=None, workers=None, running=None, fallback=False, opted_in=False, wording_only=False, finish=False):
     advice = reporter is not None and reporter.advice_only is True
     if finish and (not advice or snapshot is None or wording_only):
         raise ValueError("Completion advice requires a project architect and owner history.")
@@ -796,7 +868,7 @@ def _review(folder, snapshot, architect, draft, command, *, consult=False, saved
     path = folder / "state.json"
     with exclusive(folder):
         state = read_state(path, reporter, snapshot, source)
-        answered_at = path.stat().st_mtime if state.get("result") else None
+        answered_at = state.get("answered_at") or (path.stat().st_mtime if state.get("result") else None)
         queue_findings(path, state, reporter)
         messages = snapshot["messages"] if snapshot else []
         hashes = [digest(json.dumps(m, sort_keys=True)) for m in messages]
@@ -810,17 +882,19 @@ def _review(folder, snapshot, architect, draft, command, *, consult=False, saved
             notes = None
         context = [run, architect, draft, hashes, consult, wording_only, brief_hash, snapshot is not None,
                    reporter is not None, notes, workers]
+        switching = False
         if advice:
-            provider = {"model": MODEL, "effort": EFFORT} if fallback else ADVISOR
+            provider = ASTRA if fallback else ADVISOR
             # A previous ready verdict answered the question in force at the time.
             context.extend([provider, reporter.goal, reporter.history, FINISH_DECISION if finish else False])
             if finish and reporter.local_only:
                 queue = sibling("workflow_support").queue_summary(reporter.home, reporter.thread)
                 context.extend([QUEUE_DECISION, queue])
-            if state.get("advisor") != provider:
+            if state.get("source_thread") != reporter.thread or state.get("advisor") not in (ADVISOR, ASTRA):
                 state = {"pending_findings": state.get("pending_findings", [])}
+            switching = state.get("advisor") != provider
         key = digest(json.dumps(context))
-        if snapshot is not None and state.get("key") == key:
+        if not switching and snapshot is not None and state.get("key") == key:
             return state["result"]
 
         previous = state.get("owner_history", [])
@@ -830,7 +904,7 @@ def _review(folder, snapshot, architect, draft, command, *, consult=False, saved
         last_result = state.get("result", {})
         settled = any(k in last_result for k in ("reply", "proceed", "ready"))
         history_changed = hashes[:len(previous)] != previous
-        if (snapshot is None or state.get("brief_hash") != brief_hash or history_changed
+        if (switching or snapshot is None or state.get("brief_hash") != brief_hash or history_changed
                 or (settled and state.get("draft_chars", 0) >= DRAFT_REFRESH_CHARS)):
             session = None
         remembered = state.get("recall", []) if session else []
@@ -874,10 +948,27 @@ def _review(folder, snapshot, architect, draft, command, *, consult=False, saved
         # A new session has not seen its last answer, and a correction often
         # names it ("the reply just written"): carry it across the refresh.
         last_answer = {k: v for k, v in last_result.items() if k in RESULT_KINDS}
-        if (session is None and snapshot is not None and not history_changed and last_answer and answered_at is not None
-                and state.get("brief_hash") == brief_hash):
-            payload["your_last_answer_before_this_session"] = {
-                "at": datetime.fromtimestamp(answered_at, timezone.utc).isoformat(timespec="seconds"), **last_answer}
+        compatible_history = snapshot is not None and "owner_history" in state and not history_changed
+        handoff = None
+        if opted_in and compatible_history:
+            if state.get("advisor") == ADVISOR:
+                handoff = handoff_context(folder, reporter.thread)
+            elif session or (not state.get("session") and state.get("brief_hash") == brief_hash):
+                # Keep the note for an interrupted resume. Ordinary refreshes retire it.
+                handoff = state.get("handoff")
+            if handoff and session is None:
+                payload["prior_advisor_context"] = handoff
+        compatible = (compatible_history and last_answer and answered_at is not None
+                      and state.get("brief_hash") == brief_hash)
+        if session is None and compatible and (not switching or not settled):
+            prior = {"at": datetime.fromtimestamp(answered_at, timezone.utc).isoformat(timespec="seconds"),
+                     **last_answer}
+            if advice and not settled:
+                prior["draft"] = prior_draft(folder, last_result)
+            if switching:
+                payload["unresolved_from_previous_advisor"] = {"advisor": state["advisor"], **prior}
+            else:
+                payload["your_last_answer_before_this_session"] = prior
         unreached = unreached_times(draft, datetime.now(timezone.utc))
         if unreached:
             # Named for what it is, like the worker lists above.
@@ -906,21 +997,36 @@ def _review(folder, snapshot, architect, draft, command, *, consult=False, saved
                 " Optional workflow_case object with two strings, topic (short stable incident name) "
                 "and finding (up to 1600 characters). Both case fields give incident evidence only. "
                 "Keep proposed fixes, checks and rules out of both.")
+            recent_topics = []
             try:
                 recent_topics = reporter.recent()[:8]
-                new_topics = [topic for topic in recent_topics if topic not in topics]
-                if new_topics:
-                    payload["recent_case_topics"] = new_topics
-                topics = recent_topics
             except (OSError, sqlite3.Error, ValueError):
                 pass
+            if advice:
+                recent_topics += [item["topic"] for item in state.get("pending_findings", [])]
+                recent_topics += state.get("report_topics", [])
+            recent_topics = list(dict.fromkeys(recent_topics))[:8]
+            new_topics = [topic for topic in recent_topics if topic not in topics]
+            if new_topics:
+                payload["recent_case_topics"] = new_topics
+            topics = recent_topics
         else:
             payload["response_format"] = "Return one JSON string field: " + fields
         # After an interrupted append the session may already contain this draft.
         # Leave an unbound state so a retry can reconstruct it from the parent.
         pending = state.get("pending_findings", [])
         origin = reporter.thread if reporter else state.get("source_thread")
-        write_state(path, {"pending_findings": pending, "source_thread": origin})
+        retry = {"pending_findings": pending, "source_thread": origin}
+        if advice:
+            retry.update(advisor=state.get("advisor"), report_topics=topics)
+            if compatible_history:
+                retry.update(owner_history=previous, brief_hash=state.get("brief_hash"))
+            if handoff:
+                retry["handoff"] = handoff
+            if compatible and not settled:
+                # Preserve the open question across a failed call, without a session or cache key.
+                retry.update(result=last_result, answered_at=answered_at)
+        write_state(path, retry)
         session, reply, usage = invoke(command, folder, session, payload, brief=brief, fallback=fallback)
         answer = json.loads(reply)
         finding = answer.pop("workflow_case", None) if isinstance(answer, dict) else None
@@ -953,6 +1059,8 @@ def _review(folder, snapshot, architect, draft, command, *, consult=False, saved
         if advice:
             state["advisor"] = provider
             state["goal_history"] = reporter.history
+            if handoff:
+                state["handoff"] = handoff
         write_state(path, state)
         queue_findings(path, state, reporter)
         return result
