@@ -38,11 +38,27 @@ Dress the model at rest as a wearer would. For a belted jacket, hold the ends, s
 
 ### Fitting at the baste
 
-Before changing the cut or stiffness for a fit problem, try a tailor’s first fitting. A **baste** holds the pieces together with temporary stitches so the cutter can let out a seam, mark a correction and try again. Work on a copy. Keep the approved outline, posture and intentional fullness in view. A colour change alone needs no refit. [Dege & Skinner’s fittings](https://dege-skinner.co.uk/bespoke-tailoring/tailoring-process/)
+#### Draft for the wearer
+
+Choose a draft suited to the intended movement, opening and construction. Keep the source and deliberate departures on the pattern. A colour change alone needs no refit.
+
+**Measure the wearer at rest.** Record the body version, underlayers, pose and landmarks. For a jacket take a level chest, width across the blades, nape to waist and side neck over the bent elbow to the wrist. Note the arm angle. Compare a straight shoulder fold in its own position. Match endpoints, units, turns and seam allowances before resolving a discrepancy between chart and drawing. Flag any missing measure.
+
+**Work the sample size, then substitute the wearer’s measures.** Compare finished sewing lines with the garment closed. Change one assumption at a time. A back that seems wide against the printed size may be narrow for this wearer. Try another plausible allowance before blaming the cut.
+
+- A jacket measuring 124 cm across the open pieces at chest, excluding seam allowances, with 12 cm of overlap closes at 112 cm. Over a 96 cm chest that leaves 16 cm of ease. Mark its distribution front and back. How much serves the blades in reach? See how [a shirt draft separates yoke, pleat and cuff](https://bharatskills.gov.in/pdf/E_Books/CITS/431/English/Sewing%20technology%20%28Trade%20Practical%29%20-%20%28Volume%20-%202%29.pdf#page=274).
+- For pull-on trousers take waist at wearing level, full seat, rise and inside leg. Can the narrowest released opening pass the seat? Mark the knee from the fork and check back from the hem.
+- Trace a line where movement needs room. An insert replacing equal widths redirects seams without widening that line. A vent lets edges spread locally. A pleat releases fullness beyond its last fixed stitch. Watch the waistband, fork and knee through a high kick and return.
+
+#### Read the first fitting
+
+A **baste** holds the pieces together with temporary stitches so the cutter can let out a seam, mark a correction and try again. Work on a copy. Keep the approved outline, posture and intentional fullness in view. [Dege & Skinner’s fittings](https://dege-skinner.co.uk/bespoke-tailoring/tailoring-process/)
 
 **Read the cut.** Follow the paper from neck to cuff. A shaped sleeve cap set into an armhole, a body extended over the shoulder to a straight sleeve join, and a sleeve cut in one with the body need [different alterations](https://www.bharatskills.gov.in/pdf/E_Books/CITS/432/English/Dress%20Making%20%28Trade%20Theory%29.pdf#page=236). Walk the pieces together by matching their stitching lines from notch to notch, excluding seam allowances. Account for any extra length deliberately eased into the shorter edge. Trace how the cloth turns over a doubled edge. Check which layers, grain directions and reinforcements the drape actually uses. A line on the pattern alone cannot establish how the simulated weave runs.
 
 **Mark the fitting.** Draw the centre lines on the trial garment. Mark the lengthwise grain where known. Carry a [horizontal balance line](https://www.sarahveblen.com/sv-blog/how-to-make-a-mock-up) across adjoining pieces at their sewing lines, for example across the blades and around the chest. Follow the same marks on the worn cloth. Start at the neck and shoulders where the coat hangs. In a natural stance, read the levels, side seams and hem before chasing wrinkles. Check what the belt gathers. If the shoulder only breaks once the sleeve is attached, check [how the sleeve pulls on it](https://www.gutenberg.org/cache/epub/72835/pg72835-images.html#Page_126) before changing the shoulder slope. A raised arm can tip a level line. Compare rest, the intended action and the return.
+
+**Find the cloth making the fold.** Chalk crest, trough and seam on the worn sample, then open it out. On a model section the fold from skin to visible surface. Trace each layer back to the flat piece and check the actual treatment on those faces. A sleeve can turn the front half over the arm. Softening the rear may move the crest indirectly while leaving the cloth that forms it untouched.
 
 **Try one reversible change.** Choose the row that fits the cut. Keep everything else fixed and say what would disprove the alteration.
 
@@ -53,7 +69,7 @@ Before changing the cut or stiffness for a fit problem, try a tailor’s first f
 | Cuff twists or sleeve piles up | Mark the underarm seam, elbow and cuff. In a [set-in sleeve](https://www.lambtontailoring.co.uk/wp-content/uploads/2018/04/6222TechManual2017final.pdf#page=17), test how the sleeve hangs at the wearer’s arm angle before rotating the cap. At a straight dropped join, check front and rear alignment and how much cloth sits above and below the arm. To test length alone, baste the cuff higher with its opening and fold depth preserved. Watch for wrist exposure at full reach. |
 | The arm lifts the whole jacket | Look for tension under the arm as the hem rises. On a cut-on sleeve, try [releasing the underarm](https://sanweb.lib.msu.edu/DMC/Ag.%20Ext.%202007-Chelsie/PDF/e387.pdf#page=2) before proposing a gusset. Its [position affects movement](https://www.jstage.jst.go.jp/article/jhej1951/25/3/25_3_225/_article/-char/en). Folds at rest can be the price of that freedom. |
 
-For example, on a belted jacket the same 80 mm of cloth spanned 57 mm across a centre fold in one fitting and 51 mm in another. The earlier garment already carried the fold before fitting it to this wearer. The difference shows a change in bend. It cannot tell us what started the fold or how much width we can spare. Neither fitting showed the wearer reaching.
+Read a local fold against the whole back. On one belted jacket the centre marks drew together in guard while the outer marks spread. Removing the apparent surplus could spend room needed at reach. In a different cut, [Carlstrom’s coat, diagrams 3–8](https://www.cuttersguide.com/pdf/Pattern-Guides-Male/every_day_alterations.pdf#page=10), fullness behind the armhole can come from too little length at centre back. Compare the balance marks before taking in the wrinkle.
 
 A driven arm can finish the punch even in a coat that binds. Watch for cloth drawn tight across the blades, collar or hem dragged along, cuffs riding up and folds that fail to release on return. Show the trial beside the original at wearing size.
 
