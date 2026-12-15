@@ -8,7 +8,7 @@ Mark the owner’s shot. Match landmarks before cuts. Cite picks and scope. Reop
 
 For a new look, try a sketch first. If a game inspired it, study what creates that impression in play. Judge silhouette, expression and weight in motion where it matters.
 
-For a fitted outfit, [tailor]. Pose cut, [raw drape] and real cloth alike. Trace edits, folds, [both edges], [chosen parts], belt and seams. Fix first loss. Check limbs in cuffs.
+For a fitted outfit, draft and [tailor]. Match cut, [raw drape], worn pose. Trace edits, folds, [both edges], [chosen parts], belt, seams. Fix first loss. Check limbs in cuffs.
 
 Show [layers] close and as sent, losses, limits, [time and pixels].
 
