@@ -634,10 +634,84 @@ def delegate_guard(event, home=None, thread=None):
         "permissionDecisionReason": f"Use {choices} for workers and reviewers. If unavailable, report it and wait."}}
 
 
+def decision_evidence(cards, question, preceding="", *, budget=1400):
+    """Select by situation, before the reader has named an option. Never run a study here."""
+    def words(text):
+        # An embedded numeric component (e.g. X+3) is not a standalone choice.
+        return " " + " ".join(re.findall(r"\w+(?:\+\w+)*", text.casefold())) + " "
+
+    def matches(patterns, text):
+        return any(group and all(phrase.strip() and words(phrase) in text for phrase in group)
+                   for group in patterns)
+
+    if not cards or not question:
+        return ""
+    here, prior = words(question), words(preceding)
+    selected = [c for c in cards if matches(c["when"], here)]
+    if not selected and preceding:
+        selected = [c for c in cards if matches(c.get("follow", []), here)
+                    and matches(c["when"], prior)]
+    if not selected:
+        return ""
+    parts = []
+    for card in selected:
+        path = Path(card["path"]).expanduser()
+        try:
+            if not path.is_absolute() or not path.is_file():
+                raise ValueError("missing evidence")
+            with path.open("rb") as stream:
+                raw = stream.read(8193)
+            if len(raw) > 8192 or hashlib.sha256(raw).hexdigest() != card["sha256"]:
+                raise ValueError("evidence changed")
+            body = raw.decode("utf-8").strip()
+        except (OSError, ValueError):
+            parts.append(f"Evidence unavailable or changed. Recheck {path} before relying on earlier figures.")
+            continue
+        item = f"{body}\n{path}"
+        parts.append(item if len(selected) == 1 and len(item) <= budget else f"{card['summary']}\n{path}")
+    result = "\n\n".join(parts)
+    if len(result) <= budget:
+        return result
+    return ""
+
+
+def prompt_evidence(home, thread, event, budget):
+    prompt = event.get("prompt")
+    session = event["session_id"]
+    if (event["hook_event_name"] != "UserPromptSubmit" or not session or not isinstance(prompt, str)
+            or prompt.lstrip().startswith(("[T3 Code:", "Delegated task ", "[workflow "))):
+        return ""
+    config = registry(home)
+    catalog = config.get("decisionCards")
+    if not catalog or (thread and thread not in catalog):
+        return ""
+    with database(home) as db:
+        parent = resolve_thread(db, thread, session)
+        cards = catalog.get(parent)
+        if not cards or parent not in config["seats"]:
+            return ""
+        profile = config["architectProfile"]
+        if architect_binding(home, db, parent, session, profile)[0] not in ("advice", "advised-writer"):
+            return ""
+        # A short follow-up can refer to the exchange described in the preceding answer.
+        prior = ""
+        if len(prompt) <= 160 and any(c.get("follow") for c in cards):
+            row = db.execute("""
+                SELECT substr(json_extract(payload_json, '$.text'), 1, 2000)
+                FROM orchestration_v2_projection_messages
+                WHERE thread_id=? AND role='assistant' ORDER BY created_at DESC LIMIT 1
+            """, (parent,)).fetchone()
+            if row:
+                prior = row[0] or ""
+    return decision_evidence(cards, prompt, prior, budget=min(budget, 1400))
+
+
 def hook_output(home, thread, event, now=None):
     """The passages when they are due, then the time. The time is last so the text before it stays cacheable."""
-    return "\n\n".join(filter(None, [hook_context(home, thread, event),
-                                       clock(home, thread, event["session_id"], now)]))
+    standing = hook_context(home, thread, event)
+    stamp = clock(home, thread, event["session_id"], now)
+    evidence = prompt_evidence(home, thread, event, CAP - len(standing) - len(stamp) - 4)
+    return "\n\n".join(filter(None, [standing, evidence, stamp]))
 
 
 def hook_evidence(home, config, db, thread, source_path, marker):

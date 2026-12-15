@@ -511,6 +511,7 @@ class CaseReporter:
         self.goal = goal
         self.history = []
         self.draft_checks = []
+        self.decision_cards = []
         self.reports = sibling("advisor_reports")
 
     @classmethod
@@ -540,6 +541,8 @@ class CaseReporter:
         reporter = cls(home, thread, advice_only=advice, lead_title=title, goal=goal,
                        needs_writer=role == "advised-writer", local_only=inbox)
         if advice:
+            if thread in config.get("seats", {}):
+                reporter.decision_cards = config.get("decisionCards", {}).get(thread, [])
             for source in config.get("seats", {}).get(thread, []):
                 if source.get("draftCheck") is True or source.get("draftCheck") == "advisorOnly":
                     try:
@@ -876,6 +879,12 @@ def _review(folder, snapshot, architect, draft, command, *, consult=False, saved
         brief_hash = digest(brief.read_text(encoding="utf-8"))
         # A resumed advisor can otherwise keep enforcing a superseded decision.
         checks = reporter.draft_checks if advice else []
+        evidence = ""
+        if advice and reporter.decision_cards:
+            last = messages[-1] if messages else {}
+            select = sibling("workflow_support").decision_evidence
+            evidence = select(reporter.decision_cards, draft, last.get("text", "")) or select(
+                reporter.decision_cards, last.get("text", ""), last.get("preceding_assistant_text", ""))
         if checks:
             brief_hash = digest(json.dumps([brief_hash, checks]))
         if snapshot is None:
@@ -884,6 +893,9 @@ def _review(folder, snapshot, architect, draft, command, *, consult=False, saved
                    reporter is not None, notes, workers]
         switching = False
         if advice:
+            # Vary the answer cache without resetting an advisor's conversation on each topic.
+            if evidence:
+                context.append(evidence)
             provider = ASTRA if fallback else ADVISOR
             # A previous ready verdict answered the question in force at the time.
             context.extend([provider, reporter.goal, reporter.history, FINISH_DECISION if finish else False])
@@ -924,6 +936,8 @@ def _review(folder, snapshot, architect, draft, command, *, consult=False, saved
                    "now": datetime.now(timezone.utc).isoformat(timespec="seconds")}
         if checks:
             payload["standing_checks_for_this_draft"] = checks
+        if evidence:
+            payload["decision_evidence"] = evidence
         if snapshot is not None:
             if advice:
                 payload["lead_goal_at_last_sync"] = reporter.goal
