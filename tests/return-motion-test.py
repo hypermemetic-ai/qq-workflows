@@ -235,6 +235,41 @@ class ReturnMotion(unittest.TestCase):
         report = flags(d, 'miss')
         self.assertIn('down g28 up again g31', report)
         self.assertIn('shin_r reversal g27', report)
+        self.assertNotIn('planted jump', report)
+
+    def test_planted_knee_jumps_then_stops_without_reversing(self):
+        for seat in (1, 2):
+            d = take(seat=seat)
+            for i, row in enumerate(d['rows']):
+                # Two smaller steps during recovery, then one at the Stand transition.
+                if i >= 20:
+                    row['a']['joints']['shin_l'][0] = .024 if i == 20 else .044
+                if i >= 35:
+                    if i < 48:
+                        row['a']['move'] = 'swing'
+                    row['a']['joints']['shin_r'][1] = .053 if i == 35 else .054
+                    row['a']['joints']['pelvis'][1] = .002
+            report = flags(d, seat=seat)
+            self.assertIn('shin_l planted jump g30-31 44.0 mm', report)
+            self.assertIn('shin_r planted jump g45 53.0 mm', report)
+            self.assertEqual(2, report.count('planted jump'))
+
+    def test_knee_travel_with_support_or_momentum(self):
+        for joint in ('pelvis', 'foot_r', 'lift', 'turn'):
+            d = take()
+            for i, row in enumerate(d['rows'][20:]):
+                b = row['b']
+                if joint == 'turn':
+                    # A fast continuous arc with no isolated jump.
+                    b['joints']['shin_r'][:2] = [[.015, 0], [.035, .015],
+                                                 [.050, .035], [.050, .05]][min(i, 3)]
+                else:
+                    b['joints']['shin_r'][0] = .051
+                    if joint == 'lift':
+                        b['soles'][1] = .020 if i < 3 else 0.
+                    else:
+                        b['joints'][joint][0] = .010
+            self.assertNotIn('planted jump', flags(d), joint)
 
     def test_airborne_return_on_both_actors_and_seats(self):
         for outcome in check.OUTCOMES:

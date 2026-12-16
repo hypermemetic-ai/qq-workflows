@@ -12,6 +12,7 @@ LIMBS = ["head"] + [joint + "_" + side for side in "lr"
                      for joint in ("hand", "forearm", "upper_arm", "shin")]
 TAIL = 40  # Same final quiet sample as the rule card.
 FLOOR = 3  # Sole-height cue, not a measure of load.
+KNEE_STEP = 25  # mm at 120 Hz
 COVER_TICKS = range(-2, 9)  # Include the approach. Read displayed ticks from the clip.
 
 
@@ -213,6 +214,39 @@ def swing_returns(points, place, soles, start, side, foot, tick):
                    f"pelvis {shift(points['pelvis']):.1f}, place {shift(place):.1f})")
 
 
+def knee_cues(points, speed, soles, start, n, tick):
+    """Look for sudden reversals near touchdown and jumps over a planted foot."""
+    knee, foot = "shin_" + "lr"[n], "foot_" + "lr"[n]
+    v = speed[knee]
+    seen = set()
+    # Touchdown can be well before Stand. Exclude the contact impulse.
+    for i in range(start + 2, len(v) - 1):
+        if v[i] < KNEE_STEP or min(soles[i][n], soles[i+1][n]) > FLOOR:
+            continue
+        a, b, c = points[knee][i-1:i+2]
+        if sum((y-x)*(z-y) for x, y, z in zip(a, b, c)) < 0:
+            seen.add(i)
+            yield f"{knee} reversal g{tick(i)} {v[i]:.1f}/tick"
+
+    # Prefer the shortest witness. Two small steps can form one abrupt
+    # change at 120 Hz. Discount travel already in progress on either side.
+    for width in (1, 2):
+        for i in range(start + 2, len(v) - width):
+            end = i + width - 1
+            if i in seen or end in seen:
+                continue
+            travel = math.dist(points[knee][i-1], points[knee][end])
+            if travel - width * max(v[i-1], v[end+1]) <= KNEE_STEP:
+                continue
+            if max(soles[k][n] for k in range(i-1, end+1)) > FLOOR:
+                continue
+            if any(sum(speed[j][i:end+1]) > 3 for j in (foot, "pelvis")):
+                continue
+            seen.update((i, end))
+            span = str(tick(i)) if i == end else f"{tick(i)}-{tick(end)}"
+            yield f"{knee} planted jump g{span} {travel:.1f} mm"
+
+
 def catch_motion(rows, who, start, free, walking, incoming, press):
     """Trace floor paths in world space and isolated changes against the torso."""
     s = [row[who] for row in rows]
@@ -258,7 +292,7 @@ def catch_motion(rows, who, start, free, walking, incoming, press):
         if pulse:
             flags.append(f"guard surge g{tick(guard)}-{tick(guard+5)} mm per 6 ticks {pulse}")
     for n, side in enumerate("lr"):
-        foot, knee = feet[n], "shin_" + side
+        foot = feet[n]
         air = list(runs(i for i in range(start, len(s)) if soles[i][n] > FLOOR))
         lifts.append(side.upper() + " " + (",".join(f"{tick(i)}-{tick(k)}" for i, k in air) or "-"))
         for (lift, down), (up, end) in zip(air, air[1:]):
@@ -293,14 +327,7 @@ def catch_motion(rows, who, start, free, walking, incoming, press):
                     flags.append(f"{foot} planted g{tick(mark)} slides by g{tick(k)}")
                     break
 
-        # Touchdown can be well before Stand. Look for a large step that
-        # immediately reverses near the floor, excluding the contact impulse.
-        for i in range(start + 2, len(s) - 1):
-            if speed[knee][i] < 25 or min(soles[i][n], soles[i+1][n]) > FLOOR:
-                continue
-            a, b, c = points[knee][i-1:i+2]
-            if sum((y-x)*(z-y) for x, y, z in zip(a, b, c)) < 0:
-                flags.append(f"{knee} reversal g{tick(i)} {speed[knee][i]:.1f}/tick")
+        flags.extend(knee_cues(points, speed, soles, start, n, tick))
 
     # A planted sole can translate without ever lifting. A moving game
     # position (e.g. knockback) is different evidence from a visual reset.
