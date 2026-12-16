@@ -257,6 +257,9 @@ def catch_motion(rows, who, start, free, walking, incoming, press):
     if guard is None or guard > len(s) - TAIL or any(
             q["action"] != "Stand" or q["move"] != "guard" for q in s[guard:]):
         raise ValueError(f"{who} needs uninterrupted return and {TAIL} idle ticks")
+    # The drawing can change before the feet settle or after control returns.
+    # A bystander already in guard has no switch to inspect.
+    switch = next((i for i in range(guard, start, -1) if s[i-1]["move"] != "guard"), None)
     soles = [vector(q["soles"], 2) for q in s]
     place = [vector(q["place"], 2) for q in s]
     points = {j: [vector(q["joints"][j], 3) for q in s]
@@ -360,6 +363,9 @@ def catch_motion(rows, who, start, free, walking, incoming, press):
             flags.append(f"{joint} g{tick(i)}-{tick(i+5)} path {distance:.1f} vs idle {idle:.1f}")
     why = "walk held" if walking else "Stand"
     summary = f"{who} {why} g{tick(free)} guard g{tick(guard)} lifts {' '.join(lifts)}"
+    if switch is not None:
+        # Hand shape and head angle can change with almost no joint travel.
+        summary += f" | hands and head, consecutive frames g{tick(max(0, switch-6))}-{tick(switch+6)}"
     summary += " | " + sole_trace(soles, tick(0), press)
     if who == "b" and incoming and s[start]["action"] == "Blockstun":
         summary += " | " + block_return(rows, start, points, speed)
