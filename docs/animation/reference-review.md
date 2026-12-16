@@ -34,6 +34,12 @@ Use the actual performance, including the entry and the return. Match the record
 
 Keep the input clock for responsiveness. Align on a shared event for shape. Compare the same elapsed time on each side, keeping the original frame numbers. A different starting guard can make a copied preparation look like an extra move.
 
+Before judging a hit against guard, find the first input or state that separates the takes. If both defenders cover until one drops guard at contact, keep that example for a late switch. To judge an exposed approach, play one. Check what each defender is doing before the blow arrives. Match the attack and account for any change in spacing.
+
+On the outgoing cut, follow one fighter at a time. Between blows, which foot carries the hips as the other knee bends or straightens? Follow the feet, head and clothing into the next action and back to rest. A planted toe alone cannot answer that question. Compare with the same beat on another outcome.
+
+Locate a warning by fighter, action and displayed interval. If the scan starts at the second impact, check the lead-in separately. Show how the flagged step works in consecutive pictures or keep that beat open. Revisit the changed interval on the final take even if an earlier version passed review.
+
 ### Frames only?
 
 Start with the whole exchange and reference in order at playing size, including the return. Follow both fighters before looking at details. If the viewer receives sampled pictures, even at 60 per second, name that limit. A 1× export establishes the intended pace. Only continuous viewing can settle how that pace feels.
