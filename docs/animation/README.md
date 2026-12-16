@@ -18,11 +18,11 @@ Match player, flags, fit, HUD (preview_source.py). [Match probe joints]. New mod
 
 Plan steps. Before sharing, [test preview rules] and run [return_motion.py] both seats, all outcomes. First inputs vs wait. Fix shuffles and resets. Show who’s free first. Let recovery flow through that handoff.
 
-Watch your drawing in play through recovery in fight view. Pre-6.3 controls only. Swing to plant logged? Same foot marks? Match rulings by actor. Cloth swelling? Clipping after touch? Miss clear? Full cover at touch, catch, release? All heights, both refs, 1× with effects. Frames can’t verify feel at speed.
+Watch your drawing in play at fight size. Pre-6.3 controls only. Log swing to plant on the same foot marks. Check rulings by actor, swelling, clipping, clear misses and full cover through release. All heights, both refs, 1× with effects. Stills can’t verify pace.
 
 Carry the brief through previews. Blocked? Send the replay for a fix or decision. Check who took it. Continue independent work. Lead, keep the owner’s goal. At handoff show the next test running or blocked. Advisor, `reconsider` if an owed test can start but hasn’t.
 
-[Fresh review] gets the final take and constraints. Withhold edits and complaint. Recheck the complaint.
+[Fresh review] gets final take and constraints. Withhold edits and complaint. Compare hit and guard from approach. Track each fighter’s footing through links and recovery. Lead, check warnings and complaint in play.
 
 Save source, replay, fit version. Check fit, HUD, decoded cues, touch and input windows. Lead at 1× or label slowdown and both gaps. Share the page early with its playable views.
 
