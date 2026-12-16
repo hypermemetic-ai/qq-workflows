@@ -69,6 +69,29 @@ class ReturnMotion(unittest.TestCase):
         with self.assertRaises(ValueError):
             check.inspect_take(d, 'Swing', 'hit', 1, 8)
 
+    def test_guard_detail_tracks_each_drawing_independently_of_control(self):
+        d = take()
+        for row in d['rows'][35:60]:
+            row['a']['move'] = 'swing'
+        (a, ca), (b, cb) = check.inspect_take(d, 'Swing', 'hit', 1, 8)
+        self.assertIn('Stand g45 guard g70', a)
+        self.assertIn('hands and head, consecutive frames g64-76', a)
+        self.assertIn('hands and head, consecutive frames g42-54', b)
+        self.assertEqual([], ca + cb)
+        miss = take('miss')
+        still = check.inspect_take(miss, 'Swing', 'miss', 1, 8)[1][0]
+        self.assertNotIn('consecutive frames', still)
+
+    def test_guard_detail_precedes_the_end_of_a_walking_settle(self):
+        d = take('miss')
+        for row in d['rows'][12:30]:
+            row['b'].update(action='WalkForward', move='walk')
+        for row in d['rows'][30:40]:
+            row['b']['soles'][0] = .02
+        summary = check.inspect_take(d, 'Swing', 'miss', 1, 8)[1][0]
+        self.assertIn('walk held g50', summary)
+        self.assertIn('hands and head, consecutive frames g34-46', summary)
+
     def test_guard_restarts_the_whole_trunk_on_both_seats(self):
         # A relative arm test sees no change when the whole upper body rises.
         for outcome in ("hit", "guarded"):
