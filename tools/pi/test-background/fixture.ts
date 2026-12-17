@@ -2,6 +2,7 @@
 import { createAssistantMessageEventStream, getCurrentTools, getCurrentSystemPrompt } from "@earendil-works/pi-ai";
 import { appendFileSync, existsSync, watch } from "node:fs";
 import { randomUUID } from "node:crypto";
+import { compactionProbe } from "./compaction.ts";
 
 const root = process.env.HOME,
   tid = process.env.T3CODE_THREAD_ID,
@@ -39,6 +40,7 @@ async function gate(signal, prefix = "go-") {
 }
 log("runtime", process.pid);
 let request,
+  probe,
   corrected = false,
   replay = false,
   turns = 0;
@@ -50,7 +52,7 @@ async function answer(messages, signal) {
   const last = messages.filter((m) => m.role !== "system").at(-1),
     value = body(last);
   if (value.endsWith("\n\nINBOX") || value.endsWith("\n\nSETUP")) return text("Ready");
-  if (value === "Discuss the fixture") return text("Compare both sources");
+  if (value === "Discuss the fixture" || value.startsWith("Discuss the fixture\nPARENT-BEGIN ")) return text("Compare both sources");
   const initial = messages.find((m) => m.role === "user" && body(m).includes("BEGIN-CANARY:"));
   const mode = initial && body(initial).split("BEGIN-CANARY:").at(-1);
   const reporting = mode?.startsWith("issue-");
@@ -116,7 +118,7 @@ async function answer(messages, signal) {
     }
     check(
       tools.join() === process.env.QQ_PI_FIXTURE_TOOLS &&
-        initial &&
+        (initial || probe) &&
         getCurrentSystemPrompt(messages).includes("Test standing instructions"),
     );
     if (value === "Check the private fixture.") {
@@ -147,6 +149,7 @@ async function answer(messages, signal) {
     }
     if ((mode === "steer" || mode === "history") && !corrected) return text("OLD-RESULT");
     check(last.role === "toolResult" && !last.isError && value.includes("worker-only"));
+    if (probe && probe.more()) return call("read", { path: "second" });
     return text(corrected ? "CORRECTED-RESULT" : "GOOD-RESULT" + "x".repeat(10000) + "FULL-TAIL");
   }
   check(
@@ -310,6 +313,7 @@ async function answer(messages, signal) {
 }
 export default function fixture(pi) {
   let routeCase;
+  if (child && process.env.QQ_PI_TEST_COMPACT) probe = compactionProbe(pi, log, body);
   pi.on("turn_end", async (e, ctx) => {
     if (child && e.message.stopReason === "stop" && existsSync(root + "/hold-receipt")) {
       log("receipt");
@@ -382,13 +386,14 @@ export default function fixture(pi) {
           content: [],
         };
         try {
+          const summary = probe?.observe(ctx.messages, m.usage);
           const payload = await options.onPayload?.({ model: model.id }, model);
           check(
             payload?.service_tier === undefined && process.env.QQ_PI_PRIORITY === undefined &&
-              options.reasoning === process.env.QQ_PI_EFFORT,
+              (summary || options.reasoning === process.env.QQ_PI_EFFORT),
           );
           stream.push({ type: "start", partial: m });
-          const q = await answer(ctx.messages, options.signal);
+          const q = summary ? text(summary) : await answer(ctx.messages, options.signal);
           m.content.push(q);
           if (q.type === "toolCall") {
             m.stopReason = "toolUse";
@@ -402,7 +407,7 @@ export default function fixture(pi) {
           stream.push({ type: "done", reason: m.stopReason, message: m });
         } catch (e) {
           log("exception", e.message);
-          m.stopReason = options.signal.aborted ? "aborted" : "error";
+          m.stopReason = options.signal?.aborted ? "aborted" : "error";
           m.errorMessage = e.message;
           stream.push({ type: "error", reason: m.stopReason, error: m });
         } finally {

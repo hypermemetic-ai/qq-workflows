@@ -53,6 +53,7 @@ export default function worker(pi: ExtensionAPI, request: string) {
   // Only a correction actually inserted into this child's context can
   // authorize another tool. A queued steer does not ratify the old answer.
   const pending = new Map<string, Correction>();
+  const instructions: Snapshot["history"] = [];
   function authorized(ctx: ExtensionContext) {
     store.current();
     requireOk(
@@ -147,8 +148,23 @@ export default function worker(pi: ExtensionAPI, request: string) {
           "Bash runs inside qq-job automatically. Do not nest it. Do not publish. Verify the result and return evidence and limits under 2200 characters."),
       };
   });
-  pi.on("context", (e) => {
-    if (trace && !denied) return { messages: [...structuredClone(snapshot.history), ...e.messages] };
+  // Pi builds its cut from the child journal, before the context hook adds
+  // the inherited prefix. Feed that prefix to the first native summary too.
+  // Preserve Pi's own split-turn boundary, retry path and retained tool pairs.
+  pi.on("session_before_compact", ({ preparation }) => {
+    if (trace && !denied && preparation.previousSummary === undefined) {
+      preparation.messagesToSummarize = [...structuredClone(snapshot.history), ...preparation.messagesToSummarize];
+    }
+  });
+  pi.on("context", ({ messages }) => {
+    if (!trace || denied) return;
+    // A cancelled or failed cut leaves the projection (and cache prefix)
+    // unchanged. After a committed cut restore only the instructions it took.
+    const [first, ...tail] = messages;
+    if (first?.role !== "compactionSummary")
+      return { messages: [...structuredClone(snapshot.history), ...messages] };
+    const missing = instructions.filter((m) => !tail.some((n) => n.role === "user" && isDeepStrictEqual(m, n)));
+    return { messages: [first, ...structuredClone(missing), ...tail] };
   });
   pi.on("tool_call", (e, ctx) => {
     try {
@@ -167,6 +183,7 @@ export default function worker(pi: ExtensionAPI, request: string) {
   pi.on("message_end", ({ message: m }, ctx) => {
     if (!trace || (m.role !== "user" && m.role !== "assistant" && m.role !== "toolResult")) return;
     if (m.role === "user") {
+      if (!denied) instructions.push(structuredClone(m));
       const text =
         typeof m.content === "string" ? m.content : m.content.map((c) => (c.type === "text" ? c.text : "")).join("");
       const change = pending.get(text);
