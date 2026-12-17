@@ -11,6 +11,45 @@ limit belongs to this profile, not T3: the branch, review, completion and
 Git record each track one pending request. Do not lift just the dispatch
 check; T3 can combine multiple task IDs in one delivery.
 
+## Private rundown
+
+A full-access architect in the registered Workflows project can call
+`rundown({})` on demand. `rundown({ref:"…"})` takes a unique displayed
+source or attempt prefix. The default view pairs attempt refs with public T3
+titles only when they match the signed display field. Verified merges can
+show the recorded Git subject. Generic, missing or unsafe labels fall back
+to refs, never to assignments or dialogue. Labels do not establish attribution.
+For a source, use `t3_thread_read` with the returned thread ID, `view:"activity"`
+and `itemId:"turn-item:message:<message ID>"`. An attempt gives its child thread.
+For private local evidence use `python3 -IB tools/change_record.py show <commit>
+--section work` and inspect only the indicated review/attempt. Do not paste
+archives. Worker dispatch drops rundown calls and results.
+
+* The source key hashes project, thread and owner message IDs. A signed
+  dispatch is direct only in the run opened by that unique owner input,
+  with strong native session and turn references. A side question doesn't
+  move it. A later automatic delivery can still inherit the same owner
+  entry: **context only**, unassigned. No ticket for a side question.
+* **After review of** is a Pi tree edge, not a claim about intent. The
+  server must name that single task and run in its delivery. The signed
+  dispatch must also be an immediate child of its accepted review (older
+  grants need the archived review ID). An intervening tool breaks the edge.
+* The window is 64 app tasks among 128 recently updated project threads,
+  256 recent runs per primary for owner lookup, and up to 16 merges within
+  64 first-parent commits on cached `origin/main`. A verified record
+  matches a version-2 Git archive, signed grant and receipt, and completed
+  task and initial child run. It is not a fresh execution or a claim that
+  every archived job implemented the change. Shared IDs count once. Older,
+  missing, oversized (>1 MiB) or conflicting archives can leave a result
+  unknown even if T3 says completed. Revocation and interruption stay visible.
+* Installed checkout state and the absence of a mail enrollment file are
+  separate observations, not inferred from merges. No mailbox, transcript
+  search, scheduler, automatic retry, ticket writes or startup scan. This
+  is the same tool boundary as the other controls, not an OS sandbox.
+
+Run `python3 -IB tools/pi/test-rundown.py` and `tools/pi/test-execution.sh`
+under the job guard for projection and Pi access fixtures.
+
 ## Private peer mail (off by default)
 
 This experiment has **no idle wake-up**. No deployed profile enables it.

@@ -45,6 +45,23 @@ async function guarded(args: string[], ctx: ExtensionContext, signal?: AbortSign
   return output;
 }
 
+// The registered T3 primary only. The reader rechecks the active session and
+// project against the app projection, including on resume. No arbitrary paths.
+export function rundown(pi: ExtensionAPI): string[] {
+  if (process.env.QQ_PI_PROJECT_ID !== "f222c9ae-9138-4e9e-aed8-ac655b6ee144" || process.env.QQ_PI_REQUEST ||
+      (process.env.T3CODE_HOME || join(homedir(), ".t3")) !== join(homedir(), ".t3")) return [];
+  pi.registerTool({
+    name:"rundown", label:"Workflows rundown", exposure:"model-only", executionMode:"sequential",
+    description:"On demand: recent private Workflows Pi activity across sessions. Pass a listed ref for source IDs. Not proof of fulfillment.",
+    parameters:Type.Object({ref:Type.Optional(Type.String({pattern:"^[a-f0-9-]{8,64}$"}))}),
+    async execute(_id,{ref},signal,_update,ctx) {
+      const script = join(homedir(),"projects/qq-workflows/tools/pi/rundown.py");
+      return result(await guarded(["python3","-IB",script,...(ref ? [ref] : [])],ctx,signal));
+    }
+  });
+  return ["rundown"];
+}
+
 export default function controls(pi: ExtensionAPI) {
   pi.registerTool({
     name:"qq_record", label:"Git receipt", exposure:"model-only", executionMode:"sequential",
