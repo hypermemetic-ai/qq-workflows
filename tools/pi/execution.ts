@@ -65,7 +65,15 @@ export function project(ctx: ExtensionToolContext, call: string, name: string = 
     e.sourceEntry.message.role === "user" && !("qqDelivery" in e.sourceEntry.message) && e.messages.length)?.sourceEntry.id;
   // Use the resolved projection, not the raw JSONL. This respects branch edits
   // and compactions. The assistant message making this call is still unresolved.
-  const history = convertToLlm(entries.slice(0, index).flatMap(e => e.messages).filter(keep))
+  // Mail bodies never enter the journal. Omit even the routing metadata,
+  // dropping calls and results together without losing sibling tool facts.
+  const messages = entries.slice(0, index).flatMap(e => e.messages).filter(keep);
+  const history = convertToLlm(messages.flatMap<typeof messages[number]>(m => {
+    if (m.role === "toolResult" && m.toolName === "peer_mail") return [];
+    if (m.role !== "assistant" || !m.content.some(c => c.type === "toolCall" && c.name === "peer_mail")) return [m];
+    const content = m.content.filter(c => c.type !== "toolCall" || c.name !== "peer_mail");
+    return content.length ? [{...m, content}] : [];
+  }))
     .filter(m => m.role !== "system");
   const open = new Set<string>();
   for (const m of history) {

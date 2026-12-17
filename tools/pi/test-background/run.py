@@ -28,6 +28,7 @@ for flag in ('--high', '--standard'):
     if flag in sys.argv:
         effort = 'high'
         sys.argv.remove(flag)
+mail = sys.argv[1:] == ['--mail']
 compact = sys.argv[1:] == ['--compact']
 topic = 'Discuss the fixture'
 if compact:
@@ -58,13 +59,14 @@ exec python3 -I -c '
 import os, sys
 args = ["{pi}", *sys.argv[1:]]
 if args[1] == "--provider":
-    args[args.index("{src.parent}/codex-route.ts")] = "{src}/fixture.ts"
+    args[args.index("{src.parent}/codex-route.ts")] = "{src}/{'mail.ts' if mail else 'fixture.ts'}"
     args.append("--no-context-files")
 os.execv(args[0],args)' "$@" 2>>"$HOME/pi.log"
 ''')
 wrapper = script(home/'launcher', f'''
 if [ "${{QQ_PI_PRIORITY-}}" = 1 ]; then touch "$HOME/legacy-tier-seen"; fi
 export QQ_PI_WORKSPACE=1 QQ_PI_EFFORT={effort}
+if [ {int(mail)} = 1 ] && [ ! -f "$HOME/mail-off" ]; then export QQ_PI_MAIL=1; fi
 export QQ_PI_PROJECT_ID="$(cat "$HOME/id" 2>/dev/null || true)"
 exec {src.parent}/pi-architect "$@" 2>>"$HOME/pi.log"
 ''')
@@ -107,6 +109,14 @@ printf worker-only
                     'config':{'binaryPath':wrapper,'launchArgs':''}},
     'pi': {'driver':'pi','enabled':False,'config':{}},
     'codex': {'driver':'codex','enabled':False,'config':{}}}}))
+if mail:
+    config = data/'settings.json'
+    settings = json.loads(config.read_text())
+    instances = settings['providerInstances']
+    instances['otherPi'] = {**instances['piWorkflows'], 'displayName':'Switch target'}
+    config.write_text(json.dumps(settings))
+    (base/'routed').mkdir(parents=True)
+    (base/'routed/settings.json').write_text(json.dumps({'compaction': {'keepRecentTokens':200}}))
 env = dict(HOME=str(home), QQ_PI_DISPOSABLE=str(home), T3CODE_HOME=str(data.parent), PATH=str(home/'bin')+':/usr/bin:/bin',
            LANG='C.UTF-8', NO_PROXY='127.0.0.1,localhost', HTTP_PROXY='http://127.0.0.1:1',
            HTTPS_PROXY='http://127.0.0.1:1', TMPDIR=str(home), DO_NOT_TRACK='1')
@@ -636,6 +646,9 @@ with (home/'server.log').open('wb') as log:
         print('T3',info['serverVersion'],'Pi',run(pi,'--version').strip(),effort + '/standard')
         (home/'id').write_text(re.search(r'Added project ([a-f0-9-]+)',run(binary,'project','add','.'))[1])
         db = sqlite3.connect((data/'statev2.sqlite').as_uri()+'?mode=ro',uri=True)
+        if mail:
+            runpy.run_path(str(src/'mail.py'))['test'](sys.modules[__name__])
+            sys.exit(0)
         if not sys.argv[1:] or any(x.startswith('issue-') for x in sys.argv[1:]):
             inbox = json.loads(run(binary,'thread','start','.','INBOX','--provider','piWorkflows',
                                    '--model','openai-codex/gpt-6.3-astra','--json'))['threadId']
