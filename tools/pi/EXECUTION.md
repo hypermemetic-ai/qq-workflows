@@ -43,8 +43,8 @@ but are not an alternative way to start work.
 `execute` takes the projected active branch before the unresolved
 call, including compaction, edits, images and the current prompt. It checks
 T3 capabilities and requests the same Pi instance, model and thinking level.
-The launcher sets the Fast policy on both sides. Dispatch returns the
-request ID and T3's next instruction, not the child's answer. End the turn
+Both sides use standard service, including at xhigh. Dispatch returns
+the request ID and T3's next instruction, not the child's answer. End the turn
 when waiting. T3 owns cancellation and completion, including failure while
 the architect is busy. No Pi follow-up, timer or completion poll is used.
 

@@ -13,12 +13,18 @@ const instanceId = 'piWorkflows';
 const instance = {
   driver: 'pi', displayName: 'Pi Workflows', enabled: true,
   config: { binaryPath: path, launchArgs: '' },
-  environment: ['QQ_PI_PRIORITY=1', 'QQ_PI_EFFORT=xhigh', 'QQ_PI_WORKSPACE=1',
+  environment: ['QQ_PI_EFFORT=xhigh', 'QQ_PI_WORKSPACE=1',
     'QQ_PI_PROJECT_ID=f222c9ae-9138-4e9e-aed8-ac655b6ee144'].map(entry => {
     const [name, value] = entry.split('=');
     return { name, value, sensitive: false };
   }),
 };
+// Existing instances keep the original registration until drained. Changing
+// a provider instance in place would stop its active processes. The launcher
+// discards this obsolete variable. Still compare every other field exactly.
+const legacyInstance = { ...instance, environment: [
+  { name: 'QQ_PI_PRIORITY', value: '1', sensitive: false }, ...instance.environment,
+] };
 const add = { operation: 'create', instanceId, instance };
 const remove = { operation: 'remove', instanceId };
 const mode = process.argv[2] ?? 'plan';
@@ -94,7 +100,9 @@ async function run() {
     const change = mutation => request(socket, 'server.updateSettings', { patch: {}, providerInstanceMutation: mutation });
     // Compare only our entry. Never remove an instance somebody repurposed.
     const settings = mode === 'install' ? await change(add) : await request(socket, 'server.getSettings', {});
-    if (!isDeepStrictEqual(settings.providerInstances[instanceId], instance))
+    const registered = settings.providerInstances[instanceId];
+    if (!isDeepStrictEqual(registered, instance) &&
+        (mode === 'install' || !isDeepStrictEqual(registered, legacyInstance)))
       fail('Named Pi settings missing or different. Inspect the instance before proceeding.');
     if (mode === 'install') {
       console.log('Created ' + instanceId + '. Checking discovery.');

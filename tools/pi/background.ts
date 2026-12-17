@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { ExtensionAPI, ExtensionContext, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { ignoreRetiredReminders, legacyOperation, operation, priority, project, report } from "./execution.ts";
+import { ignoreRetiredReminders, legacyOperation, operation, project, report, standardPayload } from "./execution.ts";
 import {
   Handoff,
   hash,
@@ -145,7 +145,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
   pi.on("turn_end", () => {
     launching = false;
   });
-  pi.on("before_provider_request", (e, ctx) => priority(e.payload, ctx.model));
+  pi.on("before_provider_request", (e, ctx) => standardPayload(e.payload, ctx.model));
   pi.on("tool_call", (e, ctx) => {
     if ([prefix + "pull_request_create", prefix + "pull_request_merge"].includes(e.toolName)) requireReviewed(ctx);
     const ok = e.parentToolCallId ? nested.get(e.parentToolCallId) === e.toolName : exposed.includes(e.toolName);

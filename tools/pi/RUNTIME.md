@@ -41,16 +41,16 @@ tools/pi/pi-architect auth check --provider openai-codex --json --no-refresh
 ```
 
 After router or Pi upgrades run `python3 -IB tools/pi/test-background/run.py --route`
-under `qq-job` (add `--standard` for high without priority). This exercises the
+under `qq-job` (add `--high` to test high rather than xhigh). This exercises the
 installed selector with relocated synthetic homes, a fake Codex refresh endpoint
-and a loopback inference server in disposable T3/Pi. It does not test live auth.
+and a loopback inference server in disposable T3/Pi. It checks serialized requests
+on a fresh launch and after resuming through an older registration. It does not
+test live auth.
 
-Pi ships `openai-codex/gpt-6.3-astra` with high and xhigh thinking.
-`QQ_PI_EFFORT` sets the starting value. T3 may select effort over RPC.
-`QQ_PI_PRIORITY=1` requests Fast via the two provider payload hooks. Pi's
-standard model metadata omits service tiers and its simple stream ignores
-the raw API's serviceTier option. A catalog match and offline request tests
-do not establish account access, effective priority, or sustained operation.
+`openai-codex/gpt-6.3-astra` starts at xhigh. `QQ_PI_EFFORT` and T3’s RPC
+selection control thinking effort, not speed. The architect and its forks
+use standard service at either effort: no `service_tier` override. A legacy
+`QQ_PI_PRIORITY=1` cannot request Fast on a fresh launch.
 
 ## Launch boundary
 

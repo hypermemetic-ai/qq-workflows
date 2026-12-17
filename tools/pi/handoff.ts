@@ -37,7 +37,6 @@ export function route(ctx: ExtensionContext) {
     cwd: ctx.cwd,
     model,
     effort: ctx.thinkingLevel,
-    priority: process.env.QQ_PI_PRIORITY === "1",
   };
 }
 

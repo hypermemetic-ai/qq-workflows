@@ -33,7 +33,8 @@ runtime.registerProvider(provider, {
         usage:{input:1,output:1,cacheRead:0,cacheWrite:0,totalTokens:2,cost:{input:0,output:0,cacheRead:0,cacheWrite:0,total:0}},
         stopReason:"stop",timestamp:Date.now(),content:[]};
       try {
-        const body = await options.onPayload?.({model:model.id},model);
+        const input = {model:model.id, service_tier:"priority"};
+        const body = await options.onPayload?.(input,model) ?? input;
         routes.push(body?.service_tier);
         const message = await answer(context.messages, options);
         reply.content.push(message);
@@ -62,7 +63,7 @@ async function open(manager, policy, includeControls = false, primary = false) {
   await resourceLoader.reload();
   const {session, extensionsResult} = await createAgentSession({
     modelRuntime:runtime,model:runtime.getModel(provider,modelId),
-    thinkingLevel:process.env.QQ_PI_PRIORITY === "1" ? "xhigh" : "high",
+    thinkingLevel:process.env.QQ_PI_EFFORT,
     settingsManager,sessionManager:manager,resourceLoader,
     noTools:"builtin",excludeTools:primary ? [] : ["mcp__*"]});
   assert.deepEqual(extensionsResult.errors, []);
@@ -72,7 +73,7 @@ async function open(manager, policy, includeControls = false, primary = false) {
 
 async function check(kind, expected) {
   routes.length = 0;
-  process.env.QQ_PI_PRIORITY = kind === "ok" ? "1" : "0";
+  process.env.QQ_PI_EFFORT = kind === "ok" ? "xhigh" : "high";
   const workspace = ["write", "fix", "unverified", "blocked", "bash", "outside", "nobridge", "restricted"].includes(kind);
   if (workspace) {
     process.env.QQ_PI_WORKSPACE = "1";
@@ -140,7 +141,7 @@ async function check(kind, expected) {
   const compact = entries.filter(e=>e.type === "message" && e.message.role === "toolResult").at(-1)?.message;
   const status = links.at(-1)?.status ?? "not-started";
   console.log(kind,status, "provider requests",seen.length,"nested",checks.map(c=>c.name).join(","));
-  assert.deepEqual(routes,seen.map(()=>kind === "ok" ? "priority" : undefined));
+  assert.deepEqual(routes,seen.map(()=>undefined));
   if (status !== expected) console.log(JSON.stringify(compact),JSON.stringify(entries.at(-1)));
   assert.equal(status,expected);
   assert.equal(JSON.stringify(entries).includes(privateText),false);
@@ -189,6 +190,8 @@ async function check(kind, expected) {
       await restart.prompt("rejoin");
       restart.dispose();
       assert.equal(seen.length,before+1);
+      assert.equal(routes.at(-1),undefined);
+      assert.equal(seen.at(-1).effort,"xhigh");
       assert.ok(JSON.stringify(seen.at(-1).messages).includes(returned));
       assert.ok(!JSON.stringify(seen.at(-1).messages).includes(privateText));
       assert.equal(restart.sessionId,ref.parent);

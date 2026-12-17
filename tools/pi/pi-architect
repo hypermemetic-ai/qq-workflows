@@ -100,8 +100,7 @@ def build(args):
         sys.exit(0)
     require(args[:2] == ["--mode", "rpc"], "expected a T3 RPC invocation.")
     effort = env.get("QQ_PI_EFFORT", "xhigh")
-    require(effort in ("high", "xhigh") and env.get("QQ_PI_PRIORITY", "0") in ("0", "1"),
-            "unsupported effort or service tier.")
+    require(effort in ("high", "xhigh"), "unsupported effort.")
     # Isolate Pi's empty default storage from the old OAuth profile. Retain
     # the Pi 1.10 per-checkout session path and all existing --session refs.
     sessions = BASE / "agent/sessions" / ("--" + re.sub(r"[/\\:]", "-", str(Path.cwd()).lstrip("/")) + "--")
@@ -138,6 +137,8 @@ if __name__ == "__main__":
     for key in list(os.environ):
         if key.startswith(("PI_", "OPENAI_", "CODEX_", "CHATGPT_")):
             del os.environ[key]
+    # Older T3 registrations supplied this flag independently of effort.
+    os.environ.pop("QQ_PI_PRIORITY", None)
     os.environ["PI_OFFLINE"] = "1"  # Prevent startup updates, not inference.
     profile = BASE / "routed"
     auth = profile / "auth.json"

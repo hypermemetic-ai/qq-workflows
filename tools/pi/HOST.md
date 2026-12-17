@@ -21,6 +21,12 @@ The T3 protocol 2 `server.updateSettings` operation creates a single
 Pi defaults. Leave the T3 launch arguments empty. A timeout or discovery
 failure after creation may leave the instance registered. Verify before retrying.
 
+Fresh registrations start at **xhigh, standard service**. The launcher discards
+`QQ_PI_PRIORITY` on older registrations; `verify` and `remove-drained` also
+recognize the exact earlier entry. Do not edit a live instance to remove this
+flag: T3 would retire its running processes. After deploying the launcher, let
+old sessions drain and reopen them to replace their in-memory request hooks.
+
 ## First use
 
 * In the Workflows project select **Pi Workflows**, model
@@ -30,7 +36,7 @@ failure after creation may leave the instance registered. Verify before retrying
   the project, local checkout, thread metadata, selected model and T3 bridge
   before starting a real session.
 * A successful verify establishes discovery and default effort. It cannot
-  establish model access or priority on the wire. Start with an authorized
+  establish model access or service tier on the wire. Start with an authorized
   read check from this project. Confirm one actual answer, tool restrictions
   and restoration of the same native Pi session before entrusting work.
   A restricted child does not test the full-access primary's controls.

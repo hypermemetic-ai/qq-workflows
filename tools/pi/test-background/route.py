@@ -120,8 +120,7 @@ for line in sys.stdin:
                     and any(k in expected and self.headers.get('ChatGPT-Account-ID') == 'dummy-'+k
                             and self.headers.get('Authorization') == 'Bearer '+expected[k] for k in routes)
                     and req['model'] == 'gpt-6.3-astra' and b'notasignature' not in body
-                    and req['reasoning']['effort'] == ('high' if h.standard else 'xhigh')
-                    and (req.get('service_tier') == 'priority') != h.standard):
+                    and req['reasoning']['effort'] == h.effort and 'service_tier' not in req):
                 errors.append(phase)
             if phase.startswith('401') and count == 1:
                 if phase == '401':
@@ -175,6 +174,7 @@ global.WebSocket = class { constructor(){throw Error('websocket not permitted')}
 }
 ''' % httpd.server_port)
     h.script(base/'runtime/1.10.0/node_modules/.bin/pi',f'''
+[ -z "${{QQ_PI_PRIORITY-}}" ] || exit 5
 if [ "$1" = --provider ]; then set -- "$@" --extension "$HOME/restrict.ts"; fi
 exec {h.pi} "$@" 2>>"$HOME/pi.log"
 ''')
@@ -215,8 +215,15 @@ exec {h.pi} "$@" 2>>"$HOME/pi.log"
         turn('reverse','pro')
         turn('third','astra')
         turn('child-astra','astra',requests=6)
+        assert not (home/'legacy-tier-seen').exists()
+        # Resume through the previous T3 registration. Neither the existing
+        # conversation nor any new worker may request Fast on its behalf.
+        settings['providerInstances']['piWorkflows']['environment'] = [
+            dict(name='QQ_PI_PRIORITY', value='1', sensitive=False)]
+        select('astra')
         h.restart()
         turn('reopened','company')
+        assert (home/'legacy-tier-seen').exists()
         turn('child-company','company',requests=6)
         turn('child-pro','pro',requests=6)
         turn('child-switch','pro',requests=6)
@@ -267,6 +274,7 @@ exec {h.pi} "$@" 2>>"$HOME/pi.log"
                 if path.is_file():
                     content = path.read_bytes()
                     assert b'notasignature' not in content and b'must-remain-private' not in content
+        print('PASS:', h.effort, 'no service_tier;', len(seen), 'requests including', sum(w for _,w in seen), 'worker requests')
         print('PASS: installed T3/Pi, three Codex homes and workers, new/resumed, expiry, 401, fail closed, Stop')
     except Exception:
         print('Failed phase:',phase,'synthetic observations:',seen,'mismatches:',errors)
