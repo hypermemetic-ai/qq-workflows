@@ -554,12 +554,21 @@ with (home/'server.log').open('wb') as log:
             packet = dict(id=reports['identity'](env_id,'fixture','test'), thread='fixture',
                           environment=env_id, topic='test', run=None, draft='fixture', finding='example')
             reports['receive'](home/'.t3',support,cfg['inbox'],env_id,[packet])
-        results = [case(k) for k in sys.argv[1:] or ['stop','tool','cancel','wake','steer','fail','busy','tamper','missing','queued-stop','revoke','snapshot','write','unchecked',
+        cases = sys.argv[1:] or ['stop','tool','cancel','wake','steer','fail','busy','tamper','missing','queued-stop','revoke','snapshot','write','unchecked',
             'repeat','late','stop-reopen','queue-reopen','parent-death','legacy-parent','death','death-tool','server','server-result','server-tool',
             'identity','queued-owner','duplicate','wake-stop','restart-wake','publication','overlap','no-retry','stop-before',
             'route-disabled','route-missing','route-wrong','route-effort',
             'issue-file','issue-self','issue-stop','issue-cancel','issue-prepared-stop','issue-steer','issue-quote','issue-index','issue-raw','issue-unchecked',
-            'issue-moved','issue-recurse','issue-write','history']]
+            'issue-moved','issue-recurse','issue-write','history']
+        results = []
+        for i,k in enumerate(cases):
+            # T3 keeps idle Pi sessions alive. Drain only the disposable
+            # server between groups, retaining the DB and every final check.
+            if i and (i % 8 == 0 or k == 'history'):
+                server.terminate()
+                server.wait(10)
+                launch()
+            results.append(case(k))
         for p,c,k in results:
             if c is None:
                 continue
