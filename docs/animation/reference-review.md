@@ -16,6 +16,30 @@ Run [reaction_window.py](../../tools/reaction_window.py) with each game's rate, 
 
 Keep the gross comparison. Model delay only with matching endpoints, such as button to visible picture on both setups. Give each source and say which values are budgets. With `--delay-ms GAME REFERENCE` the worksheet deducts each delay once. A budget and a measurement on different hardware cannot establish a speed advantage.
 
+## Pose to pose
+
+For a new move or redraw, narrow the decisions at each pass while keeping the whole exchange in view. Visuals keeps one artist on both fighters from entry through the next playable action. Run independent, authorized moves in parallel. Keep the owner’s order for decisions. Keep a shared approach together until an input, contact or other event can change it.
+
+### 1. Set the timed keys with the owner
+
+Logic and Visuals agree what the player should see, what beats what and why. Logic marks the fixed and provisional numbers on the same clock. Include starting range, travel, reach, contact, each fighter’s first free input and the exchanges that would disprove the idea. Use the existing beat sheet and move notes.
+
+Visuals poses both fighters from the actual entry. Pick the moments that describe the action, including changes of support, load, release and readiness. Show the owner a stepped sequence at game timing and readable stills in the play camera. Show requested alternatives together, keeping other choices fixed. Ask about the consequential choice with a recommendation and its cost. Wait for the owner’s choice on these keys before developing the connections. Approval settles the intended poses. The owner still judges the finished move in play.
+
+### 2. Work out the connections
+
+Turn the keys into one rough performance. Draw the breakdowns that explain the path between poses. Which foot carries the weight? What drives, resists, follows and stops? Space the poses to show the acceleration and release. Play both fighters together at 1× from each side. Can you see the intended force, rhythm and balance through recovery? Check the first legal interruptions, stops and continuations with Logic. Try the original counterexample again on the changed movement.
+
+For example, a palm touching a sleeve could be a tap or a sustained push. Show the approach, where the forearm takes the load, how the receiver yields and when the striker can let go. What carries each body into its next action? Compare a stop after the first blow with the continuation from the same start. The next input can’t explain an earlier movement.
+
+Fix weak connections here. If a connection would break a chosen pose or rule, show the affected passage and the cost of each remedy to the lead. Reopen only the conflicting decision with its maker. Keep independent work moving. A stepped sequence alone leaves pace open. Use the [frames-only procedure](#frames-only) if necessary and say what still needs judging at speed.
+
+### 3. Finish and verify
+
+Preserve the working rough. Refine arcs, anatomy, spacing, weight, clothing and contact. Watch both bodies through each handoff. Compare the played result with the keys and rough, then check the full move under the [animation rules](rules.md) and give one fresh reviewer the finished take. A preview settles only the question shown.
+
+**On resuming or correcting work**, carry the chosen keys, current rough or take, exact input and next unresolved test in the move notes and brief. Reuse the same artist when available. A replacement continues from those artifacts. A local repair starts at the affected pass. Keep accepted work and recheck what depends on the edit. A measurement, reference request or unchanged replay can proceed directly.
+
 ## Establish the motion
 
 What should the comparison settle? If the owner wants to see it, share the matched plays before choosing a pose. Give the reviewer the same comparison. Keep any cases still missing in the brief.

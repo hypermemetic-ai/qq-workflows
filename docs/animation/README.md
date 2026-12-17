@@ -1,30 +1,28 @@
 # Animation from reference to play
 
-Start from our fighter’s guard. [Trace the drawing]. Redraw pre-6.3 moves from the chosen reference. Keep owner choices and reference rhythm, weight and travel. Show requested comparisons before posing. [Vary defenders, same blow]. Watch at 1×. [Step in order].
+Start from our fighter’s guard. [Trace the drawing]. Redraw pre-6.3 from the chosen reference. Keep owner choices, rhythm, weight and travel. Show requested comparisons first. [Vary defenders, same blow].
 
-Before posing, [run `card.py first-play`]. Check clear miss travel against the ruling. [Match footwork and weight to reference][return]. Compare hips to the same foot landmarks. Fix failed beats.
+Before posing [run `card.py first-play`]. Check clear miss travel against ruling. [Match weight and footwork][return] on the same hip and foot marks.
 
-Resolve [Rule 6](rules.md) with Logic before review.
+New move or redraw? Use [timed keys](reference-review.md#pose-to-pose) with Logic. One artist keeps both fighters. Owner vets keys before breakdowns. Play the rough through recovery before polish.
 
-Check setup, [angles], in-betweens. [Test just in and out of range] in both seats. [Test stops and links].
+Settle [Rule 6](rules.md) with Logic. Check setup, [angles], in-betweens. [Test just in and out of range] both seats. [Test stops and links]. Reuse tracks. Recheck edits.
 
-Reuse tracks. Recheck edits.
+Mark peak. [Step in order] from [onset] to separation without effects (Rule 10, hit, counter, guard). Compare cover at touch, +1–4 and release. [Trace interrupts] including feet.
 
-Show intent early. Mark peak. Step from [onset] to separation, effects off (Rule 10, hit, counter, guard). Compare cover at touch, +1–4 and release, both references, all heights and seats. [Trace interrupts] from the incoming pose, feet included.
+At 1× check [effect before trail] and audio. [Map contacts]. Keep even spacing. Match player, flags, fit, HUD (preview_source.py). [Match probe joints].
 
-At 1× check [effect before trail] and audio. [Map contacts] (contact_cut.py). Keep even spacing.
+Model or stance edit? [Trace both returns]. Fix shared faults. Move, stance or contact edit? [Test stop and each input from one close guard]. [Trace cloth width through return].
 
-Match player, flags, fit, HUD (preview_source.py). [Match probe joints]. New model or stance? [Trace both returns]. Fix shared faults. Move, stance or contact edit? [Test stop and each input from one close guard]. [Trace cloth width through return].
+Before sharing play, [test preview rules] and run [return_motion.py] both seats, all outcomes. First inputs vs wait. Fix shuffles and resets. Show who’s free first. Let recovery flow through that handoff.
 
-Plan steps. Before sharing, [test preview rules] and run [return_motion.py] both seats, all outcomes. First inputs vs wait. Fix shuffles and resets. Show who’s free first. Let recovery flow through that handoff.
+Watch your drawing in play at fight size. For redraws and new moves, check keys → rough at speed → polish. Log swing to plant. Check rulings by actor, swelling, clipping, clear misses and full cover through release. All heights, both refs, 1× with effects. Stills can’t verify pace.
 
-Watch your drawing in play at fight size. Pre-6.3 controls only. Log swing to plant on the same foot marks. Check rulings by actor, swelling, clipping, clear misses and full cover through release. All heights, both refs, 1× with effects. Stills can’t verify pace.
-
-Carry the brief through previews. Blocked? Send the replay for a fix or decision. Check who took it. Continue independent work. Lead, keep the owner’s goal. At handoff show the next test running or blocked. Advisor, `reconsider` if an owed test can start but hasn’t.
+Carry the brief through previews. Blocked? Send the replay for a fix or decision. Check who took it. Continue independent work. Keep the owner’s goal. Show the next test running or blocked at handoff. Advisor, `reconsider` if an owed test can start but hasn’t.
 
 [Fresh review] gets final take and constraints. Withhold edits and complaint. Compare hit and guard from approach. Track each fighter’s footing through links and recovery. Lead, check warnings and complaint in play.
 
-Save source, replay, fit version. Check fit, HUD, decoded cues, touch and input windows. Lead at 1× or label slowdown and both gaps. Share the page early with its playable views.
+Save source, replay, fit version. Check fit, HUD, decoded cues, touch and inputs. Lead at 1× or label slowdown and both gaps. Share the page early with its playable views.
 
 [Fresh review]: ../creative-review.md
 [Trace the drawing]: reference-review.md#which-drawing-is-this
@@ -48,13 +46,17 @@ Save source, replay, fit version. Check fit, HUD, decoded cues, touch and input 
 
 The [owner’s rules](rules.md) govern the result, including outcome differences and named exceptions. Compare hit, guard and miss when they matter to the change. A new animation can use the fitted outfit as it stands. Send a visible cloth problem to Models with the pose that reveals it.
 
-Time a move from how it should look. [Check the source drawing][Trace the drawing]. Use pre-6.3 takes only as controls. Compare requested references directly. For [reaction windows](reference-review.md#reaction-windows), compare gross ms from the same cue to the last input. Show delay assumptions separately for both games. Before calling a reference settled, check the latest decision in `openspec/visuals.md`. Check the dated ruling for this fighter and outcome against the loaded rule and test. Keep agreed rules and remeasure motion on the redraw.
+Time a move from how it should look. New move or redraw? Give Visuals fixed and provisional timing, reach and replies. Owner vets [timed keys](reference-review.md#pose-to-pose) before breakdowns. Test the rough together before polish.
+
+Replay the original challenge on the redraw with the same starting range and timed inputs.
+
+[Trace the drawing]. Pre-6.3 controls only. Compare requested references directly. [Reaction windows](reference-review.md#reaction-windows) in gross ms from same cue to last input, delays separate per game. Check `openspec/visuals.md` for reference and the dated ruling for this fighter and outcome against loaded rules and tests. Keep agreed rules and remeasure motion on the redraw.
 
 Measure any conflict with the game clock and show the cost in play.
 
-Changing reach, travel or timing? Run the affected design tests unchanged on the preview simulation and rules before review. If a timing assertion stops the test, check the response separately on both sides. Keep any conflict in the move notes until the rule, test and replay agree.
+Reach, travel or timing edit? Run affected design tests unchanged on preview rules and simulation before review. If timing halts a test, check replies separately both sides. Keep conflicts in move notes until rule, test and replay agree.
 
-Before proposing an exception, pair the owner's answer with the question. The lead includes that exchange and the [ruling](rules.md#exceptions-and-clashes) in the usual advisor check. Apply the ruling to the move and outcome it covers. Ask only about a choice still open for that move.
+For an exception, give the advisor the original question, owner’s answer and [ruling](rules.md#exceptions-and-clashes). Apply the ruling to the move and outcome it covers. Ask only about a choice still open for that move.
 
 A fighter who can act should look ready and one still held should look held.
 
