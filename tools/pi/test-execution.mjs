@@ -104,7 +104,7 @@ async function check(kind, expected) {
     if (seen.length > 8) throw new Error("loop");
     if (!worker) {
       if (seen.length === 1) return kind === "direct" ? tool("write",{path:output,content:"unapproved"})
-        : tool("execute",{outcome:"Check slope."});
+        : tool("execute",{task:"Check slope.", ...(kind === "write" ? {constraints:"Verify the write."} : {})});
       // Two checked executions on one branch for the mixed-version record test.
       if (kind === "write" && workerCount === 3) return tool("execute",{outcome:"Recheck write."});
       return text("back at design");
@@ -166,7 +166,7 @@ async function check(kind, expected) {
   const {digest, ...workerRef} = ref;
   assert.deepEqual(worker.getLeafEntry().data,workerRef);
   const initial = JSON.stringify(seen[1].messages);
-  for (const marker of ["summary of prior design","updated plan","current owner correction","Check slope.","Standing context."]) {
+  for (const marker of ["summary of prior design","updated plan","current owner correction","[Architect] Assignment: Check slope.","Standing context."]) {
     assert.ok(initial.includes(marker),marker);
   }
   for (const marker of ["bad instruction","old omitted text",ref.call]) assert.ok(!initial.includes(marker),marker);

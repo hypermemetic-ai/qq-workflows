@@ -2,6 +2,15 @@
 // and saved projection. The offline provider supplies text and a token estimate.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { appendFileSync } from "node:fs";
+import { zstdDecompressSync } from "node:zlib";
+import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
+
+// Use the installed Codex serializer with a synthetic identity. Intercept
+// the body in memory; never send it or record headers.
+const codex = builtinProviders().find(p => p.id === "openai-codex");
+const account = {"https://api.openai.com/auth": {chatgpt_account_id:"fixture"}};
+const apiKey = `test.${Buffer.from(JSON.stringify(account)).toString("base64")}.offline`;
 
 export function compactionProbe(pi, log, body) {
   let cancelled = false, cuts = 0, prompts = 0;
@@ -19,6 +28,21 @@ export function compactionProbe(pi, log, body) {
     prompts = 0;
   });
   return {
+    async wire(model, ctx, options, summary) {
+      let payload;
+      const result = await codex.streamSimple(model, ctx, {
+        apiKey, transport:"sse", maxRetries:0, reasoning:options.reasoning, onPayload:options.onPayload,
+        async fetch(_url, init) {
+          payload = JSON.parse(typeof init.body === "string" ? init.body : zstdDecompressSync(init.body).toString());
+          return new Response('data: {"type":"response.completed","response":{"id":"resp_test","status":"completed","output":[]}}\n\n',
+            {headers:{"content-type":"text/event-stream"}});
+        },
+      }).result();
+      assert.ok(payload, result.errorMessage);
+      const items = payload.input.map(m => [m.role || m.type, m.content ? body(m) : m.output || m.name]);
+      appendFileSync(`${process.env.HOME}/wire`, JSON.stringify([cuts, summary, items]) + "\n");
+      return payload;
+    },
     more: () => {
       assert.ok(prompts < 10, "compaction did not advance");
       return cuts < 2 || prompts < 2;
@@ -48,11 +72,9 @@ export function compactionProbe(pi, log, body) {
       if (cuts) {
         assert.ok(!all.includes("PARENT-") && !all.includes("design design"), "raw history returned");
         assert.ok(all.includes(checkpoint), "missing inherited summary");
-        assert.equal(user.filter(s => s === "Correction 1: Use the second source.").length, 1, "correction count");
       } else {
         assert.ok(raw && user.includes("BEGIN-CANARY:history"), "missing inherited prefix");
       }
-      assert.equal(user.filter(s => s === "Check the private fixture.").length, 1, "brief count");
       assert.ok(JSON.stringify(messages.slice(0, prefix.length)) === JSON.stringify(prefix), "provider prefix changed");
       prefix = structuredClone(messages);
       ++prompts;

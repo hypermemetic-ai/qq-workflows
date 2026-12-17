@@ -129,18 +129,26 @@ a new incident. The private trace stays on the source host.
 ## Dispatch and delivery
 
 The same architect uses `execute` for investigation and implementation.
-The assignment and existing permissions set the limits. An investigation
+Existing permissions and the task set the limits. An investigation
 can run a test or write a fixture without authorizing a product change.
 Old `execute_outcome` calls still count for pending work and Git records,
 but are not an alternative way to start work.
 
-For a background `execute`, supply `title` (up to 64 characters) and
-`assignment` (one line, up to 200) for T3. For example, **Recover qq-relay** /
-“Compare the earlier messaging system with T3 and identify what to reuse.”
-Put the exact brief in `outcome`. The display fields are written separately,
-not extracted from the brief. Keep private details out of them. This separates
-child presentation from worker input; it does not hide the original tool
-arguments, tool activity or streamed output from T3.
+`execute({task:"Trace how Pi labels corrections"})` is enough. Give one
+public-safe line (up to 200 characters). It is the worker's focus, the T3
+opening and the work label. Only a title longer than 64 characters is
+shortened. Add `constraints` only for new limits or acceptance criteria.
+These never supply title or opening text. Like earlier private instructions,
+they can appear in the parent tool arguments, logs and private evidence.
+
+Pi carries delegated directions in the supported user role. At inference
+and in native summary input the worker labels them `[Architect] Assignment:`
+and `[Architect] Correction N:`. They are neither owner speech nor policy.
+The inherited dialogue and tool results retain their roles. Labels are
+presentation, not proof: the signed handoff, raw journal and checked trace
+remain unlabelled. Legacy `title`/`assignment` display text stays display-only;
+the exact private `outcome` remains the sole instruction for those calls.
+An already loaded worker keeps its original presentation until it drains.
 
 `execute` takes the projected active branch before the unresolved
 call, including compaction, edits, images and the current prompt. It checks
@@ -260,5 +268,9 @@ before preparation.
 a synthetic token meter. The fixture cancels the first cut, then lets Pi
 save two native summaries. It checks the provider prefix between cuts,
 the exact assignment and correction, and the signed return and Git archive.
+It intercepts the installed Codex serializer offline to compare the same
+imperative in an owner quotation, tool result and delegated direction.
+Run `--compact` for private constraints, `--compact-task` for a bare task
+and `--compact-legacy` for the old display/brief split (one per job).
 These tests cannot measure live cache hits or verify live inference,
 sign-in, the production guard or recovery after host failure.

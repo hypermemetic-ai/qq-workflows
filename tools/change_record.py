@@ -240,6 +240,16 @@ def pi_payload(content):
     return sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
 
 
+def pi_assignment(call):
+    args = call["arguments"]
+    if call["name"] == "report_issue":
+        return args.get("issue")
+    if "outcome" in args:  # Historical private brief; never prepend the old display copy.
+        return args["outcome"]
+    task, limits = args.get("task"), args.get("constraints")
+    return f"{task}\n\nConstraints: {limits}" if limits else task
+
+
 def pi_branch(path):
     """Resolve Pi's active JSONL branch. Drop tool bodies, thoughts and images while indexing."""
     require(path.is_absolute() and path.resolve() == path and path.suffix == ".jsonl",
@@ -272,7 +282,7 @@ def pi_branch(path):
                              raw_body=sha256(json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
                              if msg.get("role") == "user" else None,
                              controls={c["id"]: c["arguments"] for c in calls if c["name"] == "control_outcome"},
-                             tasks={c["id"]: pi_payload(c["arguments"].get("issue" if c["name"] == "report_issue" else "outcome"))
+                             tasks={c["id"]: pi_payload(pi_assignment(c))
                                     for c in calls
                                     if c["name"] in PI_DISPATCH},
                              calls={c["id"]: c["name"] for c in calls}, stop=msg.get("stopReason"),

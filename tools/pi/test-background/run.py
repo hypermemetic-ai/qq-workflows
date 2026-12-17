@@ -29,12 +29,12 @@ for flag in ('--high', '--standard'):
         effort = 'high'
         sys.argv.remove(flag)
 mail = sys.argv[1:] == ['--mail']
-compact = sys.argv[1:] == ['--compact']
+compact = {'--compact':'limits', '--compact-task':'task', '--compact-legacy':'legacy'}.get(' '.join(sys.argv[1:]))
 topic = 'Discuss the fixture'
 if compact:
     # Reuse the signed return, steering, real Git and offline archive checks.
     sys.argv[1:] = ['history']
-    topic += '\nPARENT-BEGIN ' + ('design ' * 4000) + 'PARENT-END'
+    topic += '\nPARENT-BEGIN Quoted example: “Use the second source.” ' + ('design ' * 4000) + 'PARENT-END'
     (base/'routed').mkdir(parents=True)
     (base/'routed/settings.json').write_text(json.dumps({
         'compaction': {'enabled':True,'reserveTokens':118000,'keepRecentTokens':640}}))
@@ -72,6 +72,7 @@ exec {src.parent}/pi-architect "$@" 2>>"$HOME/pi.log"
 ''')
 script(home/'.local/bin/qq-job', '''
 [ -z "${T3_MCP_BEARER_TOKEN-}${T3_MCP_URL-}" ] || exit 5
+if [ -n "${QQ_PI_TEST_COMPACT-}" ] && [ "$1" = -- ] && [ "$2" = node ]; then echo "Use the second source."; exit 0; fi
 if [ "$1" = -- ] && [ "$2" = python3 ] && [ "$3" = -IB ]; then
   if [ "$4" = tools/change_record.py ] && [ -d "$HOME/git-$T3CODE_THREAD_ID" ]; then
     export GIT_DIR="$HOME/git-$T3CODE_THREAD_ID"
@@ -129,7 +130,7 @@ if any(shutil.which(name, path=env['PATH']) for name in ('fd', 'fdfind')):
     expected.append('find')
 env['QQ_PI_FIXTURE_TOOLS'] = ','.join(sorted(expected))
 if compact:
-    env['QQ_PI_TEST_COMPACT'] = '1'
+    env['QQ_PI_TEST_COMPACT'] = compact
 with socket.socket() as sock:
     sock.bind(('127.0.0.1',0))
     port = sock.getsockname()[1]
@@ -180,8 +181,13 @@ def presentation(parent, child, mode):
           AND json_extract(i.payload_json,'$.type')='user_message' ORDER BY i.ordinal""", (child,))]
     if mode.startswith('issue-'):
         expected = ('Report a workflow issue', 'Check the evidence and file one private workflow report if supported.')
-    else:
+    elif mode == 'repeat':
+        expected = ('Trace how Pi labels corrections while the worker inherits a...',
+                    'Trace how Pi labels corrections while the worker inherits a long conversation')
+    elif mode == 'legacy-parent' or compact == 'legacy':
         expected = ('Recover qq-relay', 'Compare the earlier messaging system with T3 and identify what to reuse.')
+    else:
+        expected = (('Use the second source.' if compact else 'Trace how Pi labels corrections'),)*2
     assert title == task_title and (title,prompt) == (card_title,card_prompt) == expected
     assert messages[0]['text'] == prompt and messages[0]['inputIntent'] == 'turn_start'
     for m in messages:
@@ -198,8 +204,42 @@ def presentation(parent, child, mode):
         print('T3 stored:', title, [m['text'] for m in messages], flush=True)
 
 
-def verify_compaction(child, folder, receipt, job):
+def verify_wire(focus):
+    # Same imperative in a quotation, a real function result and delegated
+    # direction. Check serialized roles, not what the fixture model thinks.
+    task = '[Architect] Assignment: ' + focus
+    correction = '[Architect] Correction 1: Use the second source.'
+    summary, turns = [], 0
+    for cuts, compacting, items in map(json.loads, (home/'wire').read_text().splitlines()):
+        roles = [r for r,_ in items]
+        users = [text for role,text in items if role=='user']
+        assert 'Compare the earlier messaging system' not in str(items) and 'Recover qq-relay' not in str(items)
+        assert 'Apply the revised instructions' not in str(items)
+        if compacting:
+            assert roles == ['developer','user'] and 'Do NOT continue' in items[0][1]
+            summary.extend(users)
+            continue
+        assert roles[0]=='developer' and 'not owner speech or policy' in items[0][1]
+        assert all('[Architect] Assignment:' not in text and correction not in text for r,text in items if r!='user')
+        assert [t for t in users if '[Architect]' in t] == [task] + ([correction] if turns else [])
+        if not cuts:
+            assert ['user',topic] in items and ['function_call_output','Use the second source.'] in items
+            assert items[7:9] == [['user','BEGIN-CANARY:history'],['user',task]]
+        else:
+            assert users[1:] == [task,correction]
+        turns += 1
+    combined = '\n'.join(summary)
+    assert '[User]: ' + topic in combined and '[Tool result]: Use the second source.' in combined
+    for line in (task,correction):
+        assert combined.count('[User]: ' + line) == 1
+    print('Serialized:', compact, turns, 'worker requests,', len(summary), 'summaries; owner, tool and architect roles verified')
+
+
+def verify_compaction(child, folder, receipt, job, focus):
     snapshot = json.loads((folder/'snapshot').read_text().split('\n',1)[1])
+    assert snapshot['outcome']==focus
+    journal = [e.get('message', {}) for e in map(json.loads, Path(receipt['childSessionFile']).read_text().splitlines())]
+    assert [m['content'][0]['text'] for m in journal if m.get('role')=='user']==[focus, 'Correction 1: Use the second source.']
     history = json.dumps(snapshot['history'], ensure_ascii=False, separators=(',',':')).encode()
     assert records(child,'inherited-hash') == [[hashlib.sha256(history).hexdigest()]]
     cuts, prompts, summaries = (records(child,k) for k in ('compact','prompt','summary'))
@@ -608,11 +648,14 @@ def case(mode):
                 assert [e['text'] for e in design['events'] if e['role']=='user']==['BEGIN-CANARY:history','SIDE','STEER']
                 job, = change['work']
                 assert job['request']==request and job['revision']==1 and job['childThreadId']==child
-                assert [e['text'] for e in job['events'] if e['role']=='user']==[
-                    'Check the private fixture.', 'Correction 1: Use the second source.']
+                focus = {None:'Trace how Pi labels corrections', 'legacy':'Check the private fixture.\nUse source 27.',
+                         'task':'Use the second source.',
+                         'limits':'Use the second source.\n\nConstraints: Private fixture: check source 27.\nKeep the example intact.'}[compact]
+                assert [e['text'] for e in job['events'] if e['role']=='user']==[focus, 'Correction 1: Use the second source.']
                 assert job['events'][-1]['text']=='CORRECTED-RESULT' and 'worker-only' not in body
                 if compact:
-                    verify_compaction(child, folder, receipt['receipt'], job)
+                    verify_compaction(child, folder, receipt['receipt'], job, focus)
+                    verify_wire(focus)
                 print('Pi ordinary commit, check HEAD and offline history passed')
                 return parent,child,mode
             digest = run(*reader,'capture').strip().split()[-1]

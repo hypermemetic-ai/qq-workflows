@@ -41,7 +41,7 @@ export function route(ctx: ExtensionContext) {
 }
 
 export type Inbox = { environmentId: string; threadId: string };
-export type Snapshot = ReturnType<typeof project> &
+export type Snapshot = Pick<ReturnType<typeof project>, "refs" | "history"> &
   ReturnType<typeof route> & {
     thread: string;
     request: string;

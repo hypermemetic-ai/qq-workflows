@@ -12,7 +12,11 @@ if (!root || process.env.QQ_PI_DISPOSABLE !== root || process.env.T3CODE_HOME !=
 const log = (...a) => appendFileSync(`${root}/events`, JSON.stringify([tid, ...a]) + "\n");
 const text = (value) => ({ type: "text", text: value });
 const call = (name, args) => ({ type: "toolCall", id: randomUUID(), name, arguments: args });
-const display = { title: "Recover qq-relay", assignment: "Compare the earlier messaging system with T3 and identify what to reuse." };
+const compact = process.env.QQ_PI_TEST_COMPACT;
+const focus = compact ? "Use the second source." : "Trace how Pi labels corrections";
+const longTask = focus + " while the worker inherits a long conversation";
+const limits = "Private fixture: check source 27.\nKeep the example intact.";
+const legacy = { title: "Recover qq-relay", assignment: "Compare the earlier messaging system with T3 and identify what to reuse.", outcome: "Check the private fixture.\nUse source 27." };
 const body = (m) => (typeof m.content === "string" ? m.content : m.content.map((c) => c.text || "").join(""));
 const check = (b) => {
   if (!b) throw Error("fixture assertion");
@@ -53,7 +57,8 @@ async function answer(messages, signal) {
   const last = messages.filter((m) => m.role !== "system").at(-1),
     value = body(last);
   if (value.endsWith("\n\nINBOX") || value.endsWith("\n\nSETUP")) return text("Ready");
-  if (value === "Discuss the fixture" || value.startsWith("Discuss the fixture\nPARENT-BEGIN ")) return text("Compare both sources");
+  if (compact && value.startsWith("Discuss the fixture\nPARENT-BEGIN ")) return call("qq_record", {action:"cached"});
+  if (value === "Discuss the fixture" || (compact && last.toolName === "qq_record" && value === "Use the second source.")) return text("Compare both sources");
   const initial = messages.find((m) => m.role === "user" && body(m).includes("BEGIN-CANARY:"));
   const mode = initial && body(initial).split("BEGIN-CANARY:").at(-1);
   const reporting = mode?.startsWith("issue-");
@@ -78,7 +83,7 @@ async function answer(messages, signal) {
   log("request", value.slice(0, 110));
   if (child) {
     if (value.startsWith("Execution authority unavailable")) {
-      check(!initial && tools.length === 0);
+      check(!initial && tools.length === 0 && messages.filter(m => m.role === "user").length === 1);
       log("denied");
       await gate(signal);
       return text("No grant");
@@ -87,7 +92,7 @@ async function answer(messages, signal) {
     if (reporting) {
       check(initial && getCurrentSystemPrompt(messages).includes("private process report"));
       check(tools.join() === "case_evidence,prepare_case");
-      if (value === "A lookup missed the selected model.") {
+      if (value === "[Architect] Assignment: A lookup missed the selected model.") {
         log("inherited", mode);
         await gate(signal);
         if (mode === "issue-write") return call("write", {path:"wrong-identity",content:"illegal"});
@@ -95,7 +100,7 @@ async function answer(messages, signal) {
         if (mode === "issue-unchecked") return text("Claimed success without evidence");
         return call("case_evidence", {});
       }
-      if (value === "Correction 1: Use the second source.") {
+      if (value === "[Architect] Correction 1: Use the second source.") {
         if (mode === "issue-preview") {
           log("corrected");
           await gate(signal, "never-");
@@ -129,7 +134,9 @@ async function answer(messages, signal) {
         (initial || probe) &&
         getCurrentSystemPrompt(messages).includes("Test standing instructions"),
     );
-    if (value === "Check the private fixture.") {
+    const expected = compact === "legacy" || mode === "legacy-parent" ? legacy.outcome :
+      compact === "limits" ? `${focus}\n\nConstraints: ${limits}` : mode === "repeat" ? longTask : focus;
+    if (value === "[Architect] Assignment: " + expected) {
       log("inherited", mode);
       if (["tool", "death-tool", "server-tool"].includes(mode)) return call("bash", { command: "hold" });
       await gate(signal);
@@ -144,7 +151,7 @@ async function answer(messages, signal) {
       if (mode === "steer" || mode === "history") return call("write", { path: "stale", content: "stale" });
       return call("bash", { command: "printf '%s' 'a b'" });
     }
-    if (value === "Correction 1: Use the second source.") {
+    if (value === "[Architect] Correction 1: Use the second source.") {
       log("corrected");
       corrected = true;
       return call("read", { path: "second" });
@@ -182,7 +189,7 @@ async function answer(messages, signal) {
   }
   if (last.role === "toolResult") {
     if (mode === "bad-copy" && last.toolName === "execute") {
-      check(last.isError && value.includes("single-line T3 summary"));
+      check(last.isError && value.includes("single-line public task"));
       log("bad-copy");
       return text("Not sent");
     }
@@ -255,9 +262,14 @@ async function answer(messages, signal) {
     await gate(signal);
     return call("report_issue", {issue:"A lookup missed the selected model."});
   }
-  if (value.includes("BEGIN-CANARY:"))
-    return call("execute", { ...display, outcome: "Check the private fixture.",
-      ...(mode === "bad-copy" ? { assignment: "Check the private fixture." } : {}) });
+  if (value.includes("BEGIN-CANARY:")) {
+    const schema = getCurrentTools(messages).find(t => t.name === "execute").parameters;
+    check(Object.keys(schema.properties).sort().join() === "constraints,task" && schema.required.join() === "task");
+    if (mode === "legacy-parent" || compact === "legacy") return call("execute", legacy);
+    if (mode === "repeat") return call("execute", {task:longTask});
+    if (mode === "bad-copy") return call("execute", { task: "Don't display this", constraints: "Don't display this" });
+    return call("execute", compact === "limits" ? {task:focus, constraints:limits} : {task:focus});
+  }
   if (
     (value.startsWith("Continue where you left") || value.startsWith("Unverified or stale T3 completion.")) &&
     mode === "restart-wake"
@@ -282,7 +294,7 @@ async function answer(messages, signal) {
     replay = true;
     return call("control_outcome", { request, action: "accept", instruction: "Replay rejected" });
   }
-  if (value === "SECOND") return call("execute", { ...display, outcome: "Conflicting writer" });
+  if (value === "SECOND") return call("execute", { task: "Conflicting writer" });
   if (value === "SIDE") {
     log("side");
     return text("Side answer");
@@ -418,7 +430,7 @@ export default function fixture(pi) {
         };
         try {
           const summary = probe?.observe(ctx.messages, m.usage);
-          const payload = await options.onPayload?.({ model: model.id }, model);
+          const payload = probe ? await probe.wire(model, ctx, options, !!summary) : await options.onPayload?.({ model: model.id }, model);
           check(
             payload?.service_tier === undefined && process.env.QQ_PI_PRIORITY === undefined &&
               (summary || options.reasoning === process.env.QQ_PI_EFFORT),

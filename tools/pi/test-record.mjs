@@ -26,6 +26,9 @@ export async function checkRecord(parent,ref) {
   const prior = design.split("\n").filter(Boolean).map(JSON.parse);
   const delivery = prior.findIndex(e=>e.message?.toolCallId === ref.call);
   const restore = () => writeFileSync(ref.parentFile,design);
+  writeFileSync(ref.parentFile, design.replace("Verify the write.", "Altered limits."));
+  assert.throws(()=>record("capture"),/Incomplete Pi execution/);
+  restore();
   // Simulate a session spanning the rename. Old calls are evidence, not
   // aliases: changing just the result must not pair it with a new call.
   const dispatches = prior.filter(e=>e.message?.toolName === "execute");
