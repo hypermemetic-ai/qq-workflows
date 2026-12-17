@@ -8,7 +8,7 @@ import { Agent, type AgentTool } from "@earendil-works/pi-agent-core";
 import { convertToLlm, createBashTool, SessionManager, type ExtensionAPI, type ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
-export const operation = "execute";
+export const operation = "execute", report = "report_issue";
 // Read old receipts and hide old declarations on resume. Never register an alias.
 export const legacyOperation = "execute_outcome";
 export const ordinary = new Set(["read", "grep", "find", "ls", "edit", "write", "bash"]);
@@ -53,12 +53,12 @@ export function ignoreRetiredReminders(pi: ExtensionAPI) {
   pi.on("context", ({messages}) => ({messages:messages.filter(keep)}));
 }
 
-export function project(ctx: ExtensionToolContext, call: string) {
+export function project(ctx: ExtensionToolContext, call: string, name: string = operation) {
   const manager = ctx.sessionManager;
   const parentFile = manager.getSessionFile();
   const entries = manager.buildSessionProjection().entries;
   const index = entries.findLastIndex(e => e.messages.some(m => m.role === "assistant" &&
-    m.content.some(c => c.type === "toolCall" && c.id === call && c.name === operation)));
+    m.content.some(c => c.type === "toolCall" && c.id === call && c.name === name)));
   if (!parentFile || index < 0) throw new Error("Persistent parent and dispatch entry required.");
   const callEntry = entries[index].sourceEntry;
   const owner = entries.slice(0,index).findLast(e => e.sourceEntry.type === "message" &&
@@ -130,7 +130,7 @@ export function summary(text: string, errors: number, path: string, last: string
 export default function execution(pi: ExtensionAPI, primary: readonly string[] = []) {
   ignoreRetiredReminders(pi);
   guardedBash(pi);
-  const controls = new Set([operation, "qq_advisor", "qq_record", ...primary]);
+  const controls = new Set([operation, "qq_record", ...primary]);
   let active: { id: string, stop: () => void } | undefined;
   pi.on("session_start", (_event, ctx) => {
     // The launcher starts with --no-builtin-tools. A missing extension must
@@ -163,7 +163,7 @@ export default function execution(pi: ExtensionAPI, primary: readonly string[] =
     description: "Use the current design conversation to obtain one checked result. Only the conclusion and trace pointer return.",
     parameters: Type.Object({ outcome: Type.String({minLength: 1}) }),
     prepareLoadout({declared}) {
-      return { hiddenDeclarations: [legacyOperation, ...declared.map(t => t.name).filter(name => !controls.has(name))] };
+      return { hiddenDeclarations: [legacyOperation, "qq_advisor", ...declared.map(t => t.name).filter(name => !controls.has(name))] };
     },
     async execute(call, {outcome}, signal, _update, ctx) {
       const model = ctx.model, effort = pi.getThinkingLevel();

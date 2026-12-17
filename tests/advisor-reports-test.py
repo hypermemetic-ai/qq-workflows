@@ -114,6 +114,31 @@ class Delivery(unittest.TestCase):
             self.assertEqual(len(support.cases(self.home,cfg,db)),12)
             self.assertEqual(len(support.open_cases(self.home,cfg,db)),11)
 
+    def test_private_pi_receipt_replay_and_digest(self):
+        cfg = support.registry(self.home)
+        key, other = "issue-" + "a" * 64, "issue-" + "b" * 64
+        # The supplying fork has already committed a private case. A lost
+        # receipt for the timer's ordinary notification must not duplicate it.
+        body = f"[workflow case] Pi fork {key}\nTopic: Test\nFinding: Example"
+        self.enqueue()
+        with patch.object(reports.subprocess, "run", side_effect=self.send):
+            reports.drain(self.home, False)
+        with closing(support.dispositions(self.home)) as journal, journal:
+            journal.execute("INSERT INTO advisor_inbox(inbox,id,report) VALUES('inbox',?,?)", (key,body))
+        def lost(*args, **kwargs):
+            self.send(*args, **kwargs)
+            raise subprocess.TimeoutExpired("t3", 90)
+        with patch.object(reports.subprocess, "run", side_effect=lost), self.assertRaises(subprocess.TimeoutExpired):
+            reports.notify(self.home, support, self.inbox)
+        with patch.object(reports.subprocess, "run", side_effect=AssertionError("duplicate notice")):
+            reports.notify(self.home, support, self.inbox)
+        with closing(sqlite3.connect(self.home / "userdata/statev2.sqlite")) as db, db:
+            db.execute("INSERT INTO orchestration_v2_projection_messages VALUES ('inbox','digest','user','now',?)",
+                       (json.dumps(dict(text=reports.DIGEST + other, createdBy="agent", creationSource="mcp")),))
+        with support.database(self.home) as db:
+            self.assertIn(other, reports.prior_notices(db, "inbox"))
+            self.assertEqual([k for k,text in support.cases(self.home,cfg,db) if text==body], [key])
+
     def test_lost_digest_receipt_with_new_arrival(self):
         keys = [self.enqueue(topic=f"B{i}") for i in range(3)]
         def lost(*a,**kw):

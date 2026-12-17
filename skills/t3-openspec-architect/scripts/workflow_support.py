@@ -136,6 +136,8 @@ def case_records(home, config, db):
         if from_cli:
             marker = re.match(r"\[workflow case\] (?:Astra advisor|Fable advisor|Advisor helper) "
                               r"(advisor-[0-9a-f]{64})\n", body or "")
+            if not marker:
+                marker = re.match(r"\[workflow case\] Pi fork (issue-[0-9a-f]{64})\n", body or "")
             if marker:
                 key = marker[1]
         reports.setdefault(key, (body, received))

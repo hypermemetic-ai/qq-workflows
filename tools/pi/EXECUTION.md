@@ -11,6 +11,27 @@ limit belongs to this profile, not T3: the branch, review, completion and
 Git record each track one pending request. Do not lift just the dispatch
 check; T3 can combine multiple task IDs in one delivery.
 
+## Private process issues
+
+`report_issue` takes one sentence about an observed workflow failure. It
+uses the same background dispatch, one-job limit, history, steering, Stop
+and review as `execute`. It is not a consultation or authorization to fix
+or publish anything. This profile has no advisor tool.
+
+Only the reporting fork can index its inherited evidence and prepare a
+short, paraphrased case. It gets neither shell nor general file or messaging
+tools. A correction clears the draft. On a checked final answer it rechecks
+the signed grant and the local registered Workflows inbox, then records
+one case in the initialized private receiving journal. Only the summary
+and source identifiers go to the inbox. The existing notice drain handles
+other threads; a report from the inbox itself never queues a self-notice.
+
+The returned case ID confirms storage, not resolution or a message read.
+If interrupted around submission, check that ID with
+`workflow_support.py cases --open` before reporting again. Stop cannot undo a committed case.
+Replay of the same request never creates another case. A new request is
+a new incident. The private trace stays on the source host.
+
 ## Dispatch and delivery
 
 The same architect uses `execute` for investigation and implementation.
@@ -31,8 +52,8 @@ The [handoff](handoff.ts) lives under the private Pi directory in
 `requests/<uuid>/`. The task prompt carries only a reference and MAC. The
 parent signs a grant after T3 identifies the child. The [child](worker.ts)
 checks the T3 thread, task, parent, checkout, route, signed snapshot and
-single-use claim before activating read, grep, find, ls, edit, write and
-guarded bash. Each call rechecks authority. The bash spawn hook removes
+single-use claim before activating the task’s tools. Only ordinary work
+gets read, grep, find, ls, edit, write and guarded bash. Each call rechecks authority. The bash spawn hook removes
 T3 MCP variables and passes the literal command to `qq-job --shell-command`
 once. Validation, permission hooks and command cards see the original call.
 On infer1, both Bash and the primary's guarded controls use Linux `setpriv`
@@ -77,7 +98,7 @@ Pi does not use goals or schedule reminders. Historical entries stay on
 disk. A real background delivery can still wake the parent. Idle Stop may
 send Pi no event. The next turn checks the task and revokes a stopped job.
 Close that request with `cancel` after checking prior effects.
-[Advisor feedback](controls.ts) does not authorize publication. Acceptance,
+A reviewed report does not authorize publication. Acceptance,
 commit and PR creation/merge check for newer input. These
 checks are not atomic with an effect already starting.
 [Git records](../change_record.py) check dispatch, corrections, delivery and
@@ -94,12 +115,13 @@ stop and reconcile; a missing grant is not permission to start again.
 
 The second test uses installed T3 0.1.16-qq.1 and Pi 1.10.0, the actual
 launcher and generated bridge, an isolated loopback server, disposable home,
-scripted model and stand-ins for the guard and advisor. It holds a child
+scripted model and a stand-in for the guard. It holds a child
 while the parent answers another question. It exercises corrections, task
 cancellation, idle Stop during model/tool work, queued Stop, success, failure,
 busy delivery, overflow, history, replay and damaged/missing authority. The
 SDK suite covers the restricted path, projected history and existing records.
 It also kills disposable Pi and T3 processes during execution, after a
 receipt and mid-review, then reopens the same database and sessions.
-Neither test verifies live inference, sign-in, the production guard or
-advisor, or recovery after host failure.
+The reporting fixtures use a disposable inbox and exercise storage, replay,
+failed submissions and cancellation. Neither test verifies live inference,
+sign-in, the production guard or recovery after host failure.

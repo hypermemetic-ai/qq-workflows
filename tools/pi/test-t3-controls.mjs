@@ -51,6 +51,7 @@ export async function testBridge({open,tool,text,set}) {
   for(const names of observed) {
     assert.deepEqual(names.filter(n=>n.startsWith("mcp__")).sort(),expected.sort());
     assert.ok(names.includes("execute") && names.includes("control_outcome"));
+    assert.ok(names.includes("report_issue") && !names.includes("qq_advisor"));
     assert.equal(names.includes("execute_outcome"),false);
     assert.equal(names.includes("bash"),false);
   }

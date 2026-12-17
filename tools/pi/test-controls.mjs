@@ -16,8 +16,7 @@ const fs = require("node:fs");
 const argv = process.argv.slice(2);
 const draft = fs.readFileSync(0,"utf8");
 fs.appendFileSync("calls",JSON.stringify({argv,draft,lane:process.env.SLOT_LANE,session:process.env.QQ_PI_SESSION_FILE})+"\\n");
-if (draft.startsWith("fail")) process.exit(2);
-console.log(JSON.stringify(draft.startsWith("progress") ? {proceed:"progress"} : {ready:"reviewed"}));
+console.log("checked");
 `,{mode:0o700});
   const advise = (mode,draft) => tool("qq_advisor",{mode,draft});
   const record = (action,extra={}) => tool("qq_record",{action,...extra});
@@ -26,12 +25,10 @@ console.log(JSON.stringify(draft.startsWith("progress") ? {proceed:"progress"} :
   const cases = {
     resume:[text("chat")], blocked:[text("chat")], error:["error"], cancel:["cancel"],
     open:[dispatch(),inspect(),text("checked"),text("owner reply")],
-    discussion:[advise("consult","design"),advise("advise","reply"),advise("finish","discussion")],
-    progress:[dispatch(),inspect(),text("checked"),advise("finish","progress")],
-    failed:[advise("advise","fail")],
-    finish:[dispatch(),inspect(),text("checked"),advise("consult","think"),
-      advise("advise","draft"),advise("finish","evidence")],
-    unreviewed:[advise("finish","advice only"),record("commit",{subject:"No evidence"})],
+    discussion:[text("discuss without a consultation")],
+    advice:[advise("consult","unavailable")],
+    reporting:[tool("report_issue",{issue:"No T3 route here"})],
+    unreviewed:[record("commit",{subject:"No evidence"})],
     record:[dispatch(),inspect(),text("checked"),record("status"),record("cached"),record("commit",{subject:"A literal $(false)",from:"abcde123"}),record("check")],
     retired:[tool("qq_goal",{state:"active",objective:"bogus",next:"bogus"})],
     worker:[dispatch(),advise("advise","worker cannot advise"),text("unapproved"),text("rejected")],
@@ -78,10 +75,10 @@ console.log(JSON.stringify(draft.startsWith("progress") ? {proceed:"progress"} :
       assert.doesNotMatch(JSON.stringify(trace.messages),/legacy test/);
       assert.match(JSON.stringify(trace.messages),/keep other notes/);
       if (trace.tools.includes("execute")) {
-        assert.deepEqual(trace.tools,["execute","qq_advisor","qq_record"]);
+        assert.deepEqual(trace.tools,["execute","qq_record"]);
       } else assert.ok(!trace.tools.some(t=>t.startsWith("qq_")));
     }
-    assert.equal(!!errors.length,["retired","worker","failed","unreviewed"].includes(kind),kind);
+    assert.equal(!!errors.length,["retired","worker","advice","reporting","unreviewed"].includes(kind),kind);
     if (["resume","blocked"].includes(kind)) {
       const next = await open(resumed,()=>{},true);
       const after=[];
@@ -107,11 +104,9 @@ console.log(JSON.stringify(draft.startsWith("progress") ? {proceed:"progress"} :
     }
   }
   assert.ok(!calls.some(c=>c.argv.includes("No evidence")));
-  assert.deepEqual(calls.filter(c=>c.draft).map(c=>c.draft),["design","reply","discussion","progress","fail","think","draft","evidence","advice only"]);
+  assert.equal(calls.length,4);
+  assert.ok(calls.every(c=>!c.draft));
   assert.deepEqual(calls.at(-2).argv.slice(6),["commit","-m","A literal $(false)","--from","abcde123"]);
   assert.deepEqual(calls.at(-1).argv.slice(6),["check","HEAD"]);
-  assert.deepEqual(calls.find(c=>c.draft.startsWith("think")).argv.slice(4),["--advise","--consult"]);
-  assert.deepEqual(calls.find(c=>c.draft.startsWith("draft")).argv.slice(4),["--advise"]);
-  assert.deepEqual(calls.find(c=>c.draft.startsWith("evidence")).argv.slice(4),["--advise","--finish"]);
   console.log(count,"control cases, guarded arguments verified");
 }

@@ -20,7 +20,7 @@ function requireLive(ctx: ExtensionContext, signal?: AbortSignal) {
 
 // All arguments are separate argv elements. Limit both output and runtime.
 // Killing the guard also tears down the task scope it owns.
-async function guarded(args: string[], ctx: ExtensionContext, signal?: AbortSignal, draft = "") {
+async function guarded(args: string[], ctx: ExtensionContext, signal?: AbortSignal) {
   requireLive(ctx, signal);
   const [launcher, ...argv] = guard("--", ...args);
   const child = spawn(launcher, argv, {
@@ -28,40 +28,24 @@ async function guarded(args: string[], ctx: ExtensionContext, signal?: AbortSign
     env:{...scrub(process.env),
       SLOT_LANE:"light",QQ_PI_SESSION_FILE:ctx.sessionManager.getSessionFile(),
       QQ_PI_SESSION_LEAF:ctx.sessionManager.getLeafId() ?? ""},
-    timeout:180000, stdio:["pipe","pipe","ignore"]
+    timeout:180000, stdio:["ignore","pipe","ignore"]
   });
   const output = await new Promise<string>((resolve,reject) => {
     let out = "";
     const failed = () => reject(new Error("Guarded " + args.at(0) + " control failed. Check authority and state before retrying."));
     child.on("error",failed);
-    child.stdin.on("error",failed);
     child.stdout.setEncoding("utf8").on("data",s => {
       if (out.length > 16384) return;
       out += s;
       if (out.length > 16384) child.kill();
     });
     child.on("close",code => code === 0 && out.length <= 16384 ? resolve(out.trim()) : failed());
-    child.stdin.end(draft);
   });
   requireLive(ctx,signal);
   return output;
 }
 
 export default function controls(pi: ExtensionAPI) {
-  pi.registerTool({
-    name:"qq_advisor", label:"Astra review", exposure:"model-only", executionMode:"sequential",
-    description:"Privately consult on direction, advise on the outgoing draft, or review a proposed finish. Include the evidence and outstanding work.",
-    parameters:Type.Object({mode:option("consult","advise","finish"), draft:Type.String({minLength:1,maxLength:24000})}),
-    async execute(_id,{mode,draft},signal,_update,ctx) {
-      requireLive(ctx, signal);
-      const path = join(homedir(),".t3/claude-architect/.claude/skills/t3-openspec-architect/scripts/astra_reply.py");
-      const flags = mode === "advise" ? [] : ["--" + mode];
-      const answer = await guarded(["python3","-I",path,"--advise",...flags],ctx,signal,draft);
-      JSON.parse(answer);
-      return result(answer);
-    }
-  });
-
   pi.registerTool({
     name:"qq_record", label:"Git receipt", exposure:"model-only", executionMode:"sequential",
     description:"Check Git status (cached for offline), record and commit staged work with a subject and optional first design entry, or check HEAD.",

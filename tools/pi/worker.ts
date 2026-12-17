@@ -3,6 +3,7 @@ import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { ExtensionAPI, ExtensionContext, SessionManager } from "@earendil-works/pi-coding-agent";
+import { reporter, reporting, reportTools } from "./report.ts";
 import { createTrace, guardedBash, ordinary, priority, summary } from "./execution.ts";
 import {
   Handoff,
@@ -40,7 +41,8 @@ export function workerTools(agentDir: string, path: string) {
 }
 
 export default function worker(pi: ExtensionAPI, request: string) {
-  const tools = workerTools(process.env.PI_CODING_AGENT_DIR!, process.env.PATH ?? "");
+  let tools = workerTools(process.env.PI_CODING_AGENT_DIR!, process.env.PATH ?? "");
+  let issue: ReturnType<typeof reporter> | undefined;
   const failures: string[] = [];
   const store = new Handoff(request);
   let grant: Grant, snapshot: Snapshot, trace: SessionManager;
@@ -78,6 +80,7 @@ export default function worker(pi: ExtensionAPI, request: string) {
         task.childStatus === "running" &&
         task.childSessionFile === ctx.sessionManager.getSessionFile(),
     );
+    return task.runId;
   }
   guardedBash(pi);
   pi.on("session_start", () => {
@@ -97,7 +100,8 @@ export default function worker(pi: ExtensionAPI, request: string) {
         );
         snapshot = store.read<Snapshot>("snapshot", grant.prompt.split(":")[2]);
         requireOk(
-          snapshot.thread === grant.thread &&
+          isDeepStrictEqual(snapshot.inbox, grant.inbox) &&
+            snapshot.thread === grant.thread &&
             snapshot.request === request &&
             Object.entries(snapshot.refs).every(([k, v]) => grant[k as keyof Grant] === v),
         );
@@ -108,6 +112,10 @@ export default function worker(pi: ExtensionAPI, request: string) {
         trace.appendThinkingLevelChange(snapshot.effort);
         for (const m of snapshot.history) trace.appendMessage(m);
         trace.appendCustomEntry("qq.execution", grant);
+        if (grant.inbox) {
+          issue = reporter(pi, snapshot, grant, trace.getSessionId());
+          tools = new Set(reportTools);
+        }
         pi.setActiveTools([...tools]);
         return { action: "transform", text: snapshot.outcome };
       }
@@ -133,8 +141,8 @@ export default function worker(pi: ExtensionAPI, request: string) {
       return {
         systemPrompt:
           snapshot.system +
-          "\nThis is the execution part of the task. Use only the supplied tools within existing permissions. " +
-          "Bash runs inside qq-job automatically. Do not nest it. Do not publish. Verify the result and return evidence and limits under 2200 characters.",
+          (issue ? reporting : "\nThis is the execution part of the task. Use only the supplied tools within existing permissions. " +
+          "Bash runs inside qq-job automatically. Do not nest it. Do not publish. Verify the result and return evidence and limits under 2200 characters."),
       };
   });
   pi.on("context", (e) => {
@@ -163,6 +171,7 @@ export default function worker(pi: ExtensionAPI, request: string) {
       if (change) {
         pending.delete(text);
         revision = change.revision;
+        issue?.reset();
         checked = false;
       }
     }
@@ -177,7 +186,8 @@ export default function worker(pi: ExtensionAPI, request: string) {
           failures.push(code ? `bash exit ${code}` : tools.has(m.toolName) ? m.toolName : "unknown tool");
         }
       }
-      checked = !m.isError && ["read", "grep", "ls", "find", "bash"].includes(m.toolName);
+      checked = !m.isError && (issue ? m.toolName === "prepare_case" :
+        ["read", "grep", "ls", "find", "bash"].includes(m.toolName));
     }
     const last = trace.appendMessage(structuredClone(m));
     if (m.role !== "assistant" || m.stopReason !== "stop" || m.content.some((c) => c.type === "toolCall")) return;
@@ -202,7 +212,8 @@ export default function worker(pi: ExtensionAPI, request: string) {
       };
       trace.appendCustomEntry("qq.execution", record);
       const receipt: Receipt = { ...record, digest: traceHash(workerFile) };
-      result = summary(answer, errors, workerFile, last, 2200, failures);
+      const conclusion = issue ? issue.submit(() => authorized(ctx)) : answer;
+      result = summary(conclusion, errors, workerFile, last, 2200, failures);
       store.save("result-" + revision, { receipt, result });
     } catch {
       /* A pending steer can still supply a new, checked answer. */

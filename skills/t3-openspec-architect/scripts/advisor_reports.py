@@ -15,6 +15,7 @@ from pathlib import Path
 
 BATCH = 16
 CASE_ID = re.compile(r"advisor-[0-9a-f]{64}")
+ISSUE_ID = re.compile(r"issue-[0-9a-f]{64}")
 WINDOWS_EXCHANGE = (
     '& "$HOME/dev/venv/Scripts/python.exe" -I '
     '"$HOME/.t3/claude-architect/.claude/skills/t3-openspec-architect/scripts/advisor_reports.py" exchange'
@@ -219,9 +220,9 @@ def prior_notices(db, thread):
         header = text.partition("\n")[0]
         if header.startswith(DIGEST):
             for key in header[len(DIGEST):].split():
-                if CASE_ID.fullmatch(key):
+                if CASE_ID.fullmatch(key) or ISSUE_ID.fullmatch(key):
                     found[key] = mid
-        elif re.fullmatch(r"\[workflow case\] (?:Astra advisor|Fable advisor|Advisor helper) advisor-[0-9a-f]{64}", header):
+        elif re.fullmatch(r"\[workflow case\] (?:(?:Astra advisor|Fable advisor|Advisor helper) advisor|Pi fork issue)-[0-9a-f]{64}", header):
             found[header.split()[-1]] = mid
     return found
 

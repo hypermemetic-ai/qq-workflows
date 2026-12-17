@@ -223,7 +223,7 @@ def capture(thread, first=None, children=None, partial=False, reconciled=None):
 
 # Historical names are valid only in matching call/result pairs. Keep the
 # original names and hashes intact, including across an in-flight upgrade.
-PI_DISPATCH = {"execute", "execute_outcome"}
+PI_DISPATCH = {"execute", "execute_outcome", "report_issue"}
 PI_CONTROLS = PI_DISPATCH | {"control_outcome"}
 
 
@@ -259,7 +259,8 @@ def pi_branch(path):
                              raw_body=sha256(json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
                              if msg.get("role") == "user" else None,
                              controls={c["id"]: c["arguments"] for c in calls if c["name"] == "control_outcome"},
-                             tasks={c["id"]: pi_payload(c["arguments"].get("outcome")) for c in calls
+                             tasks={c["id"]: pi_payload(c["arguments"].get("issue" if c["name"] == "report_issue" else "outcome"))
+                                    for c in calls
                                     if c["name"] in PI_DISPATCH},
                              calls={c["id"]: c["name"] for c in calls}, stop=msg.get("stopReason"),
                              tool=msg.get("toolName"), call=msg.get("toolCallId"), error=msg.get("isError"),
@@ -300,7 +301,8 @@ def pi_worker(ref, owner, start, task, corrections=()):
         calls.update(row["calls"])
         if row["role"] == "toolResult":
             require(row["tool"] and calls.pop(row["call"], None) == row["tool"], "Unpaired Pi tool result")
-            checked = row["error"] is False and row["tool"] in {"read", "grep", "ls", "find", "bash"}
+            checked = row["error"] is False and (row["tool"] == "prepare_case" if start.get("inbox")
+                                                 else row["tool"] in {"read", "grep", "ls", "find", "bash"})
     require(checked and not calls, "Missing final verification on Pi worker")
     return dict(thread=header["id"], path=str(path), digest=digest, inherited=[owner["item"]],
                 call=ref["callEntry"], first=work[0]["item"], last=ref["last"], finished=True)
@@ -381,6 +383,7 @@ def pi_capture(path, first=None):
             ref = row["details"]
             if ref and ref["status"] == "dispatched":
                 call = seen[ref["callEntry"]]
+                require(bool(ref.get("inbox")) == (row["tool"] == "report_issue"), "Mismatched reporting scope")
                 require(not dispatch and ref["owner"] == owner["item"] and ref["call"] == row["call"]
                         and ref["parentFile"] == str(path) and ref["parent"] == header["id"]
                         and call["parent"] == ref["checkpoint"] and call["calls"].get(ref["call"]) == row["tool"],
@@ -388,7 +391,7 @@ def pi_capture(path, first=None):
                 dispatch, corrections, latest, notice = ref, [], None, None
                 seen[row["item"]] = row
                 continue
-            require(start and ref and latest == ref and ref["status"] == "returned" and ref["owner"] == owner["item"]
+            require(row["tool"] != "report_issue" and start and ref and latest == ref and ref["status"] == "returned" and ref["owner"] == owner["item"]
                     and ref["parentFile"] == str(path) and ref["parent"] == header["id"]
                     and ref["call"] == row["call"], "Mismatched Pi delivery")
             call = seen[ref["callEntry"]]
@@ -399,7 +402,7 @@ def pi_capture(path, first=None):
             delivery = row
             end = len(events)
         seen[row["item"]] = row
-    require(jobs and not dispatch and latest and latest == delivery["details"]
+    require(jobs and not dispatch and latest and not latest.get("inbox") and latest == delivery["details"]
             and latest.get("acceptedOwner", latest["owner"]) == owner["item"],
             "No delivered checked Pi work after the current owner input")
     parent = dict(thread=header["id"], path=str(path), first=first, last=delivery["item"], events=events[:end])
