@@ -29,7 +29,10 @@ export default async function primary(pi: ExtensionAPI) {
   const request = process.env.QQ_PI_REQUEST;
   if (request) worker(pi,request);
   else {
-    background(pi,names);
+    const mail = process.env.QQ_PI_MAIL === "1" && home === join(homedir(), ".t3")
+      ? (await import("./mail.ts")).enrolled() : undefined;
+    background(pi,mail ? [...names,"peer_mail"] : names);
+    mail?.(pi);
     controls(pi);
   }
   // No configurable MCP servers here. Use T3's public names only. When the

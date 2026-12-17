@@ -34,8 +34,10 @@ s.onopen = () =>
       id: "1",
       tag: "orchestration.dispatchCommand",
       headers: [],
-      payload: process.argv[5]
-        ? {
+      payload: process.argv[5] === "--switch-fixture"
+        ? { type: "thread.model-selection.set", commandId: crypto.randomUUID(), threadId: process.argv[4],
+            modelSelection: {instanceId:"otherPi",model:"openai-codex/gpt-6.3-astra"} }
+        : process.argv[5] ? {
             type: "message.dispatch",
             createdBy: "user",
             creationSource: "web",

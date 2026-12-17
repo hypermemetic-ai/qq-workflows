@@ -11,6 +11,49 @@ limit belongs to this profile, not T3: the branch, review, completion and
 Git record each track one pending request. Do not lift just the dispatch
 check; T3 can combine multiple task IDs in one delivery.
 
+## Private peer mail (off by default)
+
+This experiment has **no idle wake-up**. No deployed profile enables it.
+It requires both `QQ_PI_MAIL=1` and an operator-maintained JSON array of
+allowed local thread IDs in `~/.local/share/qq-workflows/pi/mail/peers.json`
+(private directory and files). Unlisted sessions and workers do not get the
+`peer_mail` tool. Each use rechecks enrollment and both identities against
+local full-access Workflows Pi primaries in one project. No title lookup or T3 send.
+
+* `request` or `info`: `to`, stable non-secret `key`, `body` (one line,
+  240 UTF-8 bytes). Reusing the same key returns the existing reference;
+  changing the contents is refused. Only requests take a `reply` (`ref`,
+  `body`); no address override. A reply acknowledges, not fulfills, a request.
+* `list` shows both sides, age, reason and reference, newest first (pass
+  returned `before` for older items). `read` with `ref` reopens evidence
+  and any verified answer, even after compaction. Call either alone.
+
+The private `mail/inbox.sqlite` record carries both directions. After A’s run
+commits, busy B can see the question once in that same busy run. B can read
+and reply by reference later. After B’s matching run commits, A gets one
+`answer` pointer (ref and peer, not the answer body), even in a later run.
+Use `read` for the body. An explicit read of the answer consumes the pointer.
+
+Offers use ordinary text tool-output boundaries, never an owner message,
+permission or extra call. Up to three share one untrusted block; alternate
+answers and notes, inspecting at most eight candidates per direction per
+boundary. Held rows and backlogs can delay an offer. Idle or missed questions
+stay available by reference. No timer, wake, queue release, interrupt or resend.
+
+Claims persist **before** inference, including across restarts. A failed call
+may miss a note. Neither a claim nor tool success proves receipt. A verified
+reply requires both completed T3 runs, attempts, native identities and exact
+tool results. `answerOffer: unconfirmed` distinguishes attempting to show A
+that reply from proving A saw it. Missing evidence, Stop, holds, provider
+changes or an owner decision can withhold mail or leave a reply ambiguous.
+Reconcile by reference; projection checks cannot retract in-flight input.
+
+Bodies are removed before Pi journal persistence and supplied only on the
+wire. Tool metadata can remain in T3; the model could echo text. Not a secret
+channel or isolation against other processes of the same user. Run
+`python3 -IB tools/pi/test-background/run.py --mail` under the normal guard
+for the disposable installed T3/Pi test (synthetic inference only).
+
 ## Private process issues
 
 `report_issue` takes one sentence about an observed workflow failure. It
