@@ -3,7 +3,8 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { homedir } from 'node:os';
+import { homedir, networkInterfaces } from 'node:os';
+import { isIP } from 'node:net';
 import { isDeepStrictEqual } from 'node:util';
 
 const home = resolve(process.env.T3CODE_HOME || join(homedir(), '.t3'));
@@ -55,11 +56,18 @@ async function run() {
   if (mode === 'plan') return console.log(JSON.stringify(add, null, 2));
   if (!['install','verify','remove-drained'].includes(mode) || process.argv.length !== 3)
     fail('Usage: node host.mjs [plan | install | verify | remove-drained]');
-  const { pid, port } = JSON.parse(readFileSync(join(home, 'userdata/server-runtime.json'), 'utf8'));
+  const { pid, port, host, origin } = JSON.parse(readFileSync(join(home, 'userdata/server-runtime.json'), 'utf8'));
   const cli = realpathSync(join(homedir(), '.local/bin/t3'));
   if (!Number.isSafeInteger(pid) || !Number.isSafeInteger(port) || port < 1 || port > 65535 ||
       realpathSync('/proc/' + pid + '/exe') !== cli || statSync('/proc/' + pid).uid !== process.getuid())
     fail('Expected this user’s running T3 installation.');
+  // A tailnet-only listener does not bind loopback. Never resolve a name or
+  // send the setup bearer to a remote, wildcard or redirected endpoint.
+  if (typeof host !== 'string' || !isIP(host) || host === '0.0.0.0' || host === '::' ||
+      !Object.values(networkInterfaces()).flat().some(entry => entry?.address === host))
+    fail('T3 must bind a specific local interface address.');
+  const authority = (isIP(host) === 6 ? '[' + host + ']' : host) + ':' + port;
+  if (origin !== 'http://' + authority) fail('Unexpected T3 runtime origin.');
   if (mode === 'install') {
     if (realpathSync(path) !== path || import.meta.dirname !== join(homedir(), 'projects/qq-workflows/tools/pi'))
       fail('Install from the main Workflows checkout.');
@@ -75,7 +83,8 @@ async function run() {
   const issued = JSON.parse(auth('issue',...scopes,'--ttl','2m','--label','Pi Workflows setup','--json'));
   let socket;
   try {
-    socket = new WebSocket('ws://127.0.0.1:' + port + '/ws?orchestrationProtocol=2',
+    // Node's built-in WebSocket rejects HTTP redirects during the handshake.
+    socket = new WebSocket('ws://' + authority + '/ws?orchestrationProtocol=2',
       { headers: { authorization: 'Bearer ' + issued.token } });
     await new Promise((ok, reject) => {
       const timer = setTimeout(() => reject(new Error('T3 handshake timeout')), 5000);
