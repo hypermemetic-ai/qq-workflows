@@ -49,7 +49,8 @@ async function answer(messages, signal) {
     .sort();
   const last = messages.filter((m) => m.role !== "system").at(-1),
     value = body(last);
-  if (value.endsWith("\n\nINBOX")) return text("Ready");
+  if (value.endsWith("\n\nINBOX") || value.endsWith("\n\nSETUP")) return text("Ready");
+  if (value === "Discuss the fixture") return text("Compare both sources");
   const initial = messages.find((m) => m.role === "user" && body(m).includes("BEGIN-CANARY:"));
   const mode = initial && body(initial).split("BEGIN-CANARY:").at(-1);
   const reporting = mode?.startsWith("issue-");
@@ -130,7 +131,7 @@ async function answer(messages, signal) {
       if (mode === "unchecked" || mode === "write") {
         return call("write", { path: `output-${mode}`, content: "worker-only" });
       }
-      if (mode === "steer") return call("write", { path: "stale", content: "stale" });
+      if (mode === "steer" || mode === "history") return call("write", { path: "stale", content: "stale" });
       return call("bash", { command: "printf '%s' 'a b'" });
     }
     if (value === "Correction 1: Use the second source.") {
@@ -144,7 +145,7 @@ async function answer(messages, signal) {
       check(last.isError);
       return text("Invalid return");
     }
-    if (mode === "steer" && !corrected) return text("OLD-RESULT");
+    if ((mode === "steer" || mode === "history") && !corrected) return text("OLD-RESULT");
     check(last.role === "toolResult" && !last.isError && value.includes("worker-only"));
     return text(corrected ? "CORRECTED-RESULT" : "GOOD-RESULT" + "x".repeat(10000) + "FULL-TAIL");
   }
@@ -203,7 +204,17 @@ async function answer(messages, signal) {
       log("started", request, last.details.childThreadId);
       return text("Started");
     }
+    if (mode === "history" && last.toolName === "qq_record") {
+      if (value.includes("Recorded owner messages")) {
+        log("checked-head");
+        return text("Reviewed");
+      }
+      check(value.includes("Use the second source"));
+      return call("qq_record", {action:"check"});
+    }
     log(last.details.status);
+    if (mode === "history" && last.details.status === "returned")
+      return call("qq_record", {action:"commit", subject:"Use the second source"});
     if (mode === "publication" && last.details.status === "returned") {
       await gate(signal);
       return call("qq_record", { action: "commit", subject: "Must not reach the guard" });
@@ -287,7 +298,7 @@ async function answer(messages, signal) {
   check(
     value.includes("Trace ") &&
       value.length <= 2400 &&
-      (mode === "steer"
+      (mode === "steer" || mode === "history"
         ? value.includes("CORRECTED-RESULT")
         : value.includes("GOOD-RESULT") && value.includes("truncated")),
   );

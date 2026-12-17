@@ -101,8 +101,11 @@ Close that request with `cancel` after checking prior effects.
 A reviewed report does not authorize publication. Acceptance,
 commit and PR creation/merge check for newer input. These
 checks are not atomic with an effect already starting.
-[Git records](../change_record.py) check dispatch, corrections, delivery and
-review on the selected branch. Do not replay interrupted work on restart.
+The usual `qq_record` commit saves [project history](../../docs/execution.md#reopen-a-decision-from-git)
+automatically. It links the original T3 discussion to the reviewed Pi branch,
+worker assignment, corrections, delivery and Git change. No extra call or
+turn selection is needed. Historical context cannot authorize publication.
+Do not replay interrupted work on restart.
 Check the task, files and trace first. If authority cannot be established,
 stop and reconcile; a missing grant is not permission to start again.
 

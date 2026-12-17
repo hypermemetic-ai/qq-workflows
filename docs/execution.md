@@ -18,9 +18,9 @@ The maker opens the relevant procedure at the point of use. For a blind finished
 
 ## Reopen a decision from Git
 
-Use the commit subject for the description. In this repository, native Codex work uses one [Git trailer](https://git-scm.com/docs/git-interpret-trailers) for the private record. For changes that already use OpenSpec or explicitly need it, keep the specification, validation and archive. Never turn an unrelated repository or existing change over to a different workflow implicitly.
+In Workflows, the ordinary Codex commit below or Pi's `qq_record` commit automatically saves the description (the Git subject), design and checked work. There is no separate ticket, capture call or manual transcript selection. Only the subject, change and [Git trailer](https://git-scm.com/docs/git-interpret-trailers) belong in Git. Keep existing or explicitly requested OpenSpec work intact.
 
-Stage only the intended files and inspect the staged diff. Run the following in the parent under the normal job guard. Use `--from TURN_UUID` on commit if the decision began before this turn. Automatic discovery follows the recorded launches in that range. To disambiguate names use repeated `--work CHILD_UUID`.
+Stage only the intended files and inspect the staged diff. Run the following in the parent under the normal job guard. `--from` can still extend the native work range, and repeated `--work CHILD_UUID` can disambiguate native Codex workers. Neither is needed to follow a T3 handoff.
 
 ```sh
 python3 -IB tools/change_record.py commit -m 'Describe the result'
@@ -31,7 +31,11 @@ python3 -IB tools/change_record.py show HEAD --section work
 
 Commit keeps normal Git hooks. It requires a finished fork with inherited owner input. It checks the saved owner messages before and after making the local commit. On changed direction, steer, recheck and reconcile before using the specific latest item ID the tool requests. Check the recorded commit again immediately before adoption. A failed check leaves any local commit for inspection. Never publish that result unchecked. Checks see persisted messages only. An explicit reconciliation records the lead's judgment, it cannot prove a correction worked.
 
-The trailer pins a SHA-256 digest. The commit holds the title and exact Git change. A merge with one such commit resolves it, otherwise use the recorded commit itself. The private store under `$XDG_DATA_HOME/qq-workflows/records` (default `~/.local/share/qq-workflows/records`) holds the design turns, worker results and source thread, turn and item IDs. Back it up with the project’s private data. A clone alone lacks the conversation. Keep sensitive data out of visible dialogue. Some restricted text is omitted and private exchanges and tool calls are pointers only. Full underlying traces still need their original storage.
+`show` opens a recorded commit or a merge with one recorded change. It verifies the private archive against the trailer's SHA-256 digest and, for new commits, matches the subject and Git tree. `design.context` follows a unique native thread and turn to the original T3 messages, not a handoff summary. Its window starts at the latest inbound handoff's covered interval (otherwise the start of the same thread) and ends at the assignment. This is conversation context, not a guessed topic boundary. `design.events` and `work` follow the native assignment, side questions, corrections and worker results. Earlier discussion is never commit authority.
+
+`pinned: true` means the context survives offline in the private archive. Legacy records can recover **unpinned** context from local T3 without rewriting history. `unavailable` identifies missing or ambiguous sources or a window over 1,000 messages or two million characters. A passing `check` verifies the native receipt, not that every design decision was captured.
+
+Back up `$XDG_DATA_HOME/qq-workflows/records` (default `~/.local/share/qq-workflows/records`) privately. A clone alone lacks the conversation. Keep sensitive content out of visible dialogue. Restricted text may be omitted. Tool bodies, reasoning and attachments are not copied; full traces still need their original storage.
 
 ## Enforcement and portability
 
