@@ -1,0 +1,210 @@
+// Stock Pi 1.10 extension. Keep the conversation on the selected branch.
+// Only Pi can execute a workspace tool, including validation and permission hooks.
+import { createHash } from "node:crypto";
+import { createReadStream, mkdirSync, realpathSync, statSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
+import { homedir } from "node:os";
+import { Agent, type AgentTool } from "@earendil-works/pi-agent-core";
+import { convertToLlm, SessionManager, type ExtensionAPI, type ExtensionToolContext } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+
+const operation = "execute_outcome";
+const ordinary = new Set(["read", "grep", "find", "ls", "edit", "write", "bash"]);
+const link = "qq.execution";
+
+export function trustedWorkspace(cwd: string) {
+  const root = relative(homedir(), realpathSync(cwd));
+  return process.env.QQ_PI_WORKSPACE === "1" &&
+    (root === "projects/qq-workflows" || /^\.t3\/worktrees\/qq-workflows\/[^/]+$/.test(root)) &&
+    Boolean(process.env.T3CODE_THREAD_ID) &&
+    process.env.T3_PI_RUNTIME_MODE === "full-access" &&
+    Boolean(process.env.T3_PI_MCP_EXTENSION_PATH);
+}
+
+function approvedInputs(cwd: string) {
+  const paths = JSON.parse(process.env.QQ_PI_INPUTS ?? "[]");
+  if (!Array.isArray(paths)) throw new Error("Invalid approved inputs.");
+  const base = realpathSync(cwd);
+  return paths.map(path => {
+    const file = resolve(base, path);
+    if (relative(base, file) !== path || path.startsWith("..") ||
+        realpathSync(file) !== file || !statSync(file).isFile()) throw new Error("Invalid approved input.");
+    return path;
+  });
+}
+
+// Set the transport option for the exact requested route. Never rewrite the
+// model, effort, keys or headers. The launcher owns selection of the route.
+function priority(payload: any, model: any) {
+  if (process.env.QQ_PI_PRIORITY !== "1") return;
+  if (model?.provider !== "openai-codex" || model.id !== "gpt-6.3-astra" ||
+      model.api !== "openai-codex-responses" || payload?.model !== model.id) {
+    throw new Error("Priority requires the pinned Codex Astra route.");
+  }
+  return { ...payload, service_tier: "priority" };
+}
+
+function inherit(ctx: ExtensionToolContext, call: string) {
+  const manager = ctx.sessionManager;
+  const parentFile = manager.getSessionFile();
+  const entries = manager.buildSessionProjection().entries;
+  const index = entries.findLastIndex(e => e.messages.some(m => m.role === "assistant" &&
+    m.content.some(c => c.type === "toolCall" && c.id === call && c.name === operation)));
+  if (!parentFile || index < 0) throw new Error("Persistent parent and dispatch entry required.");
+  const callEntry = entries[index].sourceEntry;
+  const owner = entries.slice(0,index).findLast(e => e.sourceEntry.type === "message" &&
+    e.sourceEntry.message.role === "user" && e.messages.length)?.sourceEntry.id;
+  // Use the resolved projection, not the raw JSONL. This respects branch edits
+  // and compactions. The assistant message making this call is still unresolved.
+  const history = convertToLlm(entries.slice(0, index).flatMap(e => e.messages))
+    .filter(m => m.role !== "system");
+  const open = new Set<string>();
+  for (const m of history) {
+    if (m.role === "assistant") for (const c of m.content) if (c.type === "toolCall") open.add(c.id);
+    if (m.role === "toolResult" && !open.delete(m.toolCallId)) throw new Error("Unpaired result in design history.");
+  }
+  if (open.size || !history.some(m => m.role === "user")) throw new Error("Incomplete design history.");
+  const dir = join(dirname(parentFile), "execution");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const worker = SessionManager.create(ctx.cwd, dir, { parentSession: parentFile });
+  const refs = { parent: manager.getSessionId(), parentFile, checkpoint: callEntry.parentId, owner,
+    call, callEntry: callEntry.id, worker: worker.getSessionId(), workerFile: worker.getSessionFile() };
+  return { worker, refs, history: structuredClone(history) };
+}
+
+export default function execution(pi: ExtensionAPI, primary: readonly string[] = []) {
+  const controls = new Set([operation, "qq_goal", "qq_advisor", "qq_record", ...primary]);
+  let active: { id: string, stop: () => void } | undefined;
+  pi.on("session_start", (_event, ctx) => {
+    // The launcher starts with --no-builtin-tools. A missing extension must
+    // never silently give the architect the worker's file and shell tools.
+    const names = trustedWorkspace(ctx.cwd) ? [...controls, ...ordinary] : [operation, "read"];
+    const registered = new Set(pi.getAllTools().map(t => t.name));
+    pi.setActiveTools(names.filter(name => registered.has(name)));
+  });
+  pi.on("before_provider_request", (e, ctx) => priority(e.payload, ctx.model));
+  pi.on("input", () => { active?.stop(); return { action: "continue" }; });
+  pi.on("session_shutdown", () => active?.stop());
+  pi.on("model_select", () => active?.stop());
+  pi.on("thinking_level_select", () => active?.stop());
+  pi.on("tool_call", (e, ctx) => {
+    const allowed = e.parentToolCallId === undefined ? e.toolName === operation ||
+      (trustedWorkspace(ctx.cwd) && controls.has(e.toolName)) :
+      e.parentToolCallId === active?.id && ordinary.has(e.toolName);
+    if (!allowed) return { block: true, reason: "Use execute_outcome for one authorized result." };
+  });
+  pi.on("message_end", ({message}) => {
+    if (message.role === "toolResult" && message.toolName === operation && message.nestedCalls) {
+      // Pi retains nested args and short error excerpts by default. Keep those
+      // in the worker transcript, not in the architect's future context.
+      const { nestedCalls, ...compact } = message;
+      return { message: compact };
+    }
+  });
+  pi.registerTool({
+    name: operation, label: "Work", exposure: "model-only", executionMode: "sequential",
+    description: "Use the current design conversation to obtain one checked result. Only the conclusion and trace pointer return.",
+    parameters: Type.Object({ outcome: Type.String({minLength: 1}) }),
+    prepareLoadout({declared}) {
+      return { hiddenDeclarations: declared.map(t => t.name).filter(name => !controls.has(name)) };
+    },
+    async execute(call, {outcome}, signal, _update, ctx) {
+      const model = ctx.model, effort = pi.getThinkingLevel();
+      if (!model || !effort || active || signal?.aborted || ctx.hasPendingMessages()) {
+        throw new Error("No stable design turn. Reconcile current input first.");
+      }
+      const workspace = trustedWorkspace(ctx.cwd);
+      if (process.env.QQ_PI_WORKSPACE && !workspace) throw new Error("Full-access T3 launch required.");
+      const files = workspace ? [] : approvedInputs(ctx.cwd);
+      if (!workspace && !files.length) throw new Error("No approved evidence supplied.");
+      const {worker, refs, history} = inherit(ctx, call);
+      let stale = false, denied = false, checked = false, errors = 0;
+      const changed = () => stale || signal?.aborted || ctx.hasPendingMessages() ||
+        ctx.sessionManager.getSessionId() !== refs.parent || pi.getThinkingLevel() !== effort ||
+        ctx.model?.provider !== model.provider || ctx.model?.id !== model.id || workspace !== trustedWorkspace(ctx.cwd);
+      const tools: AgentTool[] = ctx.tools
+        .filter(t => workspace ? ordinary.has(t.name) : t.name === "read")
+        .map(({ name, description, label, parameters }) => ({
+          name, description, label, parameters,
+          async execute(_id, args: any, nestedSignal) {
+            if (changed() || denied) throw new Error("Superseded or denied.");
+            if (!workspace && (!files.includes(args.path) || !approvedInputs(ctx.cwd).includes(args.path))) {
+              denied = true;
+              throw new Error("Only the named evidence is authorized.");
+            }
+            if (name === "bash") {
+              const quoted = "'" + args.command.replaceAll("'", "'\\''") + "'";
+              args = {...args, command: 'exec /usr/bin/env -u T3_MCP_BEARER_TOKEN -u T3_MCP_URL "$HOME/.local/bin/qq-job" --shell-command ' + quoted};
+            }
+            const result = await ctx.executeTool(name, args, { signal: nestedSignal });
+            if (result.isError) {
+              // A call stopped by validation or a permissions hook never ran.
+              if (result.durationMs === undefined) denied = true;
+              throw new Error(result.result.content.map(c => c.type === "text" ? c.text : "").join(" "));
+            }
+            checked = name !== "edit" && name !== "write";
+            return result.result;
+          }
+        }));
+      if (!tools.some(t => t.name === "read")) throw new Error("Launch with read and execute_outcome enabled.");
+      const agent = new Agent({
+        initialState: {
+          model, thinkingLevel: effort, messages: history, tools,
+          systemPrompt: ctx.getSystemPrompt() + "\nThis is the execution part of the current turn. " +
+            "Use only the tools here, within existing approvals. Verify the outcome. Return a concise conclusion, evidence pointers and limits under 2400 characters. " +
+            (workspace ? "Bash runs inside qq-job automatically. Do not nest it." : "Only these evidence paths are authorized: " + JSON.stringify(files))
+        },
+        streamFn: (m, context, options) => ctx.modelRegistry.streamSimple(m, context, options),
+        onPayload: priority, sessionId: refs.worker, toolExecution: "sequential",
+      });
+      worker.appendModelChange(model.provider, model.id);
+      worker.appendThinkingLevelChange(effort);
+      for (const message of agent.state.messages) worker.appendMessage(message);
+      const record = async (status: string) => {
+        const data = {...refs, status, errors, last: worker.getLeafId()};
+        worker.appendCustomEntry(link, data);
+        let digest;
+        if (status === "returned") {
+          const hash = createHash("sha256");
+          for await (const chunk of createReadStream(refs.workerFile!)) hash.update(chunk);
+          digest = hash.digest("hex");
+          if (changed()) throw new Error("Superseded.");
+        }
+        pi.appendEntry(link, {...data,digest});
+        return {...data,digest};
+      };
+      agent.subscribe(e => {
+        if (e.type === "message_end") {
+          const m = e.message;
+          if (m.role === "toolResult" && m.isError) {
+            checked = false;
+            errors++;
+            if (!tools.some(t => t.name === m.toolName)) denied = true;
+          }
+          if (m.role === "user" || m.role === "assistant" || m.role === "toolResult") worker.appendMessage(m);
+        }
+      });
+      const stop = () => { stale = true; agent.abort(); };
+      active = { id: call, stop };
+      signal?.addEventListener("abort", stop, {once: true});
+      try {
+        await record("started");
+        await agent.prompt(outcome);
+        const last = agent.state.messages.at(-1);
+        const text = last?.role === "assistant" && last.stopReason === "stop"
+          ? last.content.flatMap(c => c.type === "text" ? [c.text] : []).join("\n").trim() : "";
+        if (changed() || !checked || denied || !text || text.length > 2400) throw new Error();
+        const details = await record("returned");
+        const caveat = errors ? "\nEarlier tool failures before the last check: " + errors + ". Inspect the trace before relying on it." : "";
+        return {content: [{type: "text", text: text + caveat + "\nTrace " + refs.workerFile + "#" + details.last}], details};
+      } catch {
+        const status = signal?.aborted ? "cancelled" : changed() ? "superseded" : "failed";
+        await record(status);
+        throw new Error("Execution " + status + ". Reconcile before relying on any side effects. Trace " + refs.workerFile);
+      } finally {
+        signal?.removeEventListener("abort", stop);
+        active = undefined;
+      }
+    }
+  });
+}
