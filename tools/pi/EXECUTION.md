@@ -24,9 +24,20 @@ local full-access Workflows Pi primaries in one project. No title lookup or T3 s
   240 UTF-8 bytes). Reusing the same key returns the existing reference;
   changing the contents is refused. Only requests take a `reply` (`ref`,
   `body`); no address override. A reply acknowledges, not fulfills, a request.
-* `list` shows both sides, age, reason and reference, newest first (pass
-  returned `before` for older items). `read` with `ref` reopens evidence
-  and any verified answer, even after compaction. Call either alone.
+* `list` shows both directions, age, reason and reference, newest exchange
+  first (pass `before` for older pages). Requests show `unanswered`; FYIs
+  and failed sends are not questions. `read` with `ref` reopens an attempt
+  and any accessible answer. Call either alone. Both views cover this native
+  session only: a T3 thread ID can survive a native session replacement.
+* If a claimed question's recipient run failed, **it may have been seen**.
+  Check for prior work before explicitly calling `{"action":"reissue","ref":"…"}`.
+  Only the original sender can do this, once, after the same peer resumes
+  without a hold or intervening break. No new body, key or address. The
+  original remains guarded. The replacement warns against repeating work.
+  `list` keeps one entry at the original age; `replaces` and `reissuedAs`
+  connect the verified attempts. Only a verified reply to the replacement
+  answers the question, not an interrupted tool success. A partial reissue
+  stays unconfirmed; there is no retry chain. A separate send never links by text.
 
 The private `mail/inbox.sqlite` record carries both directions. After A’s run
 commits, busy B can see the question once in that same busy run. B can read
