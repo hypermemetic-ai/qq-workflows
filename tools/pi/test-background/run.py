@@ -247,12 +247,23 @@ def case(mode):
         (home/'hold-receipt').unlink(missing_ok=True)
         restart()
         go.touch()
-    if mode in ('death','parent-death','death-tool'):
-        who = parent if mode == 'parent-death' else child
+    if mode in ('death','parent-death','legacy-parent','death-tool'):
+        who = parent if mode in ('parent-death','legacy-parent') else child
         pid = records(who,'runtime')[-1][0]
         assert ('HOME='+str(home)).encode() in Path(f'/proc/{pid}/environ').read_bytes().split(b'\0')
         os.kill(pid,signal.SIGKILL)
         wait(lambda: not Path('/proc',str(pid)).exists())
+    if mode == 'legacy-parent':
+        # With the disposable parent down and child still running, model a
+        # pre-rename session. Preserve all identifiers and signed handoffs.
+        grant = json.loads((folder/'grant').read_text().split('\n',1)[1])
+        path = Path(grant['parentFile'])
+        assert path.resolve().is_relative_to(base.resolve())
+        transcript = path.read_text()
+        assert '"toolName":"execute"' in transcript and '"name":"execute"' in transcript
+        for key in ('name', 'toolName'):
+            transcript = transcript.replace(f'"{key}":"execute"', f'"{key}":"execute_outcome"')
+        path.write_text(transcript)
     if mode in ('death-tool','server-tool'):
         pid = int((home/('started-'+child)).read_text())
         proc = Path('/proc', str(pid))
@@ -339,7 +350,7 @@ def case(mode):
             assert len(records(child,'card')) == int(mode != 'server')
         else:
             assert states(child) == ['failed' if mode in ('fail','death','death-tool') else 'completed']
-        if mode == 'parent-death':
+        if mode in ('parent-death','legacy-parent'):
             assert len(records(parent,'runtime')) >= 2
         if mode == 'late':
             print('late steer',records(parent,'error'),records(parent,'returned'),flush=True)
@@ -409,7 +420,7 @@ with (home/'server.log').open('wb') as log:
         (home/'id').write_text(re.search(r'Added project ([a-f0-9-]+)',run(binary,'project','add','.'))[1])
         db = sqlite3.connect((data/'statev2.sqlite').as_uri()+'?mode=ro',uri=True)
         results = [case(k) for k in sys.argv[1:] or ['stop','tool','cancel','wake','steer','fail','busy','tamper','missing','queued-stop','revoke','snapshot','write','unchecked',
-            'repeat','late','stop-reopen','queue-reopen','parent-death','death','death-tool','server','server-result','server-tool',
+            'repeat','late','stop-reopen','queue-reopen','parent-death','legacy-parent','death','death-tool','server','server-result','server-tool',
             'identity','queued-owner','duplicate','wake-stop','restart-wake','publication','overlap','no-retry','stop-before',
             'route-disabled','route-missing','route-wrong','route-effort']]
         for p,c,k in results:

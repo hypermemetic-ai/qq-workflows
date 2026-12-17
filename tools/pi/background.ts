@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { ExtensionAPI, ExtensionContext, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { ignoreRetiredReminders, priority, project } from "./execution.ts";
+import { ignoreRetiredReminders, legacyOperation, operation, priority, project } from "./execution.ts";
 import {
   Handoff,
   hash,
@@ -21,8 +21,9 @@ const prefix = "mcp__t3-code__";
 export const internal = ["orchestrator_capabilities", "delegate_task", "task_cancel", "t3_thread_send"].map(
   (n) => prefix + n,
 );
-const op = "execute_outcome",
-  control = "control_outcome";
+const control = "control_outcome";
+const isDispatch = (name: string) => name === operation || name === legacyOperation;
+const isExecutionControl = (name: string) => isDispatch(name) || name === control;
 const text = (text: string) => ({ type: "text" as const, text });
 const reply = (body: string, details: unknown) => ({ content: [text(body)], details });
 
@@ -35,7 +36,7 @@ export function pending(ctx: ExtensionContext) {
         e.type === "message" &&
         e.message.role === "toolResult" &&
         !e.message.isError &&
-        (e.message.toolName === op ||
+        (isDispatch(e.message.toolName) ||
           (e.message.toolName === control && (e.message.details as { status?: string })?.status !== "steered")),
     );
   if (
@@ -102,14 +103,14 @@ export function requireReviewed(ctx: ExtensionContext) {
   requireOk(
     batch?.type === "message" &&
       batch.message.role === "assistant" &&
-      !batch.message.content.some((c) => c.type === "toolCall" && [op, control].includes(c.name)),
+      !batch.message.content.some((c) => c.type === "toolCall" && isExecutionControl(c.name)),
     "Finish execution controls in a separate turn before publication.",
   );
   const last = branch.findLast(
     (e) =>
       e.type === "message" &&
       e.message.role === "toolResult" &&
-      (e.message.toolName === op || e.message.toolName === control),
+      isExecutionControl(e.message.toolName),
   );
   requireOk(
     last?.type === "message" && last.message.role === "toolResult" && !last.message.isError,
@@ -117,7 +118,7 @@ export function requireReviewed(ctx: ExtensionContext) {
   );
   const review = last.message.details as Receipt & { acceptedOwner: string; delivery: string };
   const latest = branch.findLast((e) => e.type === "message" && e.message.role === "user");
-  if (last.message.toolName === op && !review?.request) {
+  if (isDispatch(last.message.toolName) && !review?.request) {
     // Synchronous SDK route only. No pre-migration result authorizes a new T3 publication.
     requireOk(!process.env.QQ_PI_PROJECT_ID && review?.status === "returned" && review.owner === latest?.id);
     return;
@@ -132,7 +133,7 @@ export function requireReviewed(ctx: ExtensionContext) {
 }
 
 export default function background(pi: ExtensionAPI, primary: readonly string[]) {
-  const exposed = [op, control, "qq_advisor", "qq_record", ...primary];
+  const exposed = [operation, control, "qq_advisor", "qq_record", ...primary];
   const nested = new Map<string, string>();
   let discovered = false,
     launching = false;
@@ -146,7 +147,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
   pi.on("tool_call", (e, ctx) => {
     if ([prefix + "pull_request_create", prefix + "pull_request_merge"].includes(e.toolName)) requireReviewed(ctx);
     const ok = e.parentToolCallId ? nested.get(e.parentToolCallId) === e.toolName : exposed.includes(e.toolName);
-    if (!ok) return { block: true, reason: "Use execute_outcome or control_outcome." };
+    if (!ok) return { block: true, reason: "Use execute or control_outcome." };
   });
   async function invoke(
     ctx: ExtensionToolContext,
@@ -169,7 +170,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
     }
   }
   pi.on("message_end", ({ message: m }, ctx) => {
-    if (m.role === "toolResult" && [op, control].includes(m.toolName)) {
+    if (m.role === "toolResult" && isExecutionControl(m.toolName)) {
       const { nestedCalls, ...compact } = m;
       return { message: compact };
     }
@@ -229,13 +230,14 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
     };
   });
   pi.registerTool({
-    name: op,
-    label: "Start work",
+    name: operation,
+    label: "Execute",
     exposure: "model-only",
     executionMode: "sequential",
     description:
-      "Start one checked outcome in the background with this conversation. T3 delivers the result. Do not poll or wait. End the turn if nothing else needs doing.",
+      "Investigate or implement one checked outcome in the background with this conversation. Include the comparison and limits. T3 delivers the result. Do not poll or wait. End the turn if nothing else needs doing.",
     parameters: Type.Object({ outcome: Type.String({ minLength: 1 }) }),
+    prepareLoadout: () => ({ hiddenDeclarations: [legacyOperation] }),
     async execute(call, { outcome }, signal, _update, ctx) {
       const selected = stable(ctx, signal);
       requireOk(!launching && !pending(ctx), "Review or cancel the outstanding execution first.");

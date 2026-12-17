@@ -221,6 +221,12 @@ def capture(thread, first=None, children=None, partial=False, reconciled=None):
     return dict(version=1, partial=partial, design=parent, work=jobs)
 
 
+# Historical names are valid only in matching call/result pairs. Keep the
+# original names and hashes intact, including across an in-flight upgrade.
+PI_DISPATCH = {"execute", "execute_outcome"}
+PI_CONTROLS = PI_DISPATCH | {"control_outcome"}
+
+
 def pi_payload(content):
     body = [{"type": "text", "text": content}] if isinstance(content, str) else content
     return sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
@@ -254,10 +260,10 @@ def pi_branch(path):
                              if msg.get("role") == "user" else None,
                              controls={c["id"]: c["arguments"] for c in calls if c["name"] == "control_outcome"},
                              tasks={c["id"]: pi_payload(c["arguments"].get("outcome")) for c in calls
-                                    if c["name"] == "execute_outcome"},
+                                    if c["name"] in PI_DISPATCH},
                              calls={c["id"]: c["name"] for c in calls}, stop=msg.get("stopReason"),
                              tool=msg.get("toolName"), call=msg.get("toolCallId"), error=msg.get("isError"),
-                             details=msg.get("details") if msg.get("toolName") in {"execute_outcome", "control_outcome"} else None,
+                             details=msg.get("details") if msg.get("toolName") in PI_CONTROLS else None,
                              link=row.get("data") if row.get("customType") == "qq.execution" else None,
                              edit=row.get("targetId") if row["type"] == "context_edit" else None)
     branch = []
@@ -371,13 +377,13 @@ def pi_capture(path, first=None):
                 jobs.append(pi_worker(receipt, seen[ref["owner"]], dispatch,
                                       seen[ref["callEntry"]]["tasks"][ref["call"]], corrections))
                 delivery, end, dispatch = row, len(events), None
-        if row["tool"] == "execute_outcome" and not row["error"]:
+        if row["tool"] in PI_DISPATCH and not row["error"]:
             ref = row["details"]
             if ref and ref["status"] == "dispatched":
                 call = seen[ref["callEntry"]]
                 require(not dispatch and ref["owner"] == owner["item"] and ref["call"] == row["call"]
                         and ref["parentFile"] == str(path) and ref["parent"] == header["id"]
-                        and call["parent"] == ref["checkpoint"] and call["calls"].get(ref["call"]) == "execute_outcome",
+                        and call["parent"] == ref["checkpoint"] and call["calls"].get(ref["call"]) == row["tool"],
                         "Mismatched Pi background dispatch")
                 dispatch, corrections, latest, notice = ref, [], None, None
                 seen[row["item"]] = row
@@ -387,7 +393,7 @@ def pi_capture(path, first=None):
                     and ref["call"] == row["call"], "Mismatched Pi delivery")
             call = seen[ref["callEntry"]]
             require(call["parent"] == ref["checkpoint"] and call["role"] == "assistant" and
-                    call["calls"].get(row["call"]) == "execute_outcome" and start["callEntry"] == call["item"],
+                    call["calls"].get(row["call"]) == row["tool"] and start["callEntry"] == call["item"],
                     "Missing Pi dispatch")
             jobs.append(pi_worker(ref, owner, start, call["tasks"][row["call"]]))
             delivery = row

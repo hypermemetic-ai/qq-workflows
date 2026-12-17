@@ -8,7 +8,9 @@ import { Agent, type AgentTool } from "@earendil-works/pi-agent-core";
 import { convertToLlm, createBashTool, SessionManager, type ExtensionAPI, type ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
-const operation = "execute_outcome";
+export const operation = "execute";
+// Read old receipts and hide old declarations on resume. Never register an alias.
+export const legacyOperation = "execute_outcome";
 export const ordinary = new Set(["read", "grep", "find", "ls", "edit", "write", "bash"]);
 const link = "qq.execution";
 
@@ -146,7 +148,7 @@ export default function execution(pi: ExtensionAPI, primary: readonly string[] =
     const allowed = e.parentToolCallId === undefined ? e.toolName === operation ||
       (trustedWorkspace(ctx.cwd) && controls.has(e.toolName)) :
       e.parentToolCallId === active?.id && ordinary.has(e.toolName);
-    if (!allowed) return { block: true, reason: "Use execute_outcome for one authorized result." };
+    if (!allowed) return { block: true, reason: "Use execute for one authorized result." };
   });
   pi.on("message_end", ({message}) => {
     if (message.role === "toolResult" && message.toolName === operation && message.nestedCalls) {
@@ -157,11 +159,11 @@ export default function execution(pi: ExtensionAPI, primary: readonly string[] =
     }
   });
   pi.registerTool({
-    name: operation, label: "Work", exposure: "model-only", executionMode: "sequential",
+    name: operation, label: "Execute", exposure: "model-only", executionMode: "sequential",
     description: "Use the current design conversation to obtain one checked result. Only the conclusion and trace pointer return.",
     parameters: Type.Object({ outcome: Type.String({minLength: 1}) }),
     prepareLoadout({declared}) {
-      return { hiddenDeclarations: declared.map(t => t.name).filter(name => !controls.has(name)) };
+      return { hiddenDeclarations: [legacyOperation, ...declared.map(t => t.name).filter(name => !controls.has(name))] };
     },
     async execute(call, {outcome}, signal, _update, ctx) {
       const model = ctx.model, effort = pi.getThinkingLevel();
@@ -199,7 +201,7 @@ export default function execution(pi: ExtensionAPI, primary: readonly string[] =
             return result.result;
           }
         }));
-      if (!tools.some(t => t.name === "read")) throw new Error("Launch with read and execute_outcome enabled.");
+      if (!tools.some(t => t.name === "read")) throw new Error("Launch with read and execute enabled.");
       const agent = new Agent({
         initialState: {
           model, thinkingLevel: effort, messages: history, tools,

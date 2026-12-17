@@ -26,6 +26,26 @@ export async function checkRecord(parent,ref) {
   const prior = design.split("\n").filter(Boolean).map(JSON.parse);
   const delivery = prior.findIndex(e=>e.message?.toolCallId === ref.call);
   const restore = () => writeFileSync(ref.parentFile,design);
+  // Simulate a session spanning the rename. Old calls are evidence, not
+  // aliases: changing just the result must not pair it with a new call.
+  const dispatches = prior.filter(e=>e.message?.toolName === "execute");
+  assert.equal(dispatches.length,2);
+  const migrated = structuredClone(prior);
+  const save = () => writeFileSync(ref.parentFile,migrated.map(e=>JSON.stringify(e)).join("\n")+"\n");
+  for (const entry of dispatches) {
+    const msg = entry.message;
+    migrated.find(e=>e.id === entry.id).message.toolName = "execute_outcome";
+    save();
+    assert.throws(()=>record("capture"),/Missing Pi dispatch/);
+    const call = migrated.find(e=>e.id === msg.details.callEntry);
+    call.message.content.find(c=>c.id === msg.toolCallId).name = "execute_outcome";
+    save();
+    const digest = record("capture").trim().split(" ").at(-1);
+    record("check",digest);
+    assert.equal(JSON.parse(record("show",digest)).work.length,2);
+  }
+  restore();
+  console.log("Pi Git receipt: mixed and old dispatch names verified; mismatched names refused");
   writeFileSync(ref.parentFile,prior.slice(0,delivery).map(e=>JSON.stringify(e)).join("\n")+"\n");
   assert.throws(()=>record("check","HEAD"),/No delivered/);
   restore();
@@ -34,7 +54,10 @@ export async function checkRecord(parent,ref) {
   restore();
   const tip=parent.getLeafId();
   parent.branch(ref.checkpoint);
-  parent.appendCustomEntry("test-fork",{});
+  parent.appendCustomEntry("before-second-dispatch",{});
+  assert.throws(()=>record("check","HEAD"),/Pi design or evidence changed/);
+  parent.branch(dispatches[0].message.details.checkpoint);
+  parent.appendCustomEntry("before-first-dispatch",{});
   assert.throws(()=>record("check","HEAD"),/No delivered/);
   parent.branch(tip);
   parent.appendCustomEntry("back",{});

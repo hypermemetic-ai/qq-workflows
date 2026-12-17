@@ -13,7 +13,13 @@ check; T3 can combine multiple task IDs in one delivery.
 
 ## Dispatch and delivery
 
-`execute_outcome` takes the projected active branch before the unresolved
+The same architect uses `execute` for investigation and implementation.
+The assignment and existing permissions set the limits. An investigation
+can run a test or write a fixture without authorizing a product change.
+Old `execute_outcome` calls still count for pending work and Git records,
+but are not an alternative way to start work.
+
+`execute` takes the projected active branch before the unresolved
 call, including compaction, edits, images and the current prompt. It checks
 T3 capabilities and requests the same Pi instance, model and thinking level.
 The launcher sets the Fast policy on both sides. Dispatch returns the
