@@ -41,7 +41,7 @@ failure after creation may leave the instance registered. Verify before retrying
   `/clear`. A [provider handoff](https://github.com/pingdotgg/t3code/blob/main/docs/user/portable-handoffs.md)
   transfers selected text up to 64,000 serialized bytes, including recent
   conversation when it fits. Check omitted decisions with `t3_thread_read`.
-  Reopen attachments as needed and reconcile any Codex goal. Native fork
+  Reopen attachments as needed and check outstanding work. Native fork
   state and approvals do not transfer. After restart, verify the Pi session
   file and check any interrupted work before repeating it.
 * The full-access primary retains T3 thread reading, private sign-in,

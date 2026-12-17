@@ -44,6 +44,13 @@ export function priority(payload: any, model: any) {
   return { ...payload, service_tier: "priority" };
 }
 
+// Earlier sessions persisted hidden instructions as custom messages. Keep
+// the transcript intact, but never replay them to the parent or a new worker.
+const keep = (m: { role: string; customType?: string }) => m.role !== "custom" || m.customType !== "qq.continue";
+export function ignoreRetiredReminders(pi: ExtensionAPI) {
+  pi.on("context", ({messages}) => ({messages:messages.filter(keep)}));
+}
+
 export function project(ctx: ExtensionToolContext, call: string) {
   const manager = ctx.sessionManager;
   const parentFile = manager.getSessionFile();
@@ -56,7 +63,7 @@ export function project(ctx: ExtensionToolContext, call: string) {
     e.sourceEntry.message.role === "user" && !("qqDelivery" in e.sourceEntry.message) && e.messages.length)?.sourceEntry.id;
   // Use the resolved projection, not the raw JSONL. This respects branch edits
   // and compactions. The assistant message making this call is still unresolved.
-  const history = convertToLlm(entries.slice(0, index).flatMap(e => e.messages))
+  const history = convertToLlm(entries.slice(0, index).flatMap(e => e.messages).filter(keep))
     .filter(m => m.role !== "system");
   const open = new Set<string>();
   for (const m of history) {
@@ -119,8 +126,9 @@ export function summary(text: string, errors: number, path: string, last: string
 
 // Local read-only checks (and the SDK fixture). Full T3 primaries use background.ts.
 export default function execution(pi: ExtensionAPI, primary: readonly string[] = []) {
+  ignoreRetiredReminders(pi);
   guardedBash(pi);
-  const controls = new Set([operation, "qq_goal", "qq_advisor", "qq_record", ...primary]);
+  const controls = new Set([operation, "qq_advisor", "qq_record", ...primary]);
   let active: { id: string, stop: () => void } | undefined;
   pi.on("session_start", (_event, ctx) => {
     // The launcher starts with --no-builtin-tools. A missing extension must

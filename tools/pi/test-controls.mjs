@@ -19,34 +19,43 @@ fs.appendFileSync("calls",JSON.stringify({argv,draft,lane:process.env.SLOT_LANE,
 if (draft.startsWith("fail")) process.exit(2);
 console.log(JSON.stringify(draft.startsWith("progress") ? {proceed:"progress"} : {ready:"reviewed"}));
 `,{mode:0o700});
-  const start = () => tool("qq_goal",{state:"active",objective:"Make the marker visible",next:"Check the marker"});
-  const block = () => tool("qq_goal",{state:"blocked",next:"Owner hold"});
-  const done = () => tool("qq_goal",{state:"done",evidence:"Read fixture"});
   const advise = (mode,draft) => tool("qq_advisor",{mode,draft});
   const record = (action,extra={}) => tool("qq_record",{action,...extra});
   const dispatch = () => tool("execute_outcome",{outcome:"Check fixture"});
   const inspect = () => tool("read",{path:"example.txt"});
   const cases = {
-    resume:[start()], blocked:[start(),block()], error:[start(),"error"], cancel:[start(),"cancel"],
-    open:[start(),dispatch(),inspect(),text("checked")],
-    missing:[start(),advise("finish","without a result"),done()],
-    progress:[start(),dispatch(),inspect(),text("checked"),advise("finish","progress"),done()],
-    failed:[start(),advise("finish","fail")],
-    finish:[start(),dispatch(),inspect(),text("checked"),advise("consult","think"),
-      advise("advise","draft"),advise("finish","evidence"),done()],
-    unreviewed:[record("commit",{subject:"No evidence"})],
+    resume:[text("chat")], blocked:[text("chat")], error:["error"], cancel:["cancel"],
+    open:[dispatch(),inspect(),text("checked"),text("owner reply")],
+    discussion:[advise("consult","design"),advise("advise","reply"),advise("finish","discussion")],
+    progress:[dispatch(),inspect(),text("checked"),advise("finish","progress")],
+    failed:[advise("advise","fail")],
+    finish:[dispatch(),inspect(),text("checked"),advise("consult","think"),
+      advise("advise","draft"),advise("finish","evidence")],
+    unreviewed:[advise("finish","advice only"),record("commit",{subject:"No evidence"})],
     record:[dispatch(),inspect(),text("checked"),record("status"),record("cached"),record("commit",{subject:"A literal $(false)",from:"abcde123"}),record("check")],
-    worker:[dispatch(),tool("qq_goal",{state:"active",objective:"bogus",next:"bogus"}),text("unapproved")],
+    retired:[tool("qq_goal",{state:"active",objective:"bogus",next:"bogus"})],
+    worker:[dispatch(),advise("advise","worker cannot advise"),text("unapproved"),text("rejected")],
   };
   let count = 0;
   for (const [kind,script] of Object.entries(cases)) {
     const manager=SessionManager.create(process.cwd(),join(home,"sessions"));
+    // A retired session can contain hidden reminders as well as state.
+    const owner=manager.appendMessage({role:"user",content:"old request",timestamp:Date.now()});
+    const legacy={owner,state:kind==="blocked"?"blocked":"active",objective:"legacy objective",next:"legacy test"};
+    manager.appendCustomEntry("qq.goal",legacy);
+    manager.appendCustomMessageEntry("qq.continue","Your objective remains open. Next test: legacy test",false);
+    manager.appendCustomMessageEntry("fixture","keep other notes",false);
     const session=await open(manager,()=>{},true);
     let attempts=0, cancel;
     const traces=[];
     set(async messages=>{
       if (++attempts > script.length+3) throw new Error("loop");
       traces.push({tools:getCurrentTools(messages).map(t=>t.name).sort(),messages});
+      // Even a matching branch owner must not trigger an automatic follow-up.
+      if (attempts===1 && kind==="resume") {
+        legacy.owner=manager.getBranch().findLast(e=>e.message?.role==="user").id;
+        manager.appendCustomEntry("qq.goal",legacy);
+      }
       const next=script[attempts-1];
       if (next === "error") throw new Error("provider failure");
       if (next === "cancel") {cancel=session.abort(); throw new Error("cancel");}
@@ -58,31 +67,32 @@ console.log(JSON.stringify(draft.startsWith("progress") ? {proceed:"progress"} :
     const resumed = SessionManager.open(manager.getSessionFile());
     const entries = resumed.getBranch();
     const goal = entries.findLast(e=>e.customType === "qq.goal")?.data;
-    const reminders = entries.filter(e=>e.customType === "qq.continue" && e.type === "custom");
     const errors = entries.filter(e=>e.type === "message" && e.message.role === "toolResult" && e.message.isError);
-    const expected = ["resume","missing","progress","open","failed"].includes(kind) ? 1 : 0;
-    console.log("control",kind,"requests",attempts,"reminders",reminders.length,"errors",errors.length);
-    assert.equal(reminders.length,expected,kind);
-    assert.ok(attempts <= script.length+2);
+    console.log("control",kind,"requests",attempts,"errors",errors.length);
+    assert.deepEqual(goal,legacy);
+    assert.equal(entries.filter(e=>e.customType==="qq.goal").length,kind==="resume"?2:1);
+    assert.equal(entries.filter(e=>e.customType==="qq.continue").length,1);
+    assert.equal(attempts,script.length + (script.at(-1)?.type==="toolCall" ? 1 : 0),kind);
     for (const trace of traces) {
+      assert.doesNotMatch(getCurrentSystemPrompt(trace.messages),/legacy objective/);
+      assert.doesNotMatch(JSON.stringify(trace.messages),/legacy test/);
+      assert.match(JSON.stringify(trace.messages),/keep other notes/);
       if (trace.tools.includes("execute_outcome")) {
-        assert.deepEqual(trace.tools,["execute_outcome","qq_advisor","qq_goal","qq_record"]);
+        assert.deepEqual(trace.tools,["execute_outcome","qq_advisor","qq_record"]);
       } else assert.ok(!trace.tools.some(t=>t.startsWith("qq_")));
     }
-    assert.equal(goal?.state,kind === "finish" ? "done" : ["blocked","cancel"].includes(kind) ? "blocked" :
-      ["record","worker","unreviewed"].includes(kind) ? undefined : "active");
-    if (["missing","progress","worker","failed","unreviewed"].includes(kind)) assert.ok(errors.length);
-    if (kind === "resume") {
+    assert.equal(!!errors.length,["retired","worker","failed","unreviewed"].includes(kind),kind);
+    if (["resume","blocked"].includes(kind)) {
       const next = await open(resumed,()=>{},true);
       const after=[];
       set(async messages=>{
-        after.push(getCurrentSystemPrompt(messages));
-        return after.length === 1 ? tool("qq_goal",{state:"read"}) : text("wait");
+        after.push([getCurrentSystemPrompt(messages),messages]);
+        return text("wait");
       });
       await next.prompt("hold");
       next.dispose();
-      assert.equal(after.length,2);
-      assert.match(after[0],/Make the marker visible/);
+      assert.equal(after.length,1);
+      assert.doesNotMatch(JSON.stringify(after),/legacy objective|legacy test/);
     }
     count++;
   }
@@ -97,6 +107,7 @@ console.log(JSON.stringify(draft.startsWith("progress") ? {proceed:"progress"} :
     }
   }
   assert.ok(!calls.some(c=>c.argv.includes("No evidence")));
+  assert.deepEqual(calls.filter(c=>c.draft).map(c=>c.draft),["design","reply","discussion","progress","fail","think","draft","evidence","advice only"]);
   assert.deepEqual(calls.at(-2).argv.slice(6),["commit","-m","A literal $(false)","--from","abcde123"]);
   assert.deepEqual(calls.at(-1).argv.slice(6),["check","HEAD"]);
   assert.deepEqual(calls.find(c=>c.draft.startsWith("think")).argv.slice(4),["--advise","--consult"]);

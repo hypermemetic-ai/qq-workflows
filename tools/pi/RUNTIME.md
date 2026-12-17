@@ -54,7 +54,7 @@ T3's current projection. A schema change that breaks the check stops
 launch. Recheck invocation patterns and the projection on T3 upgrades.
 
 Full-access leads get the [background controls](background.ts) and
-[goal, review and Git tools](controls.ts). Only a verified, single-use
+[review and Git tools](controls.ts). Only a verified, single-use
 [handoff](handoff.ts) enables the execution tool set in a full-access Pi
 child. Unrelated delegated checks and restricted sessions can only
 request inspection of [the execution guide](../../docs/execution.md) and

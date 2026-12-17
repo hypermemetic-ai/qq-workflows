@@ -67,13 +67,12 @@ full answer even on overflow. A successful check after an edit or recoverable
 error permits a return with prior failures flagged. Successful shell exit
 alone does not establish that the check answered the right question.
 
-[Goals](controls.ts) do not request continuation while execution is pending.
-Reconcile the goal with the latest owner turn, not the T3 completion message.
-An abort blocks an active goal. Idle Stop may send Pi no event; the next
-turn reconciles the stopped task and blocks the goal before prompting.
-Close that request with `cancel` after checking prior effects. Finishing
-needs a reviewed delivery, current finish advice and evidence. Acceptance,
-commit, PR creation/merge and finish check for newer queued input; these
+Pi does not use goals or schedule reminders. Historical entries stay on
+disk. A real background delivery can still wake the parent. Idle Stop may
+send Pi no event. The next turn checks the task and revokes a stopped job.
+Close that request with `cancel` after checking prior effects.
+[Advisor feedback](controls.ts) does not authorize publication. Acceptance,
+commit and PR creation/merge check for newer input. These
 checks are not atomic with an effect already starting.
 [Git records](../change_record.py) check dispatch, corrections, delivery and
 review on the selected branch. Do not replay interrupted work on restart.

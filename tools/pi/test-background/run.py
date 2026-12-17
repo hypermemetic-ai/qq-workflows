@@ -160,36 +160,39 @@ def case(mode):
         (home/'damage-snapshot').touch()
     parent = json.loads(run(binary,'thread','start','.','BEGIN-CANARY:'+mode,'--provider','piWorkflows',
                             '--model','openai-codex/gpt-6.3-astra','--json'))['threadId']
-    if mode.startswith('goal-'):
-        expected = 'active' if mode == 'goal-retry' else 'blocked'
-        if mode in ('goal-stop','goal-stop-before'):
+    if mode in ('no-retry','stop-before'):
+        if mode == 'stop-before':
             wait(lambda: records(parent,'held'))
             run(node,src/'send.mjs',binary,str(port),parent)
             wait(lambda: records(parent,'aborted') and states(parent) == ['interrupted'])
         else:
             wait(lambda: states(parent) == ['completed'])
         before = states(parent)
-        checks = 2 if mode == 'goal-retry' else 1
-        reminders = int(mode in ('goal-retry','goal-stop'))
-        assert len(records(parent,'failed-check')) == checks
-        assert len(records(parent,'reminder')) == reminders
+        assert len(records(parent,'failed-check')) == 1
         assert len(records(parent,'input')) == 1 and not records(parent,'delegated')
         restart()
         assert states(parent) == before
         run(node,src/'send.mjs',binary,str(port),parent,'REOPEN')
-        wait(lambda: records(parent,'goal') and states(parent) == before + ['completed'])
-        assert len(records(parent,'runtime')) >= 2 and records(parent,'goal') == [[expected,False]]
-        assert len(records(parent,'reminder')) == reminders and len(records(parent,'failed-check')) == checks
+        wait(lambda: records(parent,'reopened') and states(parent) == before + ['completed'])
+        assert len(records(parent,'runtime')) >= 2 and records(parent,'reopened') == [[False]]
+        assert len(records(parent,'failed-check')) == 1
         assert not records(parent,'delegated') and not records(parent,'wake')
-        assert (home/('check-'+parent)).read_text().splitlines() == ['check']*checks
+        assert (home/('check-'+parent)).read_text().splitlines() == ['check']
         assert not db.execute('SELECT 1 FROM orchestration_v2_projection_subagents WHERE thread_id=?',(parent,)).fetchone()
         [(path,)] = db.execute("""SELECT json_extract(payload_json,'$.nativeThreadRef.nativeId')
             FROM orchestration_v2_projection_provider_threads WHERE thread_id=?""",(parent,))
         entries = [json.loads(row) for row in Path(path).read_text().splitlines()]
-        assert sum(e['type']=='custom' and e.get('customType')=='qq.continue' for e in entries) == reminders
-        print('workers 0, failed HEAD checks',checks,'reminders',reminders,'reopened',expected,'runs',states(parent),flush=True)
+        assert not any(e.get('customType') in ('qq.goal','qq.continue','qq.finish') for e in entries)
+        print('workers 0, failed HEAD checks 1, no auto-retry, runs',states(parent),flush=True)
         return parent,None,mode
-    wait(lambda: records(parent,'started') and states(parent) == ['completed'])
+    wait(lambda: states(parent) == ['completed'] and (records(parent,'started') or records(parent,'route-refused')))
+    model = 'openai-codex/gpt-6.3-astra'
+    assert records(parent,'discovery') == [[model,[model],0]]
+    if mode.startswith('route-'):
+        assert records(parent,'route-refused') == [[mode]]
+        assert not records(parent,'delegated') and not records(parent,'started')
+        assert not db.execute('SELECT 1 FROM orchestration_v2_projection_subagents WHERE thread_id=?',(parent,)).fetchone()
+        return parent,None,mode
     [(request, child)] = records(parent,'started')
     folder = base/'requests'/request
     assert not (folder/'snapshot').stat().st_mode & 0o077
@@ -218,9 +221,9 @@ def case(mode):
     def reopen(wakes=0):
         restart()
         send('REOPEN')
-        wait(lambda: records(parent,'goal') and settled())
-        print('reopened goal',records(parent,'goal'),flush=True)
-        assert len(records(parent,'runtime')) >= 2 and records(parent,'goal') == [['blocked',True]]
+        wait(lambda: records(parent,'reopened') and settled())
+        print('reopened request',records(parent,'reopened'),flush=True)
+        assert len(records(parent,'runtime')) >= 2 and records(parent,'reopened') == [[True]]
         assert len(records(parent,'wake')) == wakes and not records(parent,'returned')
         assert (folder/'revoked').exists()
         send('CANCEL')
@@ -407,7 +410,8 @@ with (home/'server.log').open('wb') as log:
         db = sqlite3.connect((data/'statev2.sqlite').as_uri()+'?mode=ro',uri=True)
         results = [case(k) for k in sys.argv[1:] or ['stop','tool','cancel','wake','steer','fail','busy','tamper','missing','queued-stop','revoke','snapshot','write','unchecked',
             'repeat','late','stop-reopen','queue-reopen','parent-death','death','death-tool','server','server-result','server-tool',
-            'identity','queued-owner','duplicate','wake-stop','restart-wake','publication','overlap','goal-retry','goal-block','goal-stop-before','goal-stop']]
+            'identity','queued-owner','duplicate','wake-stop','restart-wake','publication','overlap','no-retry','stop-before',
+            'route-disabled','route-missing','route-wrong','route-effort']]
         for p,c,k in results:
             if c is None:
                 continue
