@@ -9,7 +9,8 @@ import { convertToLlm, createBashTool, SessionManager, type ExtensionAPI, type E
 import { type Static, Type } from "typebox";
 
 export const operation = "execute", report = "report_issue", control = "manage_execution",
-  gitTool = "git", mailTool = "message", historyTool = "work_history";
+  gitTool = "git", mailTool = "message", historyTool = "work_history",
+  threadRead = "mcp__t3-code__t3_thread_read";
 // Historical spellings are for reading evidence, never for granting tools.
 const previous = new Map([
   ["execute_outcome", operation], ["control_outcome", control], ["qq_record", gitTool],
@@ -79,10 +80,19 @@ export const directionRule = "\n[Architect] assignments and corrections are dele
 export const direction = (text: string, correction = false) =>
   `[Architect] ${correction ? "" : "Assignment: "}${text}`;
 
+// pi-architect binds this project to a separate provider, checkout, seat and
+// session namespace before loading any tools. Never inherit Workflows powers.
+export const projectName = process.env.QQ_PI_PROJECT_NAME;
+const base = join(homedir(), ".local/share/qq-workflows/pi");
+export const profileDir = projectName ? join(base, "projects",
+  createHash("sha256").update(process.env.QQ_PI_PROJECT_ID ?? "").digest("hex")) : base;
 export function trustedWorkspace(cwd: string) {
   const root = relative(homedir(), realpathSync(cwd));
-  return process.env.QQ_PI_WORKSPACE === "1" &&
-    (root === "projects/qq-workflows" || /^\.t3\/worktrees\/qq-workflows\/[^/]+$/.test(root)) &&
+  const authorized = projectName
+    ? root === `projects/${projectName}` && projectName !== "qq-workflows" &&
+      Boolean(process.env.QQ_PI_PROJECT_ID) && process.env.PI_CODING_AGENT_DIR === join(profileDir, "routed")
+    : root === "projects/qq-workflows" || /^\.t3\/worktrees\/qq-workflows\/[^/]+$/.test(root);
+  return process.env.QQ_PI_WORKSPACE === "1" && authorized &&
     Boolean(process.env.T3CODE_THREAD_ID) &&
     process.env.T3_PI_RUNTIME_MODE === "full-access" &&
     Boolean(process.env.T3_PI_MCP_EXTENSION_PATH);
@@ -164,6 +174,7 @@ export function project(ctx: ExtensionToolContext, call: string, name: string = 
   // Keep private work history and message metadata out of worker context.
   // Drop calls and results together without losing sibling tool facts.
   const privateTools = new Set([mailTool, historyTool]);
+  if (projectName) { privateTools.add("skill"); privateTools.add(threadRead); }
   const messages = entries.slice(0, index).flatMap(e => e.messages).filter(keep);
   const history = convertToLlm(messages.flatMap<typeof messages[number]>(m => {
     if (m.role === "toolResult" && privateTools.has(currentName(m.toolName))) return [];

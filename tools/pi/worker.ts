@@ -43,7 +43,7 @@ export function workerTools(agentDir: string, path: string) {
   return tools;
 }
 
-export default function worker(pi: ExtensionAPI, request: string) {
+export default function worker(pi: ExtensionAPI, request: string, projectGuidance?: string) {
   let tools = workerTools(process.env.PI_CODING_AGENT_DIR!, process.env.PATH ?? "");
   let issue: ReturnType<typeof reporter> | undefined;
   const failures: string[] = [];
@@ -107,7 +107,7 @@ export default function worker(pi: ExtensionAPI, request: string) {
         } else requireOk(grant.prompt === `QQ-EXEC:${request}:${signed.tag}`);
         snapshot = signed.value;
         requireOk(
-          isDeepStrictEqual(snapshot.inbox, grant.inbox) &&
+          (projectGuidance === undefined || !grant.inbox) && isDeepStrictEqual(snapshot.inbox, grant.inbox) &&
             snapshot.thread === grant.thread &&
             snapshot.request === request &&
             Object.entries(snapshot.refs).every(([k, v]) => grant[k as keyof Grant] === v),
@@ -149,7 +149,7 @@ export default function worker(pi: ExtensionAPI, request: string) {
     if (trace && !denied)
       return {
         systemPrompt:
-          currentRules(snapshot.system) + directionRule +
+          currentRules(snapshot.system) + (projectGuidance ? "\n\n" + projectGuidance : "") + directionRule +
           (issue ? reporting : "\nThis is the execution part of the task. Use only the supplied tools within existing permissions. " +
           "Bash runs inside qq-job automatically. Do not nest it. Do not publish. Verify the result and return evidence and limits under 2200 characters."),
       };

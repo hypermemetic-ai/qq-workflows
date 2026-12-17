@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { requireReviewed } from "./background.ts";
-import { gitTool, guard, historyTool, scrub, trustedWorkspace } from "./execution.ts";
+import { gitTool, guard, historyTool, projectName, scrub, trustedWorkspace } from "./execution.ts";
 
 const result = (text: string, details = {}) => ({content: [{type:"text" as const, text}], details});
 function requireCondition(ok: unknown, message: string): asserts ok {
@@ -13,7 +13,7 @@ function requireCondition(ok: unknown, message: string): asserts ok {
 }
 
 function requireLive(ctx: ExtensionContext, signal?: AbortSignal) {
-  requireCondition(trustedWorkspace(ctx.cwd) && ctx.sessionManager.getSessionFile(), "Expected an authorized Workflows session.");
+  requireCondition(trustedWorkspace(ctx.cwd) && ctx.sessionManager.getSessionFile(), "Expected an authorized Pi session.");
   requireCondition(!signal?.aborted, "Control interrupted. Check for prior effects.");
   requireCondition(!ctx.hasPendingMessages(), "Reconcile queued input first.");
 }
@@ -98,6 +98,18 @@ export function workHistory(pi: ExtensionAPI): string[] {
 }
 
 export default function controls(pi: ExtensionAPI) {
+  const inspect = async (action: string, ctx: ExtensionContext, signal?: AbortSignal) =>
+    status(await guarded(`git ${action}`, ["node",join(homedir(),"projects/qq-workflows/scripts/git-status.mjs"),
+      ...(action === "cached" ? ["--cached"] : [])],ctx,signal));
+  if (projectName) {
+    pi.registerTool({
+      name:gitTool, label:"Git", exposure:"model-only", executionMode:"sequential",
+      description:"Project status only (cached offline).",
+      parameters:Type.Object({action:Type.String({enum:["status","cached"]})}, {additionalProperties:false}),
+      execute:(_id,{action},signal,_update,ctx) => inspect(action,ctx,signal),
+    });
+    return;
+  }
   pi.registerTool({
     name:gitTool, label:"Git", exposure:"model-only", executionMode:"sequential",
     description:"Status (cached offline), commit reviewed staged work (subject; optional first design entry from), or check HEAD.",
@@ -105,10 +117,7 @@ export default function controls(pi: ExtensionAPI) {
       subject:Type.Optional(Type.String({maxLength:240})),from:Type.Optional(Type.String({pattern:"^[a-f0-9]+$"}))}, {additionalProperties:false}),
     async execute(_id,{action,subject,from},signal,_update,ctx) {
       requireLive(ctx,signal);
-      if (action === "status" || action === "cached") {
-        return status(await guarded(`git ${action}`, ["node",join(homedir(),"projects/qq-workflows/scripts/git-status.mjs"),
-          ...(action === "cached" ? ["--cached"] : [])],ctx,signal));
-      }
+      if (action === "status" || action === "cached") return inspect(action,ctx,signal);
       const args = ["python3","-IB","tools/change_record.py","--pi-session",ctx.sessionManager.getSessionFile()!];
       if (action === "commit") {
         requireReviewed(ctx);

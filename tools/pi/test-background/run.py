@@ -73,6 +73,11 @@ exec {src.parent}/pi-architect "$@" 2>>"$HOME/pi.log"
 script(home/'.local/bin/qq-job', '''
 [ -z "${T3_MCP_BEARER_TOKEN-}${T3_MCP_URL-}" ] || exit 5
 if [ -n "${QQ_PI_TEST_COMPACT-}" ] && [ "$1" = -- ] && [ "$2" = node ]; then echo "Use the second source."; exit 0; fi
+if [ "$1" = -- ] && [ "$2" = node ] && [ "$3" = "$HOME/projects/qq-workflows/scripts/git-status.mjs" ]; then
+  [ "$PWD" = "$HOME/projects/cgx" ] && [ "$4" = --cached ] || exit 5
+  shift
+  exec "$@"
+fi
 if [ "$1" = -- ] && [ "$2" = python3 ] && [ "$3" = -IB ]; then
   if [ "$4" = tools/change_record.py ] && [ -d "$HOME/git-$T3CODE_THREAD_ID" ]; then
     export GIT_DIR="$HOME/git-$T3CODE_THREAD_ID"
@@ -88,6 +93,10 @@ if [ "$1" = -- ] && [ "$2" = python3 ] && [ "$3" = -IB ]; then
   exit 7
 fi
 [ "$#" = 2 ] && [ "$1" = --shell-command ] || exit 4
+if [ "$2" = 'node ~/.t3/workflow-support/cgx/compare.mjs' ]; then
+  [ "$PWD" = "$HOME/projects/cgx" ] && [ -z "${QQ_PI_SEAT-}" ] || exit 5
+  exec node "$HOME/.t3/workflow-support/cgx/compare.mjs"
+fi
 if [ "$2" = hold ]; then
   # A disappeared process is insufficient: SIGKILL skips qq-job cleanup.
   exec python3 -I -c '
@@ -271,15 +280,20 @@ def launch():
     wait(ready)
 
 
-def restart():
-    # Kill only our disposable T3 server; Pi sees its real RPC transport die.
-    server.kill()
+def restart(*, drained=False):
+    # Project handoffs exercise normal shutdown. Other fixtures deliberately
+    # break Pi's RPC transport by killing only the disposable T3 server.
+    if drained:
+        server.terminate()
+    else:
+        server.kill()
     server.wait(6)
     launch()
 
 
-if sys.argv[1:] == ['--route']:
-    runpy.run_path(str(src/'route.py'))['test'](sys.modules[__name__])
+if sys.argv[1:] in (['--route'], ['--project']):
+    probe = runpy.run_path(str(src/'project.py'))['Probe']() if sys.argv[1] == '--project' else None
+    runpy.run_path(str(src/'route.py'))['test'](sys.modules[__name__], probe)
     sys.exit(0)
 
 

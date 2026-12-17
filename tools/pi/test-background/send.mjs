@@ -24,6 +24,11 @@ const auth = JSON.parse(
     "--json",
   ]),
 );
+function projectModel(instanceId, effort) {
+  const codex = instanceId === 'codex';
+  return {instanceId, model:(codex ? '' : 'openai-codex/') + 'gpt-6.3-astra',
+    options:[{id:codex ? 'reasoningEffort' : 'thinking',value:effort}]};
+}
 const s = new WebSocket("ws://127.0.0.1:" + process.argv[3] + "/ws?orchestrationProtocol=2", {
   headers: { authorization: "Bearer " + auth.token },
 });
@@ -34,7 +39,14 @@ s.onopen = () =>
       id: "1",
       tag: "orchestration.dispatchCommand",
       headers: [],
-      payload: process.argv[5] === "--switch-fixture"
+      payload: process.argv[5] === "--project-fixture"
+        ? { type: "thread.create", createdBy:"user", creationSource:"web", commandId: crypto.randomUUID(),
+            threadId:process.argv[4], projectId:process.argv[6], title:"Project fixture", branch:null, worktreePath:null,
+            runtimeMode:"full-access", interactionMode:"default", modelSelection:projectModel('codex',process.argv[7]) }
+        : process.argv[5] === "--project-switch"
+        ? { type:"thread.model-selection.set", commandId:crypto.randomUUID(),threadId:process.argv[4],
+            modelSelection:projectModel(process.argv[6],process.argv[7]) }
+        : process.argv[5] === "--switch-fixture"
         ? { type: "thread.model-selection.set", commandId: crypto.randomUUID(), threadId: process.argv[4],
             modelSelection: {instanceId:"otherPi",model:"openai-codex/gpt-6.3-astra"} }
         : process.argv[5] ? {

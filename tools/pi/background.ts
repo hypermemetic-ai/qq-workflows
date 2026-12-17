@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { ExtensionAPI, ExtensionContext, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { assignment, displayLine, executeInput, filterRetired, control, currentName, gitTool, operation, project, report, standardPayload, type Task } from "./execution.ts";
+import { assignment, displayLine, executeInput, filterRetired, control, currentName, gitTool, operation, project, projectName, report, standardPayload, type Task } from "./execution.ts";
 import {
   Handoff,
   hash,
@@ -136,7 +136,7 @@ export function requireReviewed(ctx: ExtensionContext) {
 }
 
 export default function background(pi: ExtensionAPI, primary: readonly string[]) {
-  const exposed = [operation, report, control, gitTool, ...primary];
+  const exposed = [operation, ...(projectName ? [] : [report]), control, gitTool, ...primary];
   const nested = new Map<string, string>();
   let discovered = false,
     launching = false;
@@ -150,7 +150,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
   pi.on("tool_call", (e, ctx) => {
     if ([prefix + "pull_request_create", prefix + "pull_request_merge"].includes(e.toolName)) requireReviewed(ctx);
     const ok = e.parentToolCallId ? nested.get(e.parentToolCallId) === e.toolName : exposed.includes(e.toolName);
-    if (!ok) return { block: true, reason: "Use execute, report_issue or manage_execution." };
+    if (!ok) return { block: true, reason: projectName ? "Use execute or manage_execution." : "Use execute, report_issue or manage_execution." };
   });
   async function invoke(
     ctx: ExtensionToolContext,
@@ -223,7 +223,11 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
       message: { ...m, content: [text(note)], ...(delivery ? { qqDelivery: delivery } : {}) },
     };
   });
+  // Capture the common instructions before the per-actor project guidance
+  // and T3 bridge run. The child loads its own registered passages.
+  let sharedSystem: string | undefined;
   pi.on("before_agent_start", (e, ctx) => {
+    if (projectName) sharedSystem = e.systemPrompt;
     const job = pending(ctx);
     if (!job) return;
     revokeIfStopped(ctx, job);
@@ -245,7 +249,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
       return dispatch(call, input, signal, ctx);
     },
   });
-  pi.registerTool({
+  if (!projectName) pi.registerTool({
     name: report,
     label: "Report workflow issue",
     exposure: "model-only",
@@ -261,6 +265,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
     const selected = stable(ctx, signal);
     requireOk(!launching && !pending(ctx), "Review or cancel the outstanding execution first.");
     const reporting = "issue" in input;
+    requireOk(!reporting || !projectName);
     const { refs, history, raw } = project(ctx, call, reporting ? report : operation);
     const { title, prompt, outcome } = reporting
       ? { title: "Report a workflow issue", prompt: "Check the evidence and file one private workflow report if supported.", outcome: input.issue }
@@ -293,6 +298,8 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
       }
       requireOk(!signal?.aborted && isDeepStrictEqual(route(ctx), selected));
       const request = store.id;
+      const system = projectName ? sharedSystem : ctx.getSystemPrompt();
+      requireOk(system);
       const tag = store.save("snapshot", {
         ...selected,
         ...purpose,
@@ -301,7 +308,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
         history,
         outcome,
         request,
-        system: ctx.getSystemPrompt(),
+        system,
       } satisfies Snapshot);
       const snapshotHash = hash(tag);
       const task = await invoke(

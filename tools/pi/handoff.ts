@@ -15,10 +15,10 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { project, trustedWorkspace } from "./execution.ts";
+import { profileDir, project, projectName, trustedWorkspace } from "./execution.ts";
 
 export const model = "openai-codex/gpt-6.3-astra",
-  instance = "piWorkflows";
+  instance = projectName ? `piProject-${projectName}` : "piWorkflows";
 export const thread = () => process.env.T3CODE_THREAD_ID!;
 export function requireOk(condition: unknown, why = "Missing or superseded execution authority."): asserts condition {
   if (!condition) throw new Error(why);
@@ -102,7 +102,7 @@ export class Handoff {
   constructor(id: string = randomUUID(), create = false) {
     requireOk(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id));
     this.id = id;
-    const root = join(homedir(), ".local/share/qq-workflows/pi/requests");
+    const root = join(profileDir, "requests");
     this.dir = join(root, id);
     if (create) {
       mkdirSync(root, { recursive: true, mode: 0o700 });
