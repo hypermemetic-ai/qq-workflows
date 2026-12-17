@@ -1,5 +1,7 @@
 # OpenSpec Architect in T3 Code
 
+This page covers the installed profile. For ordinary native Codex work in this repository use [design and execution](execution.md). The commit identifies the discussion and work. Existing OpenSpec changes and consumers keep their lifecycle.
+
 New leads, workers and reviewers default to `gpt-6.3-astra` on `codex`. A fresh reviewer starts with independent context. The global instructions set effort and any exceptions.
 
 The two deployed profiles use Astra for Logic and Infra, with no Fable delegation grants. For an authorized routed Fable lead elsewhere, the host's private workflow registry can map its T3 thread ID to its project ID in `architectProfile.routedFableDelegates`. The Claude hook checks the active parent session, project and selected model before allowing an explicit `claude-fable-5-2` target on `claudeAgent`. Astra remains available unless the granted thread ID also appears in the `architectProfile.routedFableOnly` list. The list alone grants no access. Omitted targets and direct Claude routes remain blocked.

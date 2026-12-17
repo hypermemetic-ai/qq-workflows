@@ -2,40 +2,21 @@
 
 Start from the character. Try fuller cuts first.
 
-Check design, anatomy and linked parts on an editable game-size rough.
+What should read in play? Which angle, pose or movement would expose a miss? Check design, anatomy and linked parts on an editable game-size rough.
 
 Mark the owner’s shot. Match landmarks before cuts. Cite picks and scope. Reopen disputes. The owner decides the look.
 
 For a new look, try a sketch first. If a game inspired it, study what creates that impression in play. Judge silhouette, expression and weight in motion where it matters.
 
-For a fitted outfit, draft and [tailor]. Match cut, [raw drape], worn pose. Trace edits, folds, [both edges], [chosen parts], belt, seams. Fix first loss. Check limbs in cuffs.
+For a fitted outfit, locate the first loss from cut to drape to worn pose. Keep the chosen silhouette and room to move.
 
-Show [layers] close and as sent, losses, limits, [time and pixels].
+Fresh reviewer, open [The finished figure](review.md#the-finished-figure).
 
-[Compare poses] to last shown and reviewed. Stiff? Check breath and return.
-
-Picks? [run fit_check.py game]. Test T480 at 60 fps for a full match. Check stage and fit on screen.
-
-Reuse packs. Verify shaders. [Batch finished trials].
-
-[Pin fit and motion]. Match player and flags. Scan both bodies. Tag inner cloth. [Trace skin by bone and motion]. [Track cloth and skin through return].
+Artist, open [The first fitting](review.md#the-first-fitting) before drafting or altering a cut, [Testing in play](review.md#testing-in-play) on the moving fit and [Showing a choice](review.md#showing-a-choice) before delivery.
 
 Test drape and counterpose. Stop cloth with the body and preserve chosen exceptions.
 
-When the fit fails, check whether to change the pose, refit or reattach.
-
 [run fit_check.py game]: review.md#checking-a-fighter-before-a-choice
-[Batch finished trials]: blender-tools.md#saving-finished-trial-packs
-[tailor]: form.md#fitting-at-the-baste
-[raw drape]: blender-tools.md#what-shapes-the-fold
-[layers]: review.md#flat-cloth
-[time and pixels]: review.md#checking-a-rendering-change
-[both edges]: review.md#judging-the-assembled-outfit
-[chosen parts]: review.md#chosen-parts-belt-and-seams
-[Compare poses]: review.md#comparing-a-fitting
-[Pin fit and motion]: review.md#the-inexpensive-handoff
-[Trace skin by bone and motion]: review.md#visible-skin-in-motion
-[Track cloth and skin through return]: review.md#does-the-garment-change-size
 
 ## At the bench
 
