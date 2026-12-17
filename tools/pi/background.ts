@@ -1,0 +1,408 @@
+import { isDeepStrictEqual } from "node:util";
+import type { ExtensionAPI, ExtensionContext, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
+import { priority, project } from "./execution.ts";
+import {
+  Handoff,
+  hash,
+  traceHash,
+  instance,
+  model,
+  projection,
+  requireOk,
+  route,
+  thread,
+  type Grant,
+  type Receipt,
+  type Snapshot,
+} from "./handoff.ts";
+
+const prefix = "mcp__t3-code__";
+export const internal = ["orchestrator_capabilities", "delegate_task", "task_cancel", "t3_thread_send"].map(
+  (n) => prefix + n,
+);
+const op = "execute_outcome",
+  control = "control_outcome";
+const text = (text: string) => ({ type: "text" as const, text });
+const reply = (body: string, details: unknown) => ({ content: [text(body)], details });
+
+// One writer at a time. Reconstruct only from successful calls on this branch.
+export function pending(ctx: ExtensionContext) {
+  const row = ctx.sessionManager
+    .getBranch()
+    .findLast(
+      (e) =>
+        e.type === "message" &&
+        e.message.role === "toolResult" &&
+        !e.message.isError &&
+        (e.message.toolName === op ||
+          (e.message.toolName === control && (e.message.details as { status?: string })?.status !== "steered")),
+    );
+  if (
+    row?.type === "message" &&
+    row.message.role === "toolResult" &&
+    (row.message.details as { status?: string })?.status === "dispatched"
+  ) {
+    return row.message.details as Grant;
+  }
+}
+function stable(ctx: ExtensionContext, signal?: AbortSignal) {
+  requireOk(!signal?.aborted && !ctx.signal?.aborted && !ctx.hasPendingMessages(), "Reconcile queued input first.");
+  return route(ctx);
+}
+function bound(ctx: ExtensionContext, grant: Grant) {
+  requireOk(
+    grant.parent === ctx.sessionManager.getSessionId() &&
+      grant.parentFile === ctx.sessionManager.getSessionFile() &&
+      grant.thread === thread(),
+  );
+  const entries = ctx.sessionManager.getBranch();
+  const at = entries.findIndex((e) => e.id === grant.callEntry);
+  requireOk(at >= 0 && !entries.slice(at + 1).some((e) => e.type === "context_edit"));
+  const store = new Handoff(grant.request);
+  requireOk(isDeepStrictEqual(store.read("grant"), grant));
+  return store;
+}
+// Neither an idle Stop nor interruption of a queued delivery necessarily
+// sends an abort to the parent Pi process. Reconcile on the next turn.
+export function stopped(ctx: ExtensionContext) {
+  const grant = pending(ctx);
+  if (!grant) return false;
+  try {
+    if (!projection(grant).stopped) return false;
+    bound(ctx, grant).revoke();
+  } catch {
+    // Missing authority is a hold, never a reason to restart a job.
+  }
+  return true;
+}
+function completed(ctx: ExtensionContext, grant: Grant, adopting = false) {
+  const store = bound(ctx, grant);
+  store.current();
+  const task = projection(grant);
+  requireOk(task.open && task.status === "completed" && task.childStatus === "completed");
+  if (adopting) requireOk(!task.queued, "Reconcile queued T3 input before adoption.");
+  const revision = store.revision();
+  const { receipt, result } = store.read<{ receipt: Receipt; result: string }>("result-" + revision);
+  requireOk(
+    isDeepStrictEqual({ ...receipt, ...grant, status: "returned" }, receipt) &&
+      receipt.status === "returned" &&
+      receipt.revision === revision &&
+      receipt.childSessionFile === task.childSessionFile &&
+      receipt.digest === traceHash(receipt.workerFile) &&
+      result.length <= 2400,
+  );
+  return { receipt, result };
+}
+
+// Revalidate before completion or publication, including after a restart.
+export function requireReviewed(ctx: ExtensionContext) {
+  requireOk(
+    !pending(ctx) && !ctx.hasPendingMessages() && !ctx.signal?.aborted,
+    "Reconcile outstanding work and input first.",
+  );
+  const branch = ctx.sessionManager.getBranch();
+  const batch = branch.findLast((e) => e.type === "message" && e.message.role === "assistant");
+  requireOk(
+    batch?.type === "message" &&
+      batch.message.role === "assistant" &&
+      !batch.message.content.some((c) => c.type === "toolCall" && [op, control].includes(c.name)),
+    "Finish execution controls in a separate turn before publication.",
+  );
+  const last = branch.findLast(
+    (e) =>
+      e.type === "message" &&
+      e.message.role === "toolResult" &&
+      (e.message.toolName === op || e.message.toolName === control),
+  );
+  requireOk(
+    last?.type === "message" && last.message.role === "toolResult" && !last.message.isError,
+    "No reviewed execution.",
+  );
+  const review = last.message.details as Receipt & { acceptedOwner: string; delivery: string };
+  const latest = branch.findLast((e) => e.type === "message" && e.message.role === "user");
+  if (last.message.toolName === op && !review?.request) {
+    // Synchronous SDK route only. No pre-migration result authorizes a new T3 publication.
+    requireOk(!process.env.QQ_PI_PROJECT_ID && review?.status === "returned" && review.owner === latest?.id);
+    return;
+  }
+  requireOk(
+    !last.message.isError && review?.status === "returned" && latest?.id === review.delivery,
+    "No current reviewed execution.",
+  );
+  const store = new Handoff(review.request);
+  const { receipt } = completed(ctx, store.read<Grant>("grant"), true);
+  requireOk(isDeepStrictEqual({ ...review, ...receipt }, review));
+}
+
+export default function background(pi: ExtensionAPI, primary: readonly string[]) {
+  const exposed = [op, control, "qq_goal", "qq_advisor", "qq_record", ...primary];
+  const nested = new Map<string, string>();
+  let discovered = false,
+    launching = false;
+  pi.on("session_start", () => pi.setActiveTools(exposed));
+  // Tool results in a single assistant batch may not be visible to siblings.
+  pi.on("turn_end", () => {
+    launching = false;
+  });
+  pi.on("before_provider_request", (e, ctx) => priority(e.payload, ctx.model));
+  pi.on("tool_call", (e, ctx) => {
+    if ([prefix + "pull_request_create", prefix + "pull_request_merge"].includes(e.toolName)) requireReviewed(ctx);
+    const ok = e.parentToolCallId ? nested.get(e.parentToolCallId) === e.toolName : exposed.includes(e.toolName);
+    if (!ok) return { block: true, reason: "Use execute_outcome or control_outcome." };
+  });
+  async function invoke(
+    ctx: ExtensionToolContext,
+    call: string,
+    name: string,
+    args: Record<string, unknown>,
+    signal?: AbortSignal,
+  ) {
+    nested.set(call, prefix + name);
+    try {
+      const out = await ctx.executeTool(prefix + name, args, { signal });
+      const part = out.result.content[0];
+      requireOk(!out.isError && part?.type === "text", `T3 ${name} refused. Reconcile before retrying.`);
+      return JSON.parse(part.text);
+    } catch (error) {
+      discovered = false;
+      throw error;
+    } finally {
+      nested.delete(call);
+    }
+  }
+  pi.on("message_end", ({ message: m }, ctx) => {
+    if (m.role === "toolResult" && [op, control].includes(m.toolName)) {
+      const { nestedCalls, ...compact } = m;
+      return { message: compact };
+    }
+    if (m.role !== "user") return;
+    const body =
+      typeof m.content === "string" ? m.content : m.content.map((c) => (c.type === "text" ? c.text : "")).join("");
+    if (!body.startsWith("Delegated task node:delegated-task:")) return;
+    // T3's wake is the only delivery path. Never use its free text or an
+    // assistant's claimed task id as proof of a result or a new owner turn.
+    let note = "Unverified or stale T3 completion. Do not rely on it; reconcile the task.";
+    let delivery: Record<string, unknown> | undefined;
+    try {
+      const grant = pending(ctx);
+      requireOk(grant && body.startsWith(`Delegated task ${grant.taskId} `));
+      const state = projection(grant, body);
+      // A server restart can deliver the same wake again. Never count the
+      // retry as new owner authorization or present the same result twice.
+      delivery = {
+        request: grant.request,
+        taskId: grant.taskId,
+        childThreadId: grant.childThreadId,
+        status: "ignored",
+      };
+      requireOk(
+        state.open &&
+          !ctx.sessionManager
+            .getBranch()
+            .some((e) => e.type === "message" && (e.message as any).qqDelivery?.request === grant.request),
+      );
+      delivery = { ...delivery, status: "failed" };
+      const status = state.childStatus === "cancelled" ? "interrupted" : state.status;
+      note = `Execution ${grant.request} ${status} without a verified receipt. This is an automatic notice, not owner input. Reconcile side effects and cancel before retrying.`;
+      const { receipt, result } = completed(ctx, grant);
+      delivery = {
+        ...delivery,
+        status: "returned",
+        digest: receipt.digest,
+        revision: receipt.revision,
+      };
+      note = `Checked execution ${grant.request}. Automatic delivery, not owner input. Review against intervening input, accept or cancel, then continue any open work. This worker has ended.\n${result}`;
+    } catch {
+      /* Absent, revoked or altered receipts never carry model output. */
+    }
+    // In particular, text resembling a wake cannot make owner input invisible.
+    return {
+      message: { ...m, content: [text(note)], ...(delivery ? { qqDelivery: delivery } : {}) },
+    };
+  });
+  pi.on("before_agent_start", (e, ctx) => {
+    const job = pending(ctx);
+    if (!job) return;
+    return {
+      systemPrompt:
+        e.systemPrompt +
+        `\nExecution ${job.request} awaits delivery or review. Answer side questions normally. Use control_outcome to steer a correction, cancel a stop or interrupted job, or review a checked result. Do not poll.`,
+    };
+  });
+  pi.registerTool({
+    name: op,
+    label: "Start work",
+    exposure: "model-only",
+    executionMode: "sequential",
+    description:
+      "Start one checked outcome in the background with this conversation. T3 delivers the result. Do not poll or wait. End the turn if nothing else needs doing.",
+    parameters: Type.Object({ outcome: Type.String({ minLength: 1 }) }),
+    async execute(call, { outcome }, signal, _update, ctx) {
+      const selected = stable(ctx, signal);
+      requireOk(!launching && !pending(ctx), "Review or cancel the outstanding execution first.");
+      const { refs, history } = project(ctx, call);
+      launching = true;
+      const store = new Handoff(undefined, true);
+      try {
+        if (!discovered) {
+          const cap = await invoke(ctx, call, "orchestrator_capabilities", { search: "astra" }, signal);
+          const provider = cap.providers?.find((p: any) => p.providerInstanceId === instance);
+          requireOk(
+            cap.parentThreadId === thread() &&
+              cap.inheritedProviderInstanceId === instance &&
+              cap.inheritedModel === model &&
+              cap.runtimeMode === "full-access" &&
+              cap.features?.cancellation &&
+              cap.features.appOwnedSubagents &&
+              provider?.driverKind === "pi" &&
+              provider.canRunChildTask &&
+              provider.models.some(
+                (m: any) =>
+                  m.id === model &&
+                  m.options?.some((o: any) => o.id === "thinking" && o.values.includes(selected.effort)),
+              ),
+            "Selected Pi route unavailable for delegation.",
+          );
+          discovered = true;
+        }
+        requireOk(!signal?.aborted && isDeepStrictEqual(route(ctx), selected));
+        const request = store.id;
+        const tag = store.save("snapshot", {
+          ...selected,
+          thread: thread(),
+          refs,
+          history,
+          outcome,
+          request,
+          system: ctx.getSystemPrompt(),
+        } satisfies Snapshot);
+        const prompt = `QQ-EXEC:${request}:${tag}`;
+        const task = await invoke(
+          ctx,
+          call,
+          "delegate_task",
+          {
+            task: prompt,
+            clientRequestId: request,
+            title: "Check outcome",
+            mode: "async",
+            target: { providerInstanceId: instance, model, options: { thinking: selected.effort } },
+          },
+          signal,
+        );
+        const grant: Grant = {
+          ...refs,
+          status: "dispatched",
+          effort: selected.effort,
+          thread: thread(),
+          request,
+          prompt,
+          taskId: task.taskId,
+          childThreadId: task.childThreadId,
+        };
+        requireOk(
+          task.providerInstanceId === instance &&
+            task.model === model &&
+            task.childNodeId === grant.taskId &&
+            task.options?.some((v: any) => v.id === "thinking" && v.value === selected.effort) &&
+            projection(grant).open &&
+            !signal?.aborted &&
+            isDeepStrictEqual(route(ctx), selected),
+        );
+        store.save("grant", grant);
+        return reply(`Started ${request}. ${task.next}`, grant);
+      } catch (error) {
+        discovered = false;
+        store.revoke();
+        throw error;
+      }
+    },
+  });
+  pi.registerTool({
+    name: control,
+    label: "Review work",
+    exposure: "model-only",
+    executionMode: "sequential",
+    description:
+      "Steer a running worker only for a correction. After delivery, accept with your review of the result and all newer input in instruction, or cancel. Cancel conflicting work or stop.",
+    parameters: Type.Object({
+      request: Type.String(),
+      action: Type.Union([Type.Literal("steer"), Type.Literal("cancel"), Type.Literal("accept")]),
+      instruction: Type.Optional(Type.String({ minLength: 1, maxLength: 4000 })),
+    }),
+    async execute(call, { request, action, instruction }, signal, _update, ctx) {
+      const grant = pending(ctx);
+      requireOk(grant && grant.request === request);
+      const store = bound(ctx, grant);
+      // Revoke before any fallible transport or queued-input check. A steer
+      // that lost the race to completion must still invalidate the old result.
+      if (action === "cancel") {
+        store.revoke();
+        stable(ctx, signal);
+        const state = projection(grant);
+        if (!["completed", "failed", "cancelled", "interrupted"].includes(state.status)) {
+          const result = await invoke(ctx, call, "task_cancel", { taskId: grant.taskId }, signal);
+          requireOk(result.taskId === grant.taskId);
+        }
+        return reply("Revoked. Check for earlier side effects.", { status: "cancelled", request });
+      }
+      store.current();
+      const branch = ctx.sessionManager.getBranch();
+      const owner = branch.findLast(
+        (e) => e.type === "message" && e.message.role === "user" && !("qqDelivery" in e.message),
+      );
+      if (action === "steer") {
+        try {
+          stable(ctx, signal);
+          const state = projection(grant);
+          requireOk(owner && instruction?.trim() && state.open && state.status === "running");
+          const revision = store.revision() + 1;
+          const tag = store.save("steer-" + revision, { revision, instruction, owner: owner.id });
+          const sent = await invoke(
+            ctx,
+            call,
+            "t3_thread_send",
+            {
+              threadId: grant.childThreadId,
+              mode: "steer",
+              message: `QQ-STEER:${request}:${revision}:${tag}`,
+            },
+            signal,
+          );
+          requireOk(sent.delivery === "steered");
+          return reply("Correction queued. Only a new check can return.", {
+            status: "steered",
+            request,
+            revision,
+          });
+        } catch (error) {
+          store.revoke();
+          throw error;
+        }
+      }
+      stable(ctx, signal);
+      requireOk(owner?.type === "message" && owner.message.role === "user" && instruction?.trim());
+      const { receipt } = completed(ctx, grant, true);
+      const delivery = branch.findLast((e) => e.type === "message" && e.message.role === "user");
+      const marker = delivery?.type === "message" && (delivery.message as any).qqDelivery;
+      requireOk(
+        delivery &&
+          marker?.status === "returned" &&
+          marker.request === request &&
+          marker.digest === receipt.digest &&
+          marker.revision === receipt.revision &&
+          marker.taskId === grant.taskId,
+        "No current checked delivery. Reconcile first.",
+      );
+      const ref = {
+        ...receipt,
+        acceptedOwner: owner.id,
+        acceptedPayload: hash(JSON.stringify(owner.message.content)),
+        delivery: delivery.id,
+      };
+      pi.appendEntry("qq.execution", ref);
+      return reply("Accepted after review. Trace " + ref.workerFile + "#" + ref.last, ref);
+    },
+  });
+}

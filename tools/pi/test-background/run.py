@@ -1,0 +1,435 @@
+"""Run with python3 -IB under qq-job. Only the T3/Pi binaries come from the real HOME."""
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+import socket
+import sqlite3
+import subprocess
+import sys
+import time
+
+src = Path(__file__).resolve().parent
+home = Path(os.environ['QQ_JOB_TMP']) / 'isolated'
+work = home / 'projects/qq-workflows'
+data = home / '.t3/userdata'
+base = home / '.local/share/qq-workflows/pi'
+binary = Path.home() / '.t3/runtime/versions/0.1.16-qq.1/t3'
+pi = Path.home() / '.local/share/qq-workflows/pi/runtime/1.10.0/node_modules/.bin/pi'
+node = Path(shutil.which('node')).resolve()
+standard = '--standard' in sys.argv
+if standard:
+    sys.argv.remove('--standard')
+for path in (work, data, home/'bin', home/'projects/qq-agents'):
+    path.mkdir(parents=True)
+(home/'bin/node').symlink_to(node)
+(home/'projects/qq-agents/AGENTS.md').write_text('Test standing instructions')
+(work/'second').write_text('worker-only')
+
+
+def script(path, body):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('#!/bin/sh\nset -eu\n' + body)
+    path.chmod(0o700)
+    return str(path)
+
+
+# Keep the actual launcher and T3-generated bridge. Add a scripted provider
+# instead of any real sign-in. Its API URL and all proxies point to loopback.
+script(base/'runtime/1.10.0/node_modules/.bin/pi', f'''
+if [ "$1" = --provider ]; then
+  exec {pi} --extension {src}/fixture.ts --no-context-files "$@" 2>>"$HOME/pi.log"
+fi
+exec {pi} "$@" 2>>"$HOME/pi.log"
+''')
+wrapper = script(home/'launcher', f'''
+export QQ_PI_WORKSPACE=1 QQ_PI_PRIORITY={0 if standard else 1} QQ_PI_EFFORT={'high' if standard else 'xhigh'}
+export QQ_PI_PROJECT_ID="$(cat "$HOME/id" 2>/dev/null || true)"
+exec {src.parent}/pi-architect "$@" 2>>"$HOME/pi.log"
+''')
+script(home/'.local/bin/qq-job', '''
+[ -z "${T3_MCP_BEARER_TOKEN-}${T3_MCP_URL-}" ] || exit 5
+if [ "$1" = -- ] && [ "$2" = python3 ] && [ "$3" = -IB ]; then
+  if [ "$7" = check ] && [ "$8" = HEAD ]; then
+    # Real failed verification: the disposable repository has no HEAD.
+    echo check >> "$HOME/check-$T3CODE_THREAD_ID"
+    exec git rev-parse --verify HEAD
+  fi
+  touch "$HOME/commit-attempt"
+  exit 7
+fi
+if [ "$1" = -- ] && [ "$2" = python3 ] && [ "$6" = --finish ]; then
+  cat >/dev/null
+  printf '{"ready":true}'
+  exit 0
+fi
+[ "$#" = 2 ] && [ "$1" = --shell-command ] || exit 4
+if [ "$2" = hold ]; then
+  # A disappeared process is insufficient: SIGKILL skips qq-job cleanup.
+  exec python3 -I -c '
+import os, signal, sys, time
+from pathlib import Path
+p = Path.home() / ("started-" + os.environ["T3CODE_THREAD_ID"])
+def cleanup(*_):
+    p.with_suffix(".term").touch()
+    sys.exit(143)
+signal.signal(signal.SIGTERM, cleanup)
+p.write_text(str(os.getpid()))
+time.sleep(40)
+'
+fi
+[ "$2" = "printf '%s' 'a b'" ] || exit 6
+printf worker-only
+''')
+(data/'settings.json').write_text(json.dumps({'providerInstances': {
+    'piWorkflows': {'driver':'pi','displayName':'Offline','enabled':True,
+                    'config':{'binaryPath':wrapper,'launchArgs':''}},
+    'pi': {'driver':'pi','enabled':False,'config':{}},
+    'codex': {'driver':'codex','enabled':False,'config':{}}}}))
+env = dict(HOME=str(home), QQ_PI_DISPOSABLE=str(home), T3CODE_HOME=str(data.parent), PATH=str(home/'bin')+':/usr/bin:/bin',
+           LANG='C.UTF-8', NO_PROXY='127.0.0.1,localhost', HTTP_PROXY='http://127.0.0.1:1',
+           HTTPS_PROXY='http://127.0.0.1:1', TMPDIR=str(home), DO_NOT_TRACK='1')
+# The disposable Pi home has no downloaded search binaries. Its offline
+# worker must expose grep/find only when the launch PATH supplies them.
+expected = ['bash', 'edit', 'ls', 'read', 'write']
+if shutil.which('rg', path=env['PATH']):
+    expected.append('grep')
+if any(shutil.which(name, path=env['PATH']) for name in ('fd', 'fdfind')):
+    expected.append('find')
+env['QQ_PI_FIXTURE_TOOLS'] = ','.join(sorted(expected))
+with socket.socket() as sock:
+    sock.bind(('127.0.0.1',0))
+    port = sock.getsockname()[1]
+
+
+def run(*args):
+    return subprocess.check_output(args, env=env, cwd=work, timeout=24, text=True)
+
+
+def wait(condition, seconds=12):
+    end = time.monotonic()+seconds
+    while time.monotonic() < end:
+        if condition():
+            return
+        if events() and events()[-1][1] == "exception" and events()[-1][2] not in ("stopped","synthetic failure"):
+            raise AssertionError(events()[-1])
+        time.sleep(.08)
+    raise AssertionError('Timed out')
+
+
+def events():
+    path = home/'events'
+    return [json.loads(row) for row in path.read_text().splitlines()] if path.exists() else []
+
+
+def states(thread):
+    return [s for s, in db.execute('SELECT status FROM orchestration_v2_projection_runs WHERE thread_id=? ORDER BY ordinal',(thread,))]
+
+
+def records(thread, kind):
+    return [r[2:] for r in events() if r[:2] == [thread,kind]]
+
+
+def launch():
+    global server
+    server = subprocess.Popen([binary,'serve','--host','127.0.0.1','--port',str(port),'--no-browser'],
+                              env=env,cwd=work,stdin=subprocess.DEVNULL,stdout=log,stderr=log,start_new_session=True)
+    def ready():
+        try:
+            info = json.loads((data/'server-runtime.json').read_text())
+            return info['pid'] == server.pid and info['port'] == port
+        except (FileNotFoundError,json.JSONDecodeError):
+            return False
+    wait(ready)
+
+
+def restart():
+    # Kill only our disposable T3 server; Pi sees its real RPC transport die.
+    server.kill()
+    server.wait(6)
+    launch()
+
+
+def case(mode):
+    print('Case:',mode,flush=True)
+    if mode == 'server-result':
+        (home/'hold-receipt').touch()
+    if mode == 'snapshot':
+        (home/'damage-snapshot').touch()
+    parent = json.loads(run(binary,'thread','start','.','BEGIN-CANARY:'+mode,'--provider','piWorkflows',
+                            '--model','openai-codex/gpt-6.3-astra','--json'))['threadId']
+    if mode.startswith('goal-'):
+        expected = 'active' if mode == 'goal-retry' else 'blocked'
+        if mode in ('goal-stop','goal-stop-before'):
+            wait(lambda: records(parent,'held'))
+            run(node,src/'send.mjs',binary,str(port),parent)
+            wait(lambda: records(parent,'aborted') and states(parent) == ['interrupted'])
+        else:
+            wait(lambda: states(parent) == ['completed'])
+        before = states(parent)
+        checks = 2 if mode == 'goal-retry' else 1
+        reminders = int(mode in ('goal-retry','goal-stop'))
+        assert len(records(parent,'failed-check')) == checks
+        assert len(records(parent,'reminder')) == reminders
+        assert len(records(parent,'input')) == 1 and not records(parent,'delegated')
+        restart()
+        assert states(parent) == before
+        run(node,src/'send.mjs',binary,str(port),parent,'REOPEN')
+        wait(lambda: records(parent,'goal') and states(parent) == before + ['completed'])
+        assert len(records(parent,'runtime')) >= 2 and records(parent,'goal') == [[expected,False]]
+        assert len(records(parent,'reminder')) == reminders and len(records(parent,'failed-check')) == checks
+        assert not records(parent,'delegated') and not records(parent,'wake')
+        assert (home/('check-'+parent)).read_text().splitlines() == ['check']*checks
+        assert not db.execute('SELECT 1 FROM orchestration_v2_projection_subagents WHERE thread_id=?',(parent,)).fetchone()
+        [(path,)] = db.execute("""SELECT json_extract(payload_json,'$.nativeThreadRef.nativeId')
+            FROM orchestration_v2_projection_provider_threads WHERE thread_id=?""",(parent,))
+        entries = [json.loads(row) for row in Path(path).read_text().splitlines()]
+        assert sum(e['type']=='custom' and e.get('customType')=='qq.continue' for e in entries) == reminders
+        print('workers 0, failed HEAD checks',checks,'reminders',reminders,'reopened',expected,'runs',states(parent),flush=True)
+        return parent,None,mode
+    wait(lambda: records(parent,'started') and states(parent) == ['completed'])
+    [(request, child)] = records(parent,'started')
+    folder = base/'requests'/request
+    assert not (folder/'snapshot').stat().st_mode & 0o077
+    go = home/('go-'+child)
+    if mode in ('tool','death-tool','server-tool'):
+        wait(lambda: (home/('started-'+child)).exists())
+        assert records(child,'card') == [['hold']]
+    else:
+        wait(lambda: records(child,'held'))
+    if mode == 'snapshot':
+        assert records(child,'denied') and not records(child,'inherited')
+        (home/'damage-snapshot').unlink()
+    else:
+        assert records(child,'inherited') == [[mode]]
+
+    def send(*message):
+        run(node,src/'send.mjs',binary,str(port),parent,*message)
+
+    send('SIDE')
+    wait(lambda: states(parent) == ['completed']*2)
+    assert records(parent,'side') and states(child) == ['running']
+
+    def settled():
+        return all(status in ('interrupted','cancelled','failed','completed') for status in states(parent))
+
+    def reopen(wakes=0):
+        restart()
+        send('REOPEN')
+        wait(lambda: records(parent,'goal') and settled())
+        print('reopened goal',records(parent,'goal'),flush=True)
+        assert len(records(parent,'runtime')) >= 2 and records(parent,'goal') == [['blocked',True]]
+        assert len(records(parent,'wake')) == wakes and not records(parent,'returned')
+        assert (folder/'revoked').exists()
+        send('CANCEL')
+        wait(lambda: records(parent,'cancelled') and settled())
+
+    if mode == 'overlap':
+        send('SECOND')
+        wait(lambda: records(parent,'one-job') and settled())
+        assert len(records(parent,'delegated')) == 1 and states(child) == ['running']
+    if mode == 'repeat':
+        for i in range(3,6):
+            send('SIDE')
+            wait(lambda: states(parent) == ['completed']*i)
+            assert states(child) == ['running']
+        assert len(records(parent,'side')) == 4
+    if mode in ('server','server-result','server-tool'):
+        if mode == 'server-result':
+            go.touch()
+            wait(lambda: records(child,'receipt'))
+            assert (folder/'result-0').exists() and states(child) == ['running']
+        (home/'hold-receipt').unlink(missing_ok=True)
+        restart()
+        go.touch()
+    if mode in ('death','parent-death','death-tool'):
+        who = parent if mode == 'parent-death' else child
+        pid = records(who,'runtime')[-1][0]
+        assert ('HOME='+str(home)).encode() in Path(f'/proc/{pid}/environ').read_bytes().split(b'\0')
+        os.kill(pid,signal.SIGKILL)
+        wait(lambda: not Path('/proc',str(pid)).exists())
+    if mode in ('death-tool','server-tool'):
+        pid = int((home/('started-'+child)).read_text())
+        proc = Path('/proc', str(pid))
+        def ended():
+            try:
+                return 'State:\tZ' in (proc/'status').read_text()
+            except FileNotFoundError:
+                return True
+        try:
+            wait(ended,seconds=3)
+        except AssertionError:
+            if proc.exists() and ('HOME='+str(home)).encode() in (proc/'environ').read_bytes().split(b'\0'):
+                os.kill(pid,signal.SIGTERM)
+            raise AssertionError('Orphaned guarded tool after runtime loss')
+        assert (home/('started-'+child+'.term')).exists(), 'Runtime loss bypassed guarded cleanup'
+    if mode in ('stop','tool','cancel','stop-reopen'):
+        if mode == 'cancel':
+            send('CANCEL')
+            wait(lambda: records(parent,'cancelled'))
+        else:
+            send()
+        wait(lambda: states(child) == ['interrupted'])
+        if mode == 'tool':
+            pid = int((home/('started-'+child)).read_text())
+            wait(lambda: not Path('/proc', str(pid)).exists())
+            assert (home/('started-'+child+'.term')).exists(), 'Stop bypassed guarded cleanup'
+        else:
+            wait(lambda: records(child,'aborted'))
+        go.touch()
+        if mode == 'stop-reopen':
+            reopen()
+    else:
+        if mode == 'revoke':
+            (folder/'grant').unlink()
+        if mode == 'steer':
+            send('STEER')
+            wait(lambda: records(parent,'steered'))
+        busy = mode in ('busy','tamper','missing','queued-stop','queue-reopen','late')
+        if busy:
+            send('LATE' if mode == 'late' else 'BUSY')
+            wait(lambda: records(parent,'held'))
+        if mode not in ('death','death-tool'):
+            go.touch()
+        if busy:
+            wait(lambda: states(child) == ['completed'])
+            assert states(parent)[-1] == 'running'
+            if mode in ('queued-stop','queue-reopen'):
+                if mode == 'queue-reopen':
+                    # T3 has actually delivered the completion into Pi's busy queue.
+                    wait(lambda: any(item[0].endswith('FULL-TAIL') for item in records(parent,'input')))
+                send()
+                wait(lambda: 'running' not in states(parent) and 'queued' not in states(parent))
+                (home/('go-'+parent)).touch()
+                if mode == 'queue-reopen':
+                    reopen()
+                print('stopped queue',states(parent),states(child))
+                return parent,child,mode
+            if mode == 'tamper':
+                (folder/'result-0').write_text('tampered')
+            if mode == 'missing':
+                (folder/'result-0').unlink()
+            (home/('go-'+parent)).touch()
+        if mode in ('queued-owner', 'wake-stop', 'restart-wake', 'publication'):
+            wait(lambda: records(parent,'wake') and records(parent,'held'))
+            if mode in ('queued-owner','publication'):
+                send('SIDE')
+                assert 'queued' in states(parent)
+                (home/('go-'+parent)).touch()
+                check = 'refused-publication' if mode == 'publication' else 'rejected'
+                wait(lambda: records(parent,check) and len(records(parent,'side')) == 2)
+            elif mode == 'wake-stop':
+                send()
+                wait(lambda: states(parent)[-1] == 'interrupted')
+                reopen(wakes=1)
+                print('stopped wake',states(parent))
+                return parent,child,mode
+            else:
+                restart()
+                wait(lambda: records(parent,'restart-wake') and records(parent,'rejected'))
+                print('Redelivery after restart:', records(parent,'restart-wake'))
+        wait(lambda: records(parent,'wake') and settled())
+        if mode in ('server','server-result','server-tool'):
+            assert states(child) == ['cancelled','completed'] and records(child,'denied')
+            assert len(records(child,'card')) == int(mode != 'server')
+        else:
+            assert states(child) == ['failed' if mode in ('fail','death','death-tool') else 'completed']
+        if mode == 'parent-death':
+            assert len(records(parent,'runtime')) >= 2
+        if mode == 'late':
+            print('late steer',records(parent,'error'),records(parent,'returned'),flush=True)
+            assert (folder/'revoked').exists()
+        assert not records(parent,'stale-result')
+        if mode == 'restart-wake':
+            assert records(parent,'exception') in ([], [['stopped']])
+        else:
+            assert not records(parent,'exception')
+        if mode == 'publication':
+            assert len(records(parent,'returned')) == 1 and records(parent,'refused-publication')
+            assert not (home/'commit-attempt').exists()
+            print('Commit refused with newer T3 input queued')
+            return parent,child,mode
+        if mode == 'identity':
+            assert not (work/'wrong-identity').exists() and not (folder/'result-0').exists()
+        if mode == 'steer':
+            assert records(child,'corrected') and not (work/'stale').exists()
+        if mode == 'wake':
+            assert records(parent,'done')
+        if mode in ('write','unchecked'):
+            assert (work/('output-'+mode)).read_text() == 'worker-only'
+        if mode in ('identity','queued-owner','restart-wake','late','server','server-result','server-tool',
+                    'death','death-tool','fail','tamper','missing','revoke','snapshot','unchecked'):
+            assert records(parent,'rejected') and not records(parent,'returned')
+            if mode == 'revoke':
+                assert not (folder/'result-0').exists()
+        else:
+            assert len(records(parent,'returned')) == 1
+            if mode not in ('steer','write'):
+                assert records(child,'card') == [["printf '%s' 'a b'"]]
+            receipt = json.loads((folder/('result-1' if mode == 'steer' else 'result-0')).read_text().split('\n',1)[1])
+            assert receipt['receipt']['childThreadId'] == child
+            parent_path = Path(receipt['receipt']['parentFile'])
+            assert 'worker-only' not in parent_path.read_text() and 'FULL-TAIL' not in parent_path.read_text()
+            assert 'qq.continue' not in parent_path.read_text()
+            reader = ['python3','-IB',src.parent.parent/'change_record.py','--pi-session',parent_path]
+            digest = run(*reader,'capture').strip().split()[-1]
+            assert 'Recorded owner' in run(*reader,'check',digest)
+            print('Verified history for',mode)
+            if mode == 'duplicate':
+                restart()
+                [(duplicate,)] = db.execute("""SELECT json_extract(payload_json,'$.text')
+                  FROM orchestration_v2_projection_messages WHERE thread_id=? AND role='user'
+                  AND json_extract(payload_json,'$.delegatedCompletion') IS NOT NULL""",(parent,))
+                send(duplicate)
+                wait(lambda: records(parent,'duplicate') and records(parent,'rejected') and settled())
+                assert len(records(parent,'returned')) == 1
+            if mode == 'wake':
+                send('REPLAY')
+                wait(lambda: states(parent) == ['completed']*4)
+                assert records(parent,'rejected')
+                assert subprocess.run([*reader,'check',digest],cwd=work,env=env,capture_output=True,timeout=5).returncode != 0
+            if mode != 'steer':
+                assert 'FULL-TAIL' in Path(receipt['receipt']['workerFile']).read_text()
+    print('settled',states(parent),states(child),flush=True)
+    return parent,child,mode
+
+
+run('git','init','-q')
+with (home/'server.log').open('wb') as log:
+    try:
+        launch()
+        info = json.loads((data/'server-runtime.json').read_text())
+        assert info['pid'] == server.pid and info['port'] == port
+        print('T3',info['serverVersion'],'Pi',run(pi,'--version').strip(),'high/standard' if standard else 'xhigh/priority')
+        (home/'id').write_text(re.search(r'Added project ([a-f0-9-]+)',run(binary,'project','add','.'))[1])
+        db = sqlite3.connect((data/'statev2.sqlite').as_uri()+'?mode=ro',uri=True)
+        results = [case(k) for k in sys.argv[1:] or ['stop','tool','cancel','wake','steer','fail','busy','tamper','missing','queued-stop','revoke','snapshot','write','unchecked',
+            'repeat','late','stop-reopen','queue-reopen','parent-death','death','death-tool','server','server-result','server-tool',
+            'identity','queued-owner','duplicate','wake-stop','restart-wake','publication','overlap','goal-retry','goal-block','goal-stop-before','goal-stop']]
+        for p,c,k in results:
+            if c is None:
+                continue
+            stopped = k in ('stop','tool','cancel','queued-stop','stop-reopen','queue-reopen')
+            assert len(records(p,'wake')) == int(not stopped)
+            if stopped and k not in ('queued-stop','queue-reopen'):
+                assert not records(c,'released')
+        print('PASS')
+    except Exception:
+        print('events',events()[-15:])
+        if (home/'pi.log').exists():
+            print((home/'pi.log').read_text()[-1400:])
+        if 'db' in globals():
+            print(list(db.execute("select json_extract(payload_json,'$.delegatedCompletion') from orchestration_v2_projection_runs"))[-3:])
+            print(list(db.execute('select status from orchestration_v2_projection_runs'))[-10:])
+            print(list(db.execute('select status,completion_delivery_state from orchestration_v2_projection_subagents'))[-3:])
+        raise
+    finally:
+        if server.poll() is None:
+            os.killpg(server.pid,signal.SIGTERM)
+            try:
+                server.wait(6)
+            except subprocess.TimeoutExpired:
+                os.killpg(server.pid,signal.SIGKILL)
+                server.wait()

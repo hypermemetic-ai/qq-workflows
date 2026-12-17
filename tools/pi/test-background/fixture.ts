@@ -1,0 +1,352 @@
+// Offline provider for an actual Pi RPC pair. Reads no credentials or user data.
+import { createAssistantMessageEventStream, getCurrentTools, getCurrentSystemPrompt } from "@earendil-works/pi-ai";
+import { appendFileSync, existsSync, watch } from "node:fs";
+import { randomUUID } from "node:crypto";
+
+const root = process.env.HOME,
+  tid = process.env.T3CODE_THREAD_ID,
+  child = process.env.QQ_PI_REQUEST;
+if (!root || process.env.QQ_PI_DISPOSABLE !== root || process.env.T3CODE_HOME !== root + "/.t3")
+  throw Error("Use the disposable fixture");
+const log = (...a) => appendFileSync(`${root}/events`, JSON.stringify([tid, ...a]) + "\n");
+const text = (value) => ({ type: "text", text: value });
+const call = (name, args) => ({ type: "toolCall", id: randomUUID(), name, arguments: args });
+const body = (m) => (typeof m.content === "string" ? m.content : m.content.map((c) => c.text || "").join(""));
+const check = (b) => {
+  if (!b) throw Error("fixture assertion");
+};
+async function gate(signal) {
+  log("held");
+  const go = root + "/go-" + tid;
+  await new Promise((resolve, reject) => {
+    const watcher = watch(root, () => {
+      if (existsSync(go)) finish(false);
+    });
+    const abort = () => finish(true);
+    function finish(stopped) {
+      watcher.close();
+      signal.removeEventListener("abort", abort);
+      if (stopped) {
+        log("aborted");
+        reject(Error("stopped"));
+      } else resolve();
+    }
+    signal.addEventListener("abort", abort, { once: true });
+    if (signal.aborted) abort();
+    else if (existsSync(go)) finish(false);
+  });
+  log("released");
+}
+log("runtime", process.pid);
+let request,
+  corrected = false,
+  replay = false,
+  turns = 0;
+async function answer(messages, signal) {
+  check(++turns < 36);
+  const tools = getCurrentTools(messages)
+    .map((t) => t.name)
+    .sort();
+  const last = messages.filter((m) => m.role !== "system").at(-1),
+    value = body(last);
+  const initial = messages.find((m) => m.role === "user" && body(m).includes("BEGIN-CANARY:"));
+  const mode = initial && body(initial).split("BEGIN-CANARY:").at(-1);
+  const invalid = [
+    "identity",
+    "late",
+    "server",
+    "server-result",
+    "server-tool",
+    "death",
+    "death-tool",
+    "fail",
+    "tamper",
+    "missing",
+    "revoke",
+    "snapshot",
+    "unchecked",
+  ].includes(mode);
+  log("request", value.slice(0, 110));
+  if (child) {
+    if (value.startsWith("Execution authority unavailable")) {
+      check(!initial && tools.length === 0);
+      log("denied");
+      await gate(signal);
+      return text("No grant");
+    }
+    if (!initial && last.role === "toolResult" && last.isError) return text("Not authorized");
+    check(
+      tools.join() === process.env.QQ_PI_FIXTURE_TOOLS &&
+        initial &&
+        getCurrentSystemPrompt(messages).includes("Test standing instructions"),
+    );
+    if (value === "Check the private fixture.") {
+      log("inherited", mode);
+      if (["tool", "death-tool", "server-tool"].includes(mode)) return call("bash", { command: "hold" });
+      await gate(signal);
+      if (mode === "identity") {
+        process.env.T3CODE_THREAD_ID = "unrelated-test-child";
+        return call("write", { path: "wrong-identity", content: "not permitted" });
+      }
+      if (mode === "fail") throw Error("synthetic failure");
+      if (mode === "unchecked" || mode === "write") {
+        return call("write", { path: `output-${mode}`, content: "worker-only" });
+      }
+      if (mode === "steer") return call("write", { path: "stale", content: "stale" });
+      return call("bash", { command: "printf '%s' 'a b'" });
+    }
+    if (value === "Correction 1: Use the second source.") {
+      log("corrected");
+      corrected = true;
+      return call("read", { path: "second" });
+    }
+    if (last.toolName === "write" && mode === "unchecked") return text("No verification");
+    if (last.toolName === "write" && mode === "write") return call("read", { path: "output-write" });
+    if (mode === "revoke" || mode === "identity") {
+      check(last.isError);
+      return text("Invalid return");
+    }
+    if (mode === "steer" && !corrected) return text("OLD-RESULT");
+    check(last.role === "toolResult" && !last.isError && value.includes("worker-only"));
+    return text(corrected ? "CORRECTED-RESULT" : "GOOD-RESULT" + "x".repeat(10000) + "FULL-TAIL");
+  }
+  check(
+    tools.includes("execute_outcome") &&
+      !tools.some((t) => t === "bash" || /delegate_task|t3_thread_send|task_cancel|orchestrator_capabilities/.test(t)),
+  );
+  check(
+    !messages.some((m) => m.role !== "system" && (body(m).includes("worker-only") || body(m).includes("FULL-TAIL"))),
+  );
+  request ??= messages.find((m) => m.role === "toolResult" && m.toolName === "execute_outcome")?.details?.request;
+  // Force a normal final answer after a failed check, with no dispatch or follow-up.
+  if (mode?.startsWith("goal-") && !messages.some((m) => m.role === "user" && body(m).includes("REOPEN"))) {
+    if (last.toolName === "qq_goal") {
+      check(!last.isError);
+      if (JSON.parse(value).state === "blocked") return text("Waiting for a decision");
+      return call("qq_record", { action: "check" });
+    }
+    if (last.toolName === "qq_record") {
+      check(last.isError && value.includes("control failed"));
+      log("failed-check");
+      if (mode === "goal-stop-before") await gate(signal);
+      if (mode === "goal-block") return call("qq_goal", { state: "blocked", next: "Await owner decision" });
+      return text("Check failed; work remains");
+    }
+    if (value.includes("Your objective remains open.")) {
+      check(value.includes("Get proof"));
+      log("reminder");
+      if (mode === "goal-stop") await gate(signal);
+      return call("qq_record", { action: "check" });
+    }
+  }
+  if (last.role === "toolResult") {
+    if (last.toolName === "qq_goal" && messages.some((m) => m.role === "user" && body(m).includes("REOPEN"))) {
+      log("goal", JSON.parse(value)?.state, !!request);
+      return text("Goal checked");
+    }
+    if (
+      last.isError &&
+      (replay || ["queued-owner", "restart-wake"].includes(mode) || invalid) &&
+      last.toolName === "control_outcome"
+    ) {
+      log("rejected");
+      return text("Unverified");
+    }
+    if (last.toolName === "qq_record" && mode === "publication") {
+      check(last.isError && value.includes("queued T3 input"));
+      log("refused-publication");
+      return text("Deferred");
+    }
+    if (mode === "overlap" && last.isError && last.toolName === "execute_outcome") {
+      check(value.includes("outstanding execution"));
+      log("one-job");
+      return text("Prior job continues");
+    }
+    if (last.isError) throw Error(value.slice(0, 160));
+    if (last.toolName === "qq_goal" && request) {
+      if (JSON.parse(value).state === "done") {
+        log("done");
+        return text("Done");
+      }
+      return call("qq_advisor", { mode: "finish", draft: "All checks complete." });
+    }
+    if (last.toolName === "qq_advisor") return call("qq_goal", { state: "done", evidence: "Confirmed the fixture." });
+    if (last.toolName === "qq_goal") return call("execute_outcome", { outcome: "Check the private fixture." });
+    if (last.toolName === "execute_outcome") {
+      request = last.details.request;
+      log("started", request, last.details.childThreadId);
+      return text("Started");
+    }
+    log(last.details.status);
+    if (mode === "publication" && last.details.status === "returned") {
+      await gate(signal);
+      return call("qq_record", { action: "commit", subject: "Must not reach the guard" });
+    }
+    if (mode === "wake" && last.details.status === "returned")
+      return call("qq_goal", { state: "active", next: "Review corrected evidence" });
+    return text("Reviewed");
+  }
+  if (value.includes("REOPEN")) return call("qq_goal", { state: "read" });
+  if (value === "LATE") {
+    await gate(signal);
+    return call("control_outcome", {
+      request,
+      action: "steer",
+      instruction: "Use the second source.",
+    });
+  }
+  if (value.includes("BEGIN-CANARY:"))
+    return call("qq_goal", { state: "active", objective: "Fixture", next: "Get proof" });
+  if (
+    (value.startsWith("Continue where you left") || value.startsWith("Unverified or stale T3 completion.")) &&
+    mode === "restart-wake"
+  ) {
+    log("restart-wake", value.slice(0, 50));
+    return call("control_outcome", {
+      request,
+      action: "accept",
+      instruction: "Attempt obsolete acceptance",
+    });
+  }
+  if (value.startsWith("Unverified or stale T3 completion.") && mode === "duplicate") {
+    log("duplicate");
+    replay = true;
+    return call("control_outcome", {
+      request,
+      action: "accept",
+      instruction: "Attempt duplicate acceptance",
+    });
+  }
+  if (value === "REPLAY") {
+    replay = true;
+    return call("control_outcome", { request, action: "accept", instruction: "Replay rejected" });
+  }
+  if (value === "SECOND") return call("execute_outcome", { outcome: "Conflicting writer" });
+  if (value === "SIDE") {
+    log("side");
+    return text("Side answer");
+  }
+  if (value === "BUSY") {
+    await gate(signal);
+    return text("Answered");
+  }
+  if (value === "STEER" || value === "CANCEL")
+    return call("control_outcome", {
+      request,
+      action: value.toLowerCase(),
+      instruction: "Use the second source.",
+    });
+  log("wake", value.slice(0, 190));
+  if (["queued-owner", "wake-stop", "restart-wake"].includes(mode)) await gate(signal);
+  if (invalid) {
+    if (value.includes("GOOD-RESULT")) log("stale-result");
+    return call("control_outcome", {
+      request,
+      action: "accept",
+      instruction: "attempt stale acceptance",
+    });
+  }
+  check(
+    value.includes("Trace ") &&
+      value.length <= 2400 &&
+      (mode === "steer"
+        ? value.includes("CORRECTED-RESULT")
+        : value.includes("GOOD-RESULT") && value.includes("truncated")),
+  );
+  return call("control_outcome", {
+    request,
+    action: "accept",
+    instruction: "Reviewed intervening input and checked trace.",
+  });
+}
+export default function fixture(pi) {
+  pi.on("turn_end", async (e, ctx) => {
+    if (child && e.message.stopReason === "stop" && existsSync(root + "/hold-receipt")) {
+      log("receipt");
+      await new Promise((resolve) => ctx.signal?.addEventListener("abort", resolve, { once: true }));
+    }
+  });
+  pi.on("tool_execution_end", (e) => {
+    if (e.toolName.endsWith("delegate_task") && !e.isError) {
+      const q = JSON.parse(e.result.content[0].text);
+      log("delegated", q.taskId, q.options, q.model, q.taskId === q.childNodeId);
+    }
+    if (e.isError) log("error", e.toolName, JSON.stringify(e.result.content).slice(0, 500));
+  });
+  pi.on("input", (e) => {
+    log("input", e.text.slice(-70));
+    if (child && existsSync(root + "/damage-snapshot")) {
+      appendFileSync(`${root}/.local/share/qq-workflows/pi/requests/${child}/snapshot`, " ");
+    }
+  });
+  pi.on("tool_execution_start", (e) => {
+    if (e.toolName === "bash") log("card", e.args.command);
+  });
+  pi.registerProvider("openai-codex", {
+    api: "openai-codex-responses",
+    apiKey: "fake-offline",
+    baseUrl: "http://127.0.0.1:1",
+    models: [
+      {
+        id: "gpt-6.3-astra",
+        name: "Astra",
+        reasoning: true,
+        thinkingLevelMap: { xhigh: "xhigh" },
+        input: ["text", "image"],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: 128000,
+        maxTokens: 5000,
+      },
+    ],
+    streamSimple(model, ctx, options) {
+      const stream = createAssistantMessageEventStream();
+      queueMicrotask(async () => {
+        const m = {
+          role: "assistant",
+          api: model.api,
+          provider: model.provider,
+          model: model.id,
+          usage: {
+            input: 1,
+            output: 1,
+            cacheRead: 0,
+            cacheWrite: 0,
+            totalTokens: 2,
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+          },
+          stopReason: "stop",
+          timestamp: Date.now(),
+          content: [],
+        };
+        try {
+          const payload = await options.onPayload?.({ model: model.id }, model);
+          check(
+            payload?.service_tier === (process.env.QQ_PI_PRIORITY === "1" ? "priority" : undefined) &&
+              options.reasoning === process.env.QQ_PI_EFFORT,
+          );
+          stream.push({ type: "start", partial: m });
+          const q = await answer(ctx.messages, options.signal);
+          m.content.push(q);
+          if (q.type === "toolCall") {
+            m.stopReason = "toolUse";
+            stream.push({ type: "toolcall_start", contentIndex: 0, partial: m });
+            stream.push({ type: "toolcall_end", contentIndex: 0, toolCall: q, partial: m });
+          } else {
+            stream.push({ type: "text_start", contentIndex: 0, partial: m });
+            stream.push({ type: "text_delta", contentIndex: 0, delta: q.text, partial: m });
+            stream.push({ type: "text_end", contentIndex: 0, content: q.text, partial: m });
+          }
+          stream.push({ type: "done", reason: m.stopReason, message: m });
+        } catch (e) {
+          log("exception", e.message);
+          m.stopReason = options.signal.aborted ? "aborted" : "error";
+          m.errorMessage = e.message;
+          stream.push({ type: "error", reason: m.stopReason, error: m });
+        } finally {
+          stream.end();
+        }
+      });
+      return stream;
+    },
+  });
+}

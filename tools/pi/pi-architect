@@ -2,6 +2,7 @@
 """The Pi commands issued by T3 on infer1. Reject unknown invocation shapes."""
 from contextlib import closing
 import os
+import re
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -55,6 +56,12 @@ def verify_session(extension):
                    AND json_extract(payload_json,'$.modelSelection.model')=?
                    AND deleted_at IS NULL AND archived_at IS NULL LIMIT 2
             """, (thread, project, PROVIDER + "/" + MODEL)).fetchall()
+            task = db.execute("""
+                SELECT json_extract(payload_json,'$.prompt')
+                  FROM orchestration_v2_projection_subagents
+                 WHERE child_thread_id=? AND provider_instance_id='piWorkflows'
+                   AND origin='app_owned' AND driver='pi' LIMIT 2
+            """, (thread,)).fetchall()
     except sqlite3.Error:
         raise SystemExit("Pi Workflows: local thread metadata unavailable.") from None
     require(len(rows) == 1 and rows[0][0] == env.get("T3_PI_RUNTIME_MODE")
@@ -66,7 +73,14 @@ def verify_session(extension):
             and (cwd == root or cwd.parent == HOME / ".t3/worktrees/qq-workflows")
             and Path(checked("git", "rev-parse", "--path-format=absolute", "--git-common-dir")).resolve()
             == (root / ".git").resolve(), "wrong checkout.")
-    return rows[0][2] != "subagent" and not rows[0][3]
+    env.pop("QQ_PI_REQUEST", None)
+    if rows[0][2] == "subagent" and len(task) == 1:
+        match = re.fullmatch(r"QQ-EXEC:([a-f0-9-]{36}):[a-f0-9]{64}", task[0][0] or "")
+        if match:
+            # Routing only. No workspace tool until the extension verifies
+            # the private single-use grant and rechecks the task projection.
+            env["QQ_PI_REQUEST"] = match[1]
+    return not task and rows[0][2] != "subagent" and not rows[0][3]
 
 
 def build(args):
@@ -93,8 +107,8 @@ def build(args):
         require(guidance.is_file(), "missing Workflows instructions.")
         common.extend(["--append-system-prompt", str(guidance)])
     require((HERE / "execution.ts").is_file(), "incomplete extension installation.")
-    if lead and env.get("QQ_PI_WORKSPACE") == "1" and env["T3_PI_RUNTIME_MODE"] == "full-access":
-        for name in ("controls.ts", "t3-controls.ts"):
+    if (lead or env.get("QQ_PI_REQUEST")) and env.get("QQ_PI_WORKSPACE") == "1" and env["T3_PI_RUNTIME_MODE"] == "full-access":
+        for name in ("controls.ts", "t3-controls.ts", "worker.ts", "background.ts", "handoff.ts"):
             require((HERE / name).is_file(), "incomplete extension installation.")
         # Load T3 through the primary's registration filter, never alongside it.
         return [*common, "--no-builtin-tools", "--extension", str(HERE / "t3-controls.ts"), *args[:-2]]

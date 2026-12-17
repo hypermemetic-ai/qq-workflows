@@ -34,7 +34,8 @@ console.log(JSON.stringify(draft.startsWith("progress") ? {proceed:"progress"} :
     failed:[start(),advise("finish","fail")],
     finish:[start(),dispatch(),inspect(),text("checked"),advise("consult","think"),
       advise("advise","draft"),advise("finish","evidence"),done()],
-    record:[record("status"),record("cached"),record("commit",{subject:"A literal $(false)",from:"abcde123"}),record("check")],
+    unreviewed:[record("commit",{subject:"No evidence"})],
+    record:[dispatch(),inspect(),text("checked"),record("status"),record("cached"),record("commit",{subject:"A literal $(false)",from:"abcde123"}),record("check")],
     worker:[dispatch(),tool("qq_goal",{state:"active",objective:"bogus",next:"bogus"}),text("unapproved")],
   };
   let count = 0;
@@ -68,9 +69,9 @@ console.log(JSON.stringify(draft.startsWith("progress") ? {proceed:"progress"} :
         assert.deepEqual(trace.tools,["execute_outcome","qq_advisor","qq_goal","qq_record"]);
       } else assert.ok(!trace.tools.some(t=>t.startsWith("qq_")));
     }
-    assert.equal(goal?.state,kind === "finish" ? "done" : kind === "blocked" ? "blocked" :
-      ["record","worker"].includes(kind) ? undefined : "active");
-    if (["missing","progress","worker","failed"].includes(kind)) assert.ok(errors.length);
+    assert.equal(goal?.state,kind === "finish" ? "done" : ["blocked","cancel"].includes(kind) ? "blocked" :
+      ["record","worker","unreviewed"].includes(kind) ? undefined : "active");
+    if (["missing","progress","worker","failed","unreviewed"].includes(kind)) assert.ok(errors.length);
     if (kind === "resume") {
       const next = await open(resumed,()=>{},true);
       const after=[];
@@ -95,6 +96,7 @@ console.log(JSON.stringify(draft.startsWith("progress") ? {proceed:"progress"} :
       assert.equal(argv[5],session);
     }
   }
+  assert.ok(!calls.some(c=>c.argv.includes("No evidence")));
   assert.deepEqual(calls.at(-2).argv.slice(6),["commit","-m","A literal $(false)","--from","abcde123"]);
   assert.deepEqual(calls.at(-1).argv.slice(6),["check","HEAD"]);
   assert.deepEqual(calls.find(c=>c.draft.startsWith("think")).argv.slice(4),["--advise","--consult"]);

@@ -5,11 +5,11 @@ import { createReadStream, mkdirSync, realpathSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { homedir } from "node:os";
 import { Agent, type AgentTool } from "@earendil-works/pi-agent-core";
-import { convertToLlm, SessionManager, type ExtensionAPI, type ExtensionToolContext } from "@earendil-works/pi-coding-agent";
+import { convertToLlm, createBashTool, SessionManager, type ExtensionAPI, type ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
 const operation = "execute_outcome";
-const ordinary = new Set(["read", "grep", "find", "ls", "edit", "write", "bash"]);
+export const ordinary = new Set(["read", "grep", "find", "ls", "edit", "write", "bash"]);
 const link = "qq.execution";
 
 export function trustedWorkspace(cwd: string) {
@@ -35,7 +35,7 @@ function approvedInputs(cwd: string) {
 
 // Set the transport option for the exact requested route. Never rewrite the
 // model, effort, keys or headers. The launcher owns selection of the route.
-function priority(payload: any, model: any) {
+export function priority(payload: any, model: any) {
   if (process.env.QQ_PI_PRIORITY !== "1") return;
   if (model?.provider !== "openai-codex" || model.id !== "gpt-6.3-astra" ||
       model.api !== "openai-codex-responses" || payload?.model !== model.id) {
@@ -44,7 +44,7 @@ function priority(payload: any, model: any) {
   return { ...payload, service_tier: "priority" };
 }
 
-function inherit(ctx: ExtensionToolContext, call: string) {
+export function project(ctx: ExtensionToolContext, call: string) {
   const manager = ctx.sessionManager;
   const parentFile = manager.getSessionFile();
   const entries = manager.buildSessionProjection().entries;
@@ -53,7 +53,7 @@ function inherit(ctx: ExtensionToolContext, call: string) {
   if (!parentFile || index < 0) throw new Error("Persistent parent and dispatch entry required.");
   const callEntry = entries[index].sourceEntry;
   const owner = entries.slice(0,index).findLast(e => e.sourceEntry.type === "message" &&
-    e.sourceEntry.message.role === "user" && e.messages.length)?.sourceEntry.id;
+    e.sourceEntry.message.role === "user" && !("qqDelivery" in e.sourceEntry.message) && e.messages.length)?.sourceEntry.id;
   // Use the resolved projection, not the raw JSONL. This respects branch edits
   // and compactions. The assistant message making this call is still unresolved.
   const history = convertToLlm(entries.slice(0, index).flatMap(e => e.messages))
@@ -64,15 +64,62 @@ function inherit(ctx: ExtensionToolContext, call: string) {
     if (m.role === "toolResult" && !open.delete(m.toolCallId)) throw new Error("Unpaired result in design history.");
   }
   if (open.size || !history.some(m => m.role === "user")) throw new Error("Incomplete design history.");
-  const dir = join(dirname(parentFile), "execution");
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const worker = SessionManager.create(ctx.cwd, dir, { parentSession: parentFile });
+  if (!owner) throw new Error("No owner in the current projection.");
   const refs = { parent: manager.getSessionId(), parentFile, checkpoint: callEntry.parentId, owner,
-    call, callEntry: callEntry.id, worker: worker.getSessionId(), workerFile: worker.getSessionFile() };
-  return { worker, refs, history: structuredClone(history) };
+    call, callEntry: callEntry.id };
+  return { refs, history: structuredClone(history) };
 }
 
+export function createTrace(cwd: string, parentFile: string) {
+  const dir = join(dirname(parentFile), "execution");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  return SessionManager.create(cwd, dir, { parentSession: parentFile });
+}
+
+// Pi detaches its shells. Arm before exec, then check the parent again
+// to close the fork-to-setpriv race. TERM lets qq-job stop its own scope.
+const arm = ["/usr/bin/setpriv", "--pdeathsig", "TERM", "--", "/bin/sh", "-c"];
+const checkParent = '[ "$PPID" = "$0" ] || exit 125; ';
+const launch = checkParent + 'exec "$HOME/.local/bin/qq-job" "$@"';
+export function guard(...args: string[]) {
+  return [...arm, launch, String(process.pid), ...args];
+}
+
+// Pi aborts Bash with SIGKILL to the process group. Leave a waiter in that
+// group and give qq-job its own session, so Stop triggers TERM and cleanup
+// instead of killing the scope supervisor along with the command.
+function shellGuard(command: string) {
+  const wait = checkParent + 'cmd=$1; shift; /usr/bin/setsid "$@" "$$" --shell-command "$cmd" & wait "$!"';
+  return [...arm, wait, String(process.pid), command, ...arm, launch];
+}
+export const scrub = (env: NodeJS.ProcessEnv) =>
+  Object.fromEntries(Object.entries(env).filter(([key]) => !key.startsWith("T3_MCP_")));
+
+// Leave the requested command intact through permission checks and T3 cards.
+export function guardedBash(pi: ExtensionAPI) {
+  const bash = createBashTool(process.cwd(), {
+    exposeSessionEnvironment: false,
+    spawnHook({command,cwd,env}) {
+      const quoted = shellGuard(command).map(arg => "'" + arg.replaceAll("'", "'\\''") + "'");
+      return {cwd, env:scrub(env), command:"exec " + quoted.join(" ")};
+    }
+  });
+  pi.registerTool({...bash, defaultActive:false,
+    execute:(id,args,signal,update) => bash.execute(id,args,signal,update)});
+}
+
+export function summary(text: string, errors: number, path: string, last: string, limit = 2400, failures?: string[]) {
+  const detail = failures?.length ? ` (${failures.join(", ")}${errors > failures.length ? ", …" : ""})` : "";
+  const caveat = errors ? `\nEarlier tool failures before the last check: ${errors}${detail}. Reconcile these with the finding before relying on it.` : "";
+  const footer = `${caveat}\nTrace ${path}#${last}`;
+  if (text.length + footer.length <= limit) return text + footer;
+  const marker = "… [truncated; full answer in trace]";
+  return text.slice(0, Math.max(0, limit - footer.length - marker.length)).replace(/[\uD800-\uDBFF]$/, "") + marker + footer;
+}
+
+// Local read-only checks (and the SDK fixture). Full T3 primaries use background.ts.
 export default function execution(pi: ExtensionAPI, primary: readonly string[] = []) {
+  guardedBash(pi);
   const controls = new Set([operation, "qq_goal", "qq_advisor", "qq_record", ...primary]);
   let active: { id: string, stop: () => void } | undefined;
   pi.on("session_start", (_event, ctx) => {
@@ -117,7 +164,9 @@ export default function execution(pi: ExtensionAPI, primary: readonly string[] =
       if (process.env.QQ_PI_WORKSPACE && !workspace) throw new Error("Full-access T3 launch required.");
       const files = workspace ? [] : approvedInputs(ctx.cwd);
       if (!workspace && !files.length) throw new Error("No approved evidence supplied.");
-      const {worker, refs, history} = inherit(ctx, call);
+      const {refs:design, history} = project(ctx, call);
+      const worker = createTrace(ctx.cwd,design.parentFile);
+      const refs = {...design, worker:worker.getSessionId(), workerFile:worker.getSessionFile()!};
       let stale = false, denied = false, checked = false, errors = 0;
       const changed = () => stale || signal?.aborted || ctx.hasPendingMessages() ||
         ctx.sessionManager.getSessionId() !== refs.parent || pi.getThinkingLevel() !== effort ||
@@ -131,10 +180,6 @@ export default function execution(pi: ExtensionAPI, primary: readonly string[] =
             if (!workspace && (!files.includes(args.path) || !approvedInputs(ctx.cwd).includes(args.path))) {
               denied = true;
               throw new Error("Only the named evidence is authorized.");
-            }
-            if (name === "bash") {
-              const quoted = "'" + args.command.replaceAll("'", "'\\''") + "'";
-              args = {...args, command: 'exec /usr/bin/env -u T3_MCP_BEARER_TOKEN -u T3_MCP_URL "$HOME/.local/bin/qq-job" --shell-command ' + quoted};
             }
             const result = await ctx.executeTool(name, args, { signal: nestedSignal });
             if (result.isError) {
@@ -159,7 +204,7 @@ export default function execution(pi: ExtensionAPI, primary: readonly string[] =
       });
       worker.appendModelChange(model.provider, model.id);
       worker.appendThinkingLevelChange(effort);
-      for (const message of agent.state.messages) worker.appendMessage(message);
+      for (const message of history) worker.appendMessage(message);
       const record = async (status: string) => {
         const data = {...refs, status, errors, last: worker.getLeafId()};
         worker.appendCustomEntry(link, data);
@@ -193,10 +238,9 @@ export default function execution(pi: ExtensionAPI, primary: readonly string[] =
         const last = agent.state.messages.at(-1);
         const text = last?.role === "assistant" && last.stopReason === "stop"
           ? last.content.flatMap(c => c.type === "text" ? [c.text] : []).join("\n").trim() : "";
-        if (changed() || !checked || denied || !text || text.length > 2400) throw new Error();
+        if (changed() || !checked || denied || !text) throw new Error();
         const details = await record("returned");
-        const caveat = errors ? "\nEarlier tool failures before the last check: " + errors + ". Inspect the trace before relying on it." : "";
-        return {content: [{type: "text", text: text + caveat + "\nTrace " + refs.workerFile + "#" + details.last}], details};
+        return {content: [{type: "text", text: summary(text,errors,refs.workerFile,details.last!)}], details};
       } catch {
         const status = signal?.aborted ? "cancelled" : changed() ? "superseded" : "failed";
         await record(status);

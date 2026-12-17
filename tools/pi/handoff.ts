@@ -1,0 +1,256 @@
+// Private, single-use rendezvous. T3 owns task lifetime; these files never wake Pi.
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
+import {
+  closeSync,
+  existsSync,
+  lstatSync,
+  openSync,
+  readSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { project, trustedWorkspace } from "./execution.ts";
+
+export const model = "openai-codex/gpt-6.3-astra",
+  instance = "piWorkflows";
+export const thread = () => process.env.T3CODE_THREAD_ID!;
+export function requireOk(condition: unknown, why = "Missing or superseded execution authority."): asserts condition {
+  if (!condition) throw new Error(why);
+}
+export function route(ctx: ExtensionContext) {
+  requireOk(
+    trustedWorkspace(ctx.cwd) &&
+      process.env.QQ_PI_PROJECT_ID &&
+      ctx.model &&
+      `${ctx.model.provider}/${ctx.model.id}` === model &&
+      ctx.model.api === "openai-codex-responses" &&
+      (ctx.thinkingLevel === "high" || ctx.thinkingLevel === "xhigh"),
+  );
+  return {
+    project: process.env.QQ_PI_PROJECT_ID,
+    cwd: ctx.cwd,
+    model,
+    effort: ctx.thinkingLevel,
+    priority: process.env.QQ_PI_PRIORITY === "1",
+  };
+}
+
+export type Snapshot = ReturnType<typeof project> &
+  ReturnType<typeof route> & {
+    thread: string;
+    request: string;
+    outcome: string;
+    system: string;
+  };
+export type Grant = Snapshot["refs"] & {
+  request: string;
+  thread: string;
+  taskId: string;
+  childThreadId: string;
+  prompt: string;
+  status: "dispatched";
+  effort: Snapshot["effort"];
+};
+export type Correction = { revision: number; instruction: string; owner: string };
+export type Receipt = Omit<Grant, "status"> & {
+  status: "returned";
+  revision: number;
+  workerFile: string;
+  childSessionFile: string;
+  worker: string;
+  last: string;
+  digest: string;
+  errors: number;
+};
+export const hash = (bytes: string | Buffer) => createHash("sha256").update(bytes).digest("hex");
+
+export function traceHash(path: string) {
+  const file = openSync(path, "r"),
+    digest = createHash("sha256"),
+    buffer = Buffer.alloc(128 * 1024);
+  try {
+    for (let n; (n = readSync(file, buffer)) > 0;) digest.update(buffer.subarray(0, n));
+    return digest.digest("hex");
+  } finally {
+    closeSync(file);
+  }
+}
+
+// A pointer in a prompt is never a capability. The signed grant is published
+// only after dispatch returns the actual app-owned task and child identifiers.
+export class Handoff {
+  readonly dir: string;
+  readonly id: string;
+  constructor(id: string = randomUUID(), create = false) {
+    requireOk(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id));
+    this.id = id;
+    const root = join(homedir(), ".local/share/qq-workflows/pi/requests");
+    this.dir = join(root, id);
+    if (create) {
+      mkdirSync(root, { recursive: true, mode: 0o700 });
+      mkdirSync(this.dir, { mode: 0o700 });
+    }
+    for (const path of [root, this.dir]) {
+      const s = lstatSync(path);
+      requireOk(s.isDirectory() && realpathSync(path) === path && s.uid === process.getuid?.() && !(s.mode & 0o077));
+    }
+    if (create) this.once("key", randomBytes(32));
+  }
+  private once(name: string, body: Buffer | string) {
+    writeFileSync(join(this.dir, name), body, { flag: "wx", mode: 0o600 });
+  }
+  private bytes(name: string) {
+    const path = join(this.dir, name),
+      s = lstatSync(path);
+    requireOk(s.isFile() && s.uid === process.getuid?.() && !(s.mode & 0o077));
+    return readFileSync(path);
+  }
+  private sign(name: string, body: string) {
+    return createHmac("sha256", this.bytes("key"))
+      .update(this.id + ":" + name + ":" + body)
+      .digest("hex");
+  }
+  save(name: string, data: unknown) {
+    const body = JSON.stringify(data),
+      tag = this.sign(name, body);
+    this.once(name, tag + "\n" + body);
+    return tag;
+  }
+  read<T>(name: string, expected?: string): T {
+    const data = this.bytes(name).toString(),
+      tag = data.slice(0, 64),
+      body = data.slice(65);
+    requireOk(tag === this.sign(name, body) && (!expected || tag === expected));
+    return JSON.parse(body);
+  }
+  revoke() {
+    if (!existsSync(join(this.dir, "revoked"))) this.once("revoked", "");
+  }
+  current() {
+    requireOk(!existsSync(join(this.dir, "revoked")));
+  }
+  revision() {
+    let n = 0;
+    while (existsSync(join(this.dir, `steer-${n + 1}`))) n++;
+    return n;
+  }
+}
+
+// Do not authorize from prompt text, a CLI argument or cached MCP output.
+// Re-check the running projection on each worker tool and on acceptance.
+export function projection(grant: Grant, notification?: string) {
+  const home = process.env.T3CODE_HOME || join(homedir(), ".t3");
+  const db = new DatabaseSync(join(home, "userdata/statev2.sqlite"), { readOnly: true });
+  try {
+    const row = db
+      .prepare(`SELECT s.payload_json AS task, c.payload_json AS child, r.status AS parentStatus,
+      r.run_id AS runId, json_extract(r.payload_json,'$.rootNodeId') AS root,
+      json_extract(r.payload_json,'$.delegatedCompletion.disposition') AS disposition,
+      job.status AS childStatus, json_extract(agent.payload_json,'$.nativeThreadRef.nativeId') AS childSessionFile,
+      EXISTS (SELECT 1 FROM orchestration_v2_projection_runs a
+        JOIN orchestration_v2_projection_messages m ON a.run_id=m.run_id AND a.thread_id=m.thread_id
+        WHERE a.thread_id=p.thread_id AND a.status IN ('interrupted','cancelled','failed')
+          AND json_extract(m.payload_json,'$.delegatedCompletion.parentRunId')=s.run_id
+          AND json_extract(m.payload_json,'$.delegatedCompletion.taskIds[0]')=s.subagent_id) AS lostWake,
+      EXISTS (SELECT 1 FROM orchestration_v2_projection_runs a
+        WHERE a.thread_id=p.thread_id AND a.status='queued') AS queued
+      FROM orchestration_v2_projection_subagents s
+      JOIN orchestration_v2_projection_threads p ON p.thread_id=s.thread_id
+      JOIN orchestration_v2_projection_threads c ON c.thread_id=s.child_thread_id
+      JOIN orchestration_v2_projection_runs r ON r.run_id=s.run_id AND r.thread_id=p.thread_id
+      JOIN orchestration_v2_projection_provider_threads lead
+        ON lead.provider_thread_id=r.provider_thread_id AND lead.thread_id=p.thread_id
+      LEFT JOIN orchestration_v2_projection_runs job ON job.thread_id=c.thread_id AND job.ordinal=1
+      LEFT JOIN orchestration_v2_projection_provider_threads agent
+        ON agent.provider_thread_id=job.provider_thread_id AND agent.thread_id=c.thread_id
+      WHERE s.thread_id=? AND s.subagent_id=? AND s.child_thread_id=? AND p.project_id=?
+        AND json_extract(p.payload_json,'$.activeProviderThreadId')=r.provider_thread_id
+        AND json_extract(lead.payload_json,'$.nativeThreadRef.nativeId')=?
+        AND json_extract(p.payload_json,'$.modelSelection.model')=?
+        AND c.project_id=p.project_id AND c.provider_instance_id=p.provider_instance_id
+        AND p.provider_instance_id=? AND p.runtime_mode='full-access' AND c.runtime_mode=p.runtime_mode
+        AND p.deleted_at IS NULL AND p.archived_at IS NULL AND c.deleted_at IS NULL AND c.archived_at IS NULL
+        AND json_extract(c.payload_json,'$.worktreePath') IS json_extract(p.payload_json,'$.worktreePath')`)
+      .get(
+        grant.thread,
+        grant.taskId,
+        grant.childThreadId,
+        process.env.QQ_PI_PROJECT_ID!,
+        grant.parentFile,
+        model,
+        instance,
+      );
+    requireOk(row, "No matching projection");
+    const task = JSON.parse(String(row.task)),
+      child = JSON.parse(String(row.child));
+    const selected = (choice: any) =>
+      choice?.instanceId === instance &&
+      choice.model === model &&
+      choice.options?.find((option: any) => option.id === "thinking")?.value === grant.effort;
+    requireOk(
+      task.origin === "app_owned" &&
+        task.createdBy === "agent" &&
+        task.runId === row.runId &&
+        task.parentNodeId === row.root &&
+        selected(task.modelSelection) &&
+        selected(child.modelSelection) &&
+        task.driver === "pi" &&
+        task.id === grant.taskId &&
+        task.threadId === grant.thread &&
+        task.childThreadId === grant.childThreadId &&
+        task.providerInstanceId === instance &&
+        task.model === model &&
+        task.prompt === grant.prompt &&
+        child.lineage?.parentThreadId === grant.thread &&
+        child.lineage.relationshipToParent === "subagent" &&
+        child.forkedFrom?.nodeId === task.id &&
+        child.id === grant.childThreadId &&
+        task.id.endsWith(encodeURIComponent(":" + grant.request)) &&
+        task.completionWake === "always",
+      "Mismatched task projection",
+    );
+    if (notification !== undefined) {
+      const delivered = db
+        .prepare(`SELECT m.message_id FROM orchestration_v2_projection_messages m
+        JOIN orchestration_v2_projection_runs r ON r.run_id=m.run_id AND r.thread_id=m.thread_id
+        WHERE m.thread_id=? AND r.status='running' AND m.role='user'
+          AND json_extract(m.payload_json,'$.creationSource')='server'
+          AND json_extract(m.payload_json,'$.delegatedCompletion.parentRunId')=?
+          AND json_extract(m.payload_json,'$.delegatedCompletion.taskIds[0]')=?
+          AND json_extract(m.payload_json,'$.text')=?`)
+        .get(grant.thread, task.runId, task.id, notification);
+      requireOk(delivered);
+    }
+    // A busy parent's delivery can be marked delivered before Pi consumes
+    // the queued message. Stop then interrupts its run, not the origin run.
+    const stopped =
+      row.disposition === "stopped" ||
+      !!row.lostWake ||
+      task.completionDelivery?.state === "disposed" ||
+      row.parentStatus === "interrupted" ||
+      task.status === "interrupted";
+    // An automatic restart continuation can mark the task completed even
+    // when the run that wrote the receipt was cancelled. It never inherits it.
+    return {
+      status: task.status as string,
+      stopped,
+      queued: !!row.queued,
+      childStatus: row.childStatus,
+      childSessionFile: row.childSessionFile,
+      open:
+        !stopped &&
+        (row.disposition === "open" ||
+          (row.disposition === null &&
+            task.status === "running" &&
+            (row.parentStatus === "running" || row.parentStatus === "completed"))),
+    };
+  } finally {
+    db.close();
+  }
+}

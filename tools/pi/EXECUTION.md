@@ -1,51 +1,100 @@
 # One checked outcome on Pi
 
-The [launcher](pi-architect) starts with built-ins disabled. At session start
-[execution.ts](execution.ts) selects tools. Pi's
-[extension API](https://docs.pi.dev/latest/extensions) lets `prepareLoadout`
-hide the worker inventory from the architect's provider request. A separate
-`tool_call` guard rejects direct attempts. Workspace tools run through
-`ctx.executeTool`, including Pi validation and permission hooks. A nested
-shell command goes through `qq-job --shell-command` once. This is routing
-inside an authorized process. Pi supplies no additional OS sandbox.
+A verified full-access Workflows primary starts one T3 app-owned Pi task at a
+time. [The launcher](pi-architect) still starts with built-ins disabled.
+[The bridge filter](t3-controls.ts) exposes only primary controls and permits
+four internal T3 tools through nested calls from the execution controls.
+It does not expose general messaging, dispatch, alternate MCP names or shell
+access to the architect. Restricted sessions and ordinary delegated checks
+keep the synchronous [approved-read route](execution.ts). The single-job
+limit belongs to this profile, not T3: the branch, review, completion and
+Git record each track one pending request. Do not lift just the dispatch
+check; T3 can combine multiple task IDs in one delivery.
 
-The architect asks `execute_outcome` for a result and its comparison.
-The worker gets the active branch's projected messages before this call,
-including the latest compaction and subsequent edits, the current system
-prompt with execution guidance, the same registry, model and thinking
-level. It runs synchronously in a separate Pi Agent and SessionManager.
-It cannot call the architect controls or further agents. It can read the
-launcher-approved paths. In a verified full-access Workflows launch it has
-read, grep, find, ls, edit, write and guarded bash.
+## Dispatch and delivery
 
-The parent gets a short conclusion and a trace pointer. The two JSONL
-sessions link through `qq.execution` entries. The worker file lives under
-`execution/` next to the parent session. Nested calls still emit Pi events
-to the host. Their arguments and results stay out of the persisted parent
-conversation. Corrections and cancellation invalidate an active return.
-They do not undo side effects. On interruption reconcile the files and last
-linked trace before retrying. There is no background worker to reclaim.
+`execute_outcome` takes the projected active branch before the unresolved
+call, including compaction, edits, images and the current prompt. It checks
+T3 capabilities and requests the same Pi instance, model and thinking level.
+The launcher sets the Fast policy on both sides. Dispatch returns the
+request ID and T3's next instruction, not the child's answer. End the turn
+when waiting. T3 owns cancellation and completion, including failure while
+the architect is busy. No Pi follow-up, timer or completion poll is used.
 
-A successful check after an edit or recoverable error permits a return with
-any prior failures flagged. A shell exit code alone cannot prove that the
-command checked the right thing. The architect judges that. Permission
-denial, a missing check or a nonterminal answer yields no accepted result.
+The [handoff](handoff.ts) lives under the private Pi directory in
+`requests/<uuid>/`. The task prompt carries only a reference and MAC. The
+parent signs a grant after T3 identifies the child. The [child](worker.ts)
+checks the T3 thread, task, parent, checkout, route, signed snapshot and
+single-use claim before activating read, grep, find, ls, edit, write and
+guarded bash. Each call rechecks authority. The bash spawn hook removes
+T3 MCP variables and passes the literal command to `qq-job --shell-command`
+once. Validation, permission hooks and command cards see the original call.
+On infer1, both Bash and the primary's guarded controls use Linux `setpriv`
+to signal the guard with TERM if Pi dies, checking the parent again after
+arming the signal. This is not a rollback or a guarantee that a command
+will obey TERM. These checks prevent accidental misuse, **not** a process
+running as the same user. A full-access shell can still publish directly;
+there is no OS sandbox.
 
-[controls.ts](controls.ts) supplies the primary session's goal, advisor and
-Git operations. An active goal gets one reminder before idle. Another
-requires a different returned result and next test. Fresh input must be
-reconciled, and blocked goals stay blocked. Restart restores the objective
-at the next prompt. It never schedules a wake-up. Finishing needs evidence,
-a delivered worker result and a current finish review. The Git command
-records the selected transcript ranges and fingerprints privately, with
-only the usual Workflow-Record trailer in Git. Keep both session files.
+Answer side questions normally. Use `control_outcome` with the returned ID:
 
-Run the offline tests from the checkout after installation.
+* `steer`: send a correction to the bound thread. This invalidates the old
+  revision before transmission. The worker needs a check after consuming
+  the correction. Failed steering revokes the grant even if the result
+  reached the queue before the steer could be sent.
+* `cancel`: revoke and ask T3 to cancel the task. Use this on conflicting
+  scope, stop, or to close an interrupted/failed attempt after reconciliation.
+  An idle T3 Stop is handled by T3 itself. Steering is cooperative. Neither
+  steering nor cancellation undoes effects of commands already started.
+* `accept`: review a verified notification against intervening owner input
+  and give the review in `instruction`. An invalid, superseded or replayed
+  receipt cannot substitute for the current checked delivery. A new owner
+  turn after delivery requires fresh work before acceptance.
+
+The primary verifies the server notification against T3's running projection
+and checks the signed receipt and trace digest. The original child run must
+have completed in the bound Pi session. T3 can mark the task completed
+after a restart continuation even when the original run was cancelled.
+A replacement process gets no authority to repeat it. A crash during review
+can cause T3 to wake the parent twice; a repeated notification is not a new
+checked delivery. This is not exactly-once execution or notification.
+
+The primary replaces worker text in Pi's context with a bounded summary
+and trace pointer. T3 itself can
+retain the full streamed answer. Keep both Pi sessions, the private handoff
+and the linked `execution/` trace next to the parent. The trace contains the
+full answer even on overflow. A successful check after an edit or recoverable
+error permits a return with prior failures flagged. Successful shell exit
+alone does not establish that the check answered the right question.
+
+[Goals](controls.ts) do not request continuation while execution is pending.
+Reconcile the goal with the latest owner turn, not the T3 completion message.
+An abort blocks an active goal. Idle Stop may send Pi no event; the next
+turn reconciles the stopped task and blocks the goal before prompting.
+Close that request with `cancel` after checking prior effects. Finishing
+needs a reviewed delivery, current finish advice and evidence. Acceptance,
+commit, PR creation/merge and finish check for newer queued input; these
+checks are not atomic with an effect already starting.
+[Git records](../change_record.py) check dispatch, corrections, delivery and
+review on the selected branch. Do not replay interrupted work on restart.
+Check the task, files and trace first. If authority cannot be established,
+stop and reconcile; a missing grant is not permission to start again.
+
+## Offline verification on infer1
 
 ```sh
-SLOT_LANE=light ~/.local/bin/qq-job -- tools/pi/test-execution.sh
+~/.local/bin/qq-job -- tools/pi/test-execution.sh
+~/.local/bin/qq-job -- python3 -IB tools/pi/test-background/run.py
 ```
 
-They use Pi's SDK, a scripted provider, a disposable Git repository and a
-recorder in place of external control commands. No live sign-in, advisor,
-permission prompt or provider response is tested.
+The second test uses installed T3 0.1.16-qq.1 and Pi 1.10.0, the actual
+launcher and generated bridge, an isolated loopback server, disposable home,
+scripted model and stand-ins for the guard and advisor. It holds a child
+while the parent answers another question. It exercises corrections, task
+cancellation, idle Stop during model/tool work, queued Stop, success, failure,
+busy delivery, overflow, history, replay and damaged/missing authority. The
+SDK suite covers the restricted path, projected history and existing records.
+It also kills disposable Pi and T3 processes during execution, after a
+receipt and mid-review, then reopens the same database and sessions.
+Neither test verifies live inference, sign-in, the production guard or
+advisor, or recovery after host failure.

@@ -45,16 +45,18 @@ instance. It handles discovery separately, disables automatic network
 updates, pins the private agent directory, and discards inherited Pi and
 OpenAI settings. Offline mode still allows inference. T3 supplies its
 own permission extension. Model calls begin with built-ins disabled.
-The [execution extension](execution.ts) chooses tools at session start.
+The [execution profile](EXECUTION.md) selects tools by role.
 
 The launcher checks the T3 thread, project, selected instance and model,
 runtime mode, worktree and Git common directory. The T3 Pi bridge supplies
-no project ID. One read-only query selects that thread's routing metadata
-from T3's current projection. A schema change that breaks the check stops
+no project ID. Read-only queries check thread and task routing against
+T3's current projection. A schema change that breaks the check stops
 launch. Recheck invocation patterns and the projection on T3 upgrades.
 
-Full-access leads in the Workflows project get the execution tools and
-[controls](controls.ts). Delegated checks and restricted sessions can only
+Full-access leads get the [background controls](background.ts) and
+[goal, review and Git tools](controls.ts). Only a verified, single-use
+[handoff](handoff.ts) enables the execution tool set in a full-access Pi
+child. Unrelated delegated checks and restricted sessions can only
 request inspection of [the execution guide](../../docs/execution.md) and
 [the Pi profile](PROFILE.md). These checks narrow tool access within Pi.
 They provide no operating-system isolation. Trust only the specified

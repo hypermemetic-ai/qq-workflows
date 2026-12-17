@@ -195,7 +195,7 @@ async function check(kind, expected) {
   if (kind === "steer") assert.ok(JSON.stringify(entries).includes("changed while working"));
   if (kind === "bash") {
     assert.equal(checks[0].name,"bash");
-    assert.ok(checks[0].input.command.startsWith('exec /usr/bin/env -u T3_MCP_BEARER_TOKEN -u T3_MCP_URL "$HOME/.local/bin/qq-job" --shell-command '));
+    assert.equal(checks[0].input.command,"echo 'testing'");
   }
 }
 for (const [kind,status] of Object.entries({

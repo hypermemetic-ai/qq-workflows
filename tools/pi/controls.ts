@@ -4,7 +4,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { trustedWorkspace } from "./execution.ts";
+import { pending, requireReviewed, stopped } from "./background.ts";
+import { guard, scrub, trustedWorkspace } from "./execution.ts";
 
 const goalKey = "qq.goal", finishKey = "qq.finish", reminderKey = "qq.continue";
 const option = (...names: string[]) => Type.Union(names.map(n => Type.Literal(n)));
@@ -19,12 +20,17 @@ function current(ctx: ExtensionContext) {
     const e = branch.findLast(e => e.type === "custom" && e.customType === name);
     return e?.type === "custom" ? {id:e.id, data:e.data as any} : undefined;
   };
-  const at = branch.findLastIndex(e => e.type === "message" && e.message.role === "user");
+  const at = branch.findLastIndex(e => e.type === "message" && e.message.role === "user" && !("qqDelivery" in e.message));
   const owner = branch[at]?.id;
   const work = latest("qq.execution");
-  const checked = work?.data?.status === "returned" && work.data.owner === owner && branch.slice(at+1).some(e =>
-    e.type === "message" && e.message.role === "toolResult" && !e.message.isError &&
-    e.message.toolName === "execute_outcome" && e.message.toolCallId === work.data.call);
+  const delivery = branch.slice(at+1).findLast(e => e.type === "message" && e.message.role === "toolResult" &&
+    (e.message.toolName === "execute_outcome" || e.message.toolName === "control_outcome"));
+  const result = delivery?.type === "message" && delivery.message.role === "toolResult" ? delivery.message : undefined;
+  const details = result?.details as {request?:string;digest?:string} | undefined;
+  const checked = work?.data?.status === "returned" && result && !result.isError &&
+    (work.data.request ? work.data.acceptedOwner === owner && result.toolName === "control_outcome" &&
+      details?.request === work.data.request && details?.digest === work.data.digest :
+      work.data.owner === owner && result.toolName === "execute_outcome" && result.toolCallId === work.data.call);
   return { goal:latest(goalKey), owner, finish:latest(finishKey)?.data,
     last:latest(reminderKey)?.data, work:checked ? work?.id : undefined };
 }
@@ -38,9 +44,11 @@ function requireLive(ctx: ExtensionContext, signal?: AbortSignal) {
 // Killing the guard also tears down the task scope it owns.
 async function guarded(args: string[], ctx: ExtensionContext, signal?: AbortSignal, draft = "") {
   requireLive(ctx, signal);
-  const child = spawn(join(homedir(), ".local/bin/qq-job"), ["--", ...args], {
+  const [launcher, ...argv] = guard("--", ...args);
+  const child = spawn(launcher, argv, {
     cwd:ctx.cwd, signal,
-    env:{...process.env,SLOT_LANE:"light",QQ_PI_SESSION_FILE:ctx.sessionManager.getSessionFile(),
+    env:{...scrub(process.env),
+      SLOT_LANE:"light",QQ_PI_SESSION_FILE:ctx.sessionManager.getSessionFile(),
       QQ_PI_SESSION_LEAF:ctx.sessionManager.getLeafId() ?? ""},
     timeout:180000, stdio:["pipe","pipe","ignore"]
   });
@@ -79,6 +87,7 @@ export default function controls(pi: ExtensionAPI) {
       const next = p.next?.trim(), evidence = p.evidence?.trim();
       requireCondition(owner && objective, "Give the owner's objective.");
       if (p.state === "done") {
+        requireReviewed(ctx);
         requireCondition(evidence && !next && goal?.data?.state === "active" && goal.data.owner === owner &&
           objective === goal.data.objective && work && finish?.goal === goal.id && finish.work === work,
           "Completion needs a current checked outcome, finish review and evidence.");
@@ -125,7 +134,8 @@ export default function controls(pi: ExtensionAPI) {
       }
       const args = ["python3","-IB","tools/change_record.py","--pi-session",ctx.sessionManager.getSessionFile()!];
       if (action === "commit") {
-        requireCondition(subject?.trim() && !/[\r\n\0]/.test(subject), "A single-line commit subject is required.");
+        requireReviewed(ctx);
+        requireCondition(subject && subject.trim() && !/[\r\n\0]/.test(subject), "A single-line commit subject is required.");
         args.push("commit","-m",subject);
         if (from) args.push("--from",from);
       } else args.push("check","HEAD");
@@ -133,16 +143,28 @@ export default function controls(pi: ExtensionAPI) {
     }
   });
 
+  function hold(ctx: ExtensionContext) {
+    const {goal} = current(ctx);
+    if (goal?.data?.state === "active") {
+      pi.appendEntry(goalKey,{...goal.data,state:"blocked",
+        next:"Stopped or interrupted. Check earlier effects and close any stopped task. Do not resume without owner direction."});
+    }
+  }
+  pi.on("agent_settled", (event,ctx) => {
+    if (event.aborted) hold(ctx);
+  });
+
   // Recover from the selected branch, including after compaction. A new user
   // message must be reconciled before it can authorize another continuation.
   pi.on("before_agent_start", (event,ctx) => {
+    if (stopped(ctx)) hold(ctx);
     const {goal} = current(ctx);
     if (goal?.data?.state === "active" || goal?.data?.state === "blocked") {
       return {systemPrompt:event.systemPrompt + "\nPrior objective (reconcile newer input first)\n" + JSON.stringify(goal.data)};
     }
   });
   pi.on("agent_before_settle", (event,ctx) => {
-    if (event.outcome !== "completed" || event.context.pendingMessages.length ||
+    if (pending(ctx) || event.outcome !== "completed" || event.context.pendingMessages.length ||
         event.continue || ctx.hasPendingMessages() || ctx.signal?.aborted || !trustedWorkspace(ctx.cwd)) return;
     const {owner,goal,work,last} = current(ctx);
     const g = goal?.data;

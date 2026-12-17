@@ -47,8 +47,9 @@ failure after creation may leave the instance registered. Verify before retrying
 * The full-access primary retains T3 thread reading, private sign-in,
   PR creation, reading, linking, watching and merging, and CI logs and
   reruns. The [registration filter](t3-controls.ts) exposes only those
-  controls. Workers receive none of them. Other MCP tools, including T3
-  dispatch and messaging, are unavailable on this profile. The role split
+  controls. Workers receive none of them. Only execution controls can
+  make nested calls for capabilities, async dispatch, steering the bound
+  child and cancelling its task. The role split
   governs tool calls, not operating-system access in a full-access session.
 
 ## Rollback
