@@ -65,13 +65,14 @@ export function project(ctx: ExtensionToolContext, call: string, name: string = 
     e.sourceEntry.message.role === "user" && !("qqDelivery" in e.sourceEntry.message) && e.messages.length)?.sourceEntry.id;
   // Use the resolved projection, not the raw JSONL. This respects branch edits
   // and compactions. The assistant message making this call is still unresolved.
-  // Mail bodies never enter the journal. Omit even the routing metadata,
-  // dropping calls and results together without losing sibling tool facts.
+  // Keep the architect's rundown and mail metadata out of worker history.
+  // Drop calls and results together without losing sibling tool facts.
+  const privateTools = new Set(["peer_mail", "rundown"]);
   const messages = entries.slice(0, index).flatMap(e => e.messages).filter(keep);
   const history = convertToLlm(messages.flatMap<typeof messages[number]>(m => {
-    if (m.role === "toolResult" && m.toolName === "peer_mail") return [];
-    if (m.role !== "assistant" || !m.content.some(c => c.type === "toolCall" && c.name === "peer_mail")) return [m];
-    const content = m.content.filter(c => c.type !== "toolCall" || c.name !== "peer_mail");
+    if (m.role === "toolResult" && privateTools.has(m.toolName)) return [];
+    if (m.role !== "assistant" || !m.content.some(c => c.type === "toolCall" && privateTools.has(c.name))) return [m];
+    const content = m.content.filter(c => c.type !== "toolCall" || !privateTools.has(c.name));
     return content.length ? [{...m, content}] : [];
   }))
     .filter(m => m.role !== "system");
@@ -82,8 +83,15 @@ export function project(ctx: ExtensionToolContext, call: string, name: string = 
   }
   if (open.size || !history.some(m => m.role === "user")) throw new Error("Incomplete design history.");
   if (!owner) throw new Error("No owner in the current projection.");
+  // Pin just the immediate Pi parent in the existing signed dispatch. A wake
+  // may lead to unrelated work; neither its run nor its last owner is a link.
+  const prev = entries[index-1]?.sourceEntry;
+  const review = prev?.type === "message" && prev.id === callEntry.parentId &&
+    prev.message.role === "toolResult" && prev.message.toolName === "control_outcome" && !prev.message.isError
+    ? prev.message.details as {status?:string; request?:string; delivery?:string; inbox?:unknown} : undefined;
   const refs = { parent: manager.getSessionId(), parentFile, checkpoint: callEntry.parentId, owner,
-    call, callEntry: callEntry.id };
+    call, callEntry: callEntry.id, ...(name === operation && review?.status === "returned" &&
+      !review.inbox && review.delivery && review.request ? {afterReview:review.request} : {}) };
   return { refs, history: structuredClone(history) };
 }
 
