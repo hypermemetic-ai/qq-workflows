@@ -1,6 +1,32 @@
 # From first viewing to a played comparison
 
+## Before posing
+
+Start with the agreed action, fixed choices and the exchange that could overturn the plan. [Trace the drawing](#which-drawing-is-this). For each comparison check that the relevant start, action and result are actually visible. If a cut hides the push off, the landing can still guide a pose. Leave support and timing across the cut open. For a question about different defenders, [vary the defender and keep the blow](#establish-the-motion).
+
+Settle [Rule 6](rules.md) with Logic. [Run `card.py first-play`](#where-does-the-reach-come-from). Check clear miss travel against the ruling. [Match weight and footwork](#check-the-return) on the same hip and foot marks. For a new move or redraw follow [Pose to pose](#pose-to-pose).
+
+## Replay
+
+Check setup, [angles](#compare-across-angles) and in-betweens. [Test just in and out of range](#where-does-the-blow-land) in both seats. [Test stops and links](#between-blows). Reuse tracks. Recheck edits.
+
+Mark peak. [Step in order](#frames-only) from [onset](#when-does-the-blow-register) to separation without effects (Rule 10, hit, counter, guard). Compare cover at touch, +1–4 and release. [Trace interrupts](#interrupting-a-move) including feet.
+
+Model or stance edit? [Trace both returns](#changing-model-or-stance). Fix shared faults. Move, stance or contact edit? [Test stop and each input from one close guard](#entering-and-leaving-guard). [Trace cloth width through return](../../tools/cloth_section.py).
+
+## Delivery
+
+Before sharing play, [test preview rules](#between-blows) and run [return_motion.py](#check-the-return) both seats, all outcomes. Compare first inputs against waiting. Fix shuffles and resets.
+
+At 1× check [effect before trail](#what-registers-at-contact) and audio. [Map contacts](#which-pictures-survived-the-cut). Keep even spacing. Match player, flags, fit and HUD (`preview_source.py`). [Match probe joints](#changing-model-or-stance).
+
+## The finished exchange
+
+Give the exact take [one fresh look](../creative-review.md) against the intent, reference and chosen poses. Watch both fighters together at play size first. Does the action read at speed, including who takes the load and who can move next? Compare hit and guard from approach. Follow both fighters’ footing, posture and clothing through links and recovery. Point to what, if anything, merits changing. Name the viewing method. [Frames alone](#frames-only) leave pace open.
+
 ## Which drawing is this?
+
+For timing, check `openspec/visuals.md` for the reference. Compare the dated ruling for this fighter and outcome with loaded rules and tests.
 
 When a move comes up in the owner’s order, identify the take that supplies the action. Record the source, the model that drew it and the chosen reference in the move notebook. Check the original keys against the take in play. A recent guard transfer, retiming or new reaction can leave the entire strike intact. Trace an unknown source before claiming a redraw.
 

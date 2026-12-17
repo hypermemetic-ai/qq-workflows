@@ -4,6 +4,7 @@ Shared working methods and the tools that support them.
 
 | Work | Where to start |
 | --- | --- |
+| Keep execution out of a design conversation and find the discussion from a commit | [Design and execution](docs/execution.md) |
 | Draw, compare or revise a movement in the game | [Animation](docs/animation/README.md) |
 | Extract a foreground, vectorize an image, stitch photos or audition generated sound | [Media toolkit](tools/local-ai/README.md) |
 | Direct a 3D character modeling round as the parent architect | [Character modeling architect skill](skills/character-modeling-architect/SKILL.md) |

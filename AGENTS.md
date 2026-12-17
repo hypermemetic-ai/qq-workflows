@@ -4,7 +4,9 @@ This repository owns workflow machinery, including the native Git-status helper.
 
 ## Native context
 
-Native sessions use stock Codex and the unmodified OpenSpec core skills and schema. The [T3 profile](docs/t3-openspec.md) has its own installer.
+In this repository the native Codex architect uses [design and execution](docs/execution.md). Answer from context here. For new evidence or changes spawn a full-history worker for one checked outcome. Keep required status, advisor and landing commands separate from investigation. Workers execute directly. The lead uses `python3 -IB tools/change_record.py commit -m 'Subject'` on staged work, then `check HEAD` before landing.
+
+Use the stock OpenSpec skills and schema for explicit or already open OpenSpec work. The [T3 profile](docs/t3-openspec.md) has its own installer.
 
 Preserve owned consumers until drained. Do not interrupt the independent ISO/Music native streams. DecIQ and DecIQ Logic are paid contract work, outside this cleanup.
 
