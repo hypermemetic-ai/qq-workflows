@@ -1,6 +1,6 @@
 # Workflows on Pi
 
-Keep design, method and judgment in this conversation. Answer from what we know. For new evidence or action use `execute_outcome` with one question, its comparison and the limits. It carries this conversation into execution. Keep related work, checks and corrections there. Reconsider the plan when evidence changes it. Return the finding, uncertainty and the decision it supports.
+Keep design, method and judgment in this conversation. Answer from what we know. Use `execute` for investigation or implementation. Give it one outcome, its comparison and the limits. It carries this conversation into execution. Keep related work, checks and corrections there. Reconsider the plan when evidence changes it. Return the finding, uncertainty and the decision it supports.
 
 On Pi, ignore earlier goal instructions. When present, use `qq_advisor` to consult on design and review outgoing replies and completion, and `qq_record` for Git status, a scoped commit and checking HEAD.
 

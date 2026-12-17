@@ -38,7 +38,8 @@ export async function testBridge({open,tool,text,set}) {
   const session = await open(SessionManager.create(process.cwd(),join(base,"bridge")),null,false,true);
   const observed = [];
   const script = [tool(read,{}),tool(alias,{}),tool(other,{}),
-    tool(prefix+"pull_request_create",{}),tool(prefix+"pull_request_merge",{}),tool("execute_outcome",{outcome:"Try a forbidden tool"}),
+    tool("execute_outcome",{outcome:"Retired name must not dispatch"}),
+    tool(prefix+"pull_request_create",{}),tool(prefix+"pull_request_merge",{}),tool("execute",{outcome:"Try a forbidden tool"}),
     text("finished")];
   set(async messages => {
     observed.push(getCurrentTools(messages).map(t=>t.name));
@@ -46,10 +47,11 @@ export async function testBridge({open,tool,text,set}) {
   });
   await session.prompt("Test an approved read and denied calls.");
   session.dispose();
-  assert.equal(observed.length,7);
+  assert.equal(observed.length,8);
   for(const names of observed) {
     assert.deepEqual(names.filter(n=>n.startsWith("mcp__")).sort(),expected.sort());
-    assert.ok(names.includes("execute_outcome") && names.includes("control_outcome"));
+    assert.ok(names.includes("execute") && names.includes("control_outcome"));
+    assert.equal(names.includes("execute_outcome"),false);
     assert.equal(names.includes("bash"),false);
   }
   assert.deepEqual(calls,[read]);

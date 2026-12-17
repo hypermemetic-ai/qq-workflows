@@ -21,7 +21,7 @@ console.log(JSON.stringify(draft.startsWith("progress") ? {proceed:"progress"} :
 `,{mode:0o700});
   const advise = (mode,draft) => tool("qq_advisor",{mode,draft});
   const record = (action,extra={}) => tool("qq_record",{action,...extra});
-  const dispatch = () => tool("execute_outcome",{outcome:"Check fixture"});
+  const dispatch = () => tool("execute",{outcome:"Check fixture"});
   const inspect = () => tool("read",{path:"example.txt"});
   const cases = {
     resume:[text("chat")], blocked:[text("chat")], error:["error"], cancel:["cancel"],
@@ -77,8 +77,8 @@ console.log(JSON.stringify(draft.startsWith("progress") ? {proceed:"progress"} :
       assert.doesNotMatch(getCurrentSystemPrompt(trace.messages),/legacy objective/);
       assert.doesNotMatch(JSON.stringify(trace.messages),/legacy test/);
       assert.match(JSON.stringify(trace.messages),/keep other notes/);
-      if (trace.tools.includes("execute_outcome")) {
-        assert.deepEqual(trace.tools,["execute_outcome","qq_advisor","qq_record"]);
+      if (trace.tools.includes("execute")) {
+        assert.deepEqual(trace.tools,["execute","qq_advisor","qq_record"]);
       } else assert.ok(!trace.tools.some(t=>t.startsWith("qq_")));
     }
     assert.equal(!!errors.length,["retired","worker","failed","unreviewed"].includes(kind),kind);

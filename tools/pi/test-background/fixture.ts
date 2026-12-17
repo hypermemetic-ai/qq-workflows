@@ -111,13 +111,14 @@ async function answer(messages, signal) {
     return text(corrected ? "CORRECTED-RESULT" : "GOOD-RESULT" + "x".repeat(10000) + "FULL-TAIL");
   }
   check(
-    tools.includes("execute_outcome") && !tools.includes("qq_goal") &&
+    tools.includes("execute") && !tools.includes("qq_goal") &&
+      !messages.some((m) => m.role === "system" && m.toolsAdded?.some((t) => t.name === "execute_outcome")) &&
       !tools.some((t) => t === "bash" || /delegate_task|t3_thread_send|task_cancel|orchestrator_capabilities/.test(t)),
   );
   check(
     !messages.some((m) => m.role !== "system" && (body(m).includes("worker-only") || body(m).includes("FULL-TAIL"))),
   );
-  request ??= messages.find((m) => m.role === "toolResult" && m.toolName === "execute_outcome")?.details?.request;
+  request ??= messages.find((m) => m.role === "toolResult" && ["execute", "execute_outcome"].includes(m.toolName))?.details?.request;
   // Force a normal final answer after a failed check, with no dispatch or follow-up.
   if (mode === "no-retry" || mode === "stop-before") {
     if (last.toolName === "qq_record") {
@@ -129,7 +130,7 @@ async function answer(messages, signal) {
     if (value.includes("BEGIN-CANARY:")) return call("qq_record", { action: "check" });
   }
   if (last.role === "toolResult") {
-    if (mode?.startsWith("route-") && last.toolName === "execute_outcome") {
+    if (mode?.startsWith("route-") && last.toolName === "execute") {
       check(last.isError && value.includes("Selected Pi route unavailable"));
       log("route-refused", mode);
       return text("Unavailable");
@@ -147,7 +148,7 @@ async function answer(messages, signal) {
       log("refused-publication");
       return text("Deferred");
     }
-    if (mode === "overlap" && last.isError && last.toolName === "execute_outcome") {
+    if (mode === "overlap" && last.isError && last.toolName === "execute") {
       check(value.includes("outstanding execution"));
       log("one-job");
       return text("Prior job continues");
@@ -158,7 +159,7 @@ async function answer(messages, signal) {
       log("done");
       return text("Done");
     }
-    if (last.toolName === "execute_outcome") {
+    if (last.toolName === "execute") {
       request = last.details.request;
       log("started", request, last.details.childThreadId);
       return text("Started");
@@ -185,7 +186,7 @@ async function answer(messages, signal) {
     });
   }
   if (value.includes("BEGIN-CANARY:"))
-    return call("execute_outcome", { outcome: "Check the private fixture." });
+    return call("execute", { outcome: "Check the private fixture." });
   if (
     (value.startsWith("Continue where you left") || value.startsWith("Unverified or stale T3 completion.")) &&
     mode === "restart-wake"
@@ -210,7 +211,7 @@ async function answer(messages, signal) {
     replay = true;
     return call("control_outcome", { request, action: "accept", instruction: "Replay rejected" });
   }
-  if (value === "SECOND") return call("execute_outcome", { outcome: "Conflicting writer" });
+  if (value === "SECOND") return call("execute", { outcome: "Conflicting writer" });
   if (value === "SIDE") {
     log("side");
     return text("Side answer");

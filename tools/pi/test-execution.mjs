@@ -98,19 +98,22 @@ async function check(kind, expected) {
   const output = "fixture-" + kind + ".txt";
   answer = async (messages, options) => {
     const tools = getCurrentTools(messages).map(t=>t.name).sort();
-    const worker = !tools.includes("execute_outcome");
+    const worker = !tools.includes("execute");
     seen.push({tools,worker,effort:options.reasoning,messages:structuredClone(messages)});
     if (seen.length > 8) throw new Error("loop");
     if (!worker) {
       if (seen.length === 1) return kind === "direct" ? tool("write",{path:output,content:"unapproved"})
-        : tool("execute_outcome",{outcome:"Check slope."});
+        : tool("execute",{outcome:"Check slope."});
+      // Two checked executions on one branch for the mixed-version record test.
+      if (kind === "write" && workerCount === 3) return tool("execute",{outcome:"Recheck write."});
       return text("back at design");
     }
     workerCount++;
+    if (kind === "write" && workerCount === 4) return tool("read",{path:output});
     if (workerCount === 1) {
       if (kind === "blocked") return tool("read",{path});
       if (kind === "forbidden") return tool("read",{path:"../secret.txt"});
-      if (kind === "recursive") return tool("execute_outcome",{outcome:"recurse"});
+      if (kind === "recursive") return tool("execute",{outcome:"recurse"});
       if (kind === "bash") return tool("bash",{command:"echo 'testing'"});
       if (kind === "fix") return tool("read",{path:"missing.txt"});
       if (kind === "write" || kind === "unverified") return tool("write",{path:output,content:privateText});
@@ -145,7 +148,7 @@ async function check(kind, expected) {
   if (kind === "outside") process.chdir(worktree);
   for (const event of seen) {
     assert.equal(event.effort,kind === "ok" ? "xhigh" : "high");
-    assert.deepEqual(event.tools,event.worker ? workspace ? ["bash","edit","find","grep","ls","read","write"] : ["read"] : ["execute_outcome"]);
+    assert.deepEqual(event.tools,event.worker ? workspace ? ["bash","edit","find","grep","ls","read","write"] : ["read"] : ["execute"]);
   }
   if (kind === "direct") assert.equal(existsSync(output),false);
   if (expected === "not-started") {
