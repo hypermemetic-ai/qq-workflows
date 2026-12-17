@@ -58,6 +58,72 @@ old sessions drain and reopen them to replace their in-memory request hooks.
   child and cancelling its task. The role split
   governs tool calls, not operating-system access in a full-access session.
 
+## Other project pilot (disposable only)
+
+`python3 -IB tools/pi/test-background/run.py --project` under `qq-job` runs
+both profiles on installed Pi/T3 with synthetic homes, history, registered
+passages, a guarded project command and loopback inference. Add `--high`
+to check the other supported effort. It does not enroll a live conversation.
+
+A separate `piProject-<name>` instance of the same launcher supplies
+`QQ_PI_PROJECT_NAME=<name>`, `QQ_PI_PROJECT_ID`, `QQ_PI_WORKSPACE=1` and
+`QQ_PI_EFFORT` matching the selected thinking level. Only the registered
+full-access lead and its signed execution may run, at the T3 project's
+canonical `~/projects/<name>` checkout. No linked worktree, fork import or
+restricted-role fallback. Under the Pi data root, `projects/<project hash>/`
+separates routed state and requests, with sessions per T3 thread. The Codex
+route and refresh owner are unchanged. This separates tools, journals and
+receipts, **not** OS access for trusted full-access execution.
+
+The [project profile](PROJECT.md) uses standing instructions and the
+registered seat's passages and method hashes at launch. Reconcile these
+with the project's required instructions first. Do not rely on automatic
+AGENTS or CLAUDE file discovery: it includes ancestors and overrides even
+with `--no-approve`, so the pilot disables it. Register required excerpts
+explicitly. The lead can look up owner approval and, for an OpenSpec tree,
+the vendored skills by name. A signed worker loads its own shared passages,
+not the lead's private instructions or raw skill and history tool exchanges.
+No local Pi packages, Workflows private history, issue reports or messaging.
+One execution at a time.
+
+### Reversible handoff rehearsal
+
+The `--project` test uses real T3 provider selection, Pi RPC, local thread
+reads and execution, but a scripted Codex app-server, synthetic records and
+scripted model replies. It tests transport and provenance, not judgment.
+
+1. Drain turns, children, reviews, pending decisions and notifications.
+   Retain the original T3 thread ID and native Codex ID, model, effort,
+   permissions and source records. Never clear or replace the conversation.
+2. In that thread select the project instance and the same Astra effort
+   (`thread.model-selection.set`, `thinking` for Pi, `reasoningEffort`
+   for Codex). Send the next turn. Record Pi's **new** native session path.
+   Check the actual request for the current prompt, historical role labels,
+   latest correction, outstanding question and tool boundaries.
+3. Reopen a missing decision by `itemId` with `t3_thread_read`. Even the
+   omission list is partial. Without the ID, start at `afterPosition: -1`;
+   while `hasMore`, pass `nextPosition` as `afterPosition`, even across
+   empty filtered pages. Read the matching ID in slices with `textOffset`
+   set to `nextTextOffset` until null. Only local messages and commands in
+   this thread are returned. Check provenance and later corrections; a tool
+   quote is not a decision. Stop if evidence is missing. Don't import logs.
+4. After an ordinary restart, verify the same Pi path, registered rules,
+   selected model/effort and a corrected, checked execution. After draining,
+   switch back to the original Codex selection. Check that the same native
+   ID receives the intervening delta, not a fresh start. Switching back to
+   Pi must reuse its path and retain access to the original item. Stop on
+   any mismatch. Keep both providers and journals; this is not an undo for
+   workspace changes or a transfer of native state, attachments or approvals.
+
+**Not ready for live CGX.** Project `git` only checks status; no project
+commit/push control is bound. Do not substitute Workflows change records
+or worker shell access. `workflow_support.architect_binding` does not bind
+project Pi for a draft check: `CaseReporter.for_parent` returns no reviewer
+while the same Codex fixture selects the wording check. Reading that rule
+is not a review. Keep delivery and required checks on the original provider
+until those capabilities and instruction freshness are verified. `host.mjs`
+still registers Workflows only.
+
 ## Rollback
 
 Choose Codex for new work, then drain Pi turns. Keep the named instance if

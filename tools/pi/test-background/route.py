@@ -15,7 +15,7 @@ import time
 import uuid
 
 
-def test(h):
+def test(h, project=None):
     home, data, base = h.home, h.data, h.base
     assert home.is_relative_to(Path(os.environ['QQ_JOB_TMP'])) and h.env['HOME'] == str(home)
     config = data/'settings.json'
@@ -54,6 +54,11 @@ for line in sys.stdin:
         break
 '
 ''')
+    if project:
+        # The route fixture above is only a refresh endpoint. Actual T3 turns
+        # need a scripted app-server, including during discovery before restart.
+        codex = h.script(home/'bin/scripted-codex',
+            f'exec python3 -IB "{h.src}/codex-peer.py" {h.effort} "$@" 2>>"$HOME/codex.log"')
     cfg = {'binaryPath':codex}
     settings['providerInstances']['codex'] = dict(driver='codex', enabled=True, config=cfg)
 
@@ -109,7 +114,7 @@ for line in sys.stdin:
             names = [t['name'] for t in tools if not t['name'].startswith('mcp__')]
             # The disposable project isn't registered for history or messages.
             expected_tools = ['execute','git','manage_execution','report_issue']
-            if not worker and sorted(names) != expected_tools:
+            if phase != 'project' and not worker and sorted(names) != expected_tools:
                 errors.append(('architect declarations', names))
             if worker and set(names).intersection(expected_tools):
                 errors.append('architect tool in worker')
@@ -142,10 +147,17 @@ for line in sys.stdin:
                 stopped.wait(10)
                 return
             key = uuid.uuid4().hex
-            def call(name, **args):
-                return dict(type='function_call',id='fc_'+key,call_id='call_'+key,name=name,
+            def call(tool, **args):
+                return dict(type='function_call',id='fc_'+key,call_id='call_'+key,name=tool,
                             arguments=json.dumps(args),status='completed')
-            if phase.startswith('child') and count == 1:
+            if phase == 'project':
+                try:
+                    item = project.answer(req, tools, worker, count, call)
+                except Exception as exc:
+                    errors.append((worker, count, repr(exc)))
+                    self.send_error(400)
+                    return
+            elif phase.startswith('child') and count == 1:
                 if worker:
                     last = req['input'][-1]
                     if last['role'] != 'user' or last['content'][0]['text'] != '[Architect] Assignment: Read second.':
@@ -162,8 +174,10 @@ for line in sys.stdin:
                 request = re.findall(r'Checked execution ([0-9a-f-]{36})',json.dumps(req['input']))[-1]
                 item = call('manage_execution',request=request,action='accept',instruction='Checked fixture')
             else:
+                item = None
+            if not isinstance(item, dict):
                 item = dict(type='message',id='msg_'+key,role='assistant',status='completed',
-                            content=[dict(type='output_text',text='done',annotations=[])])
+                            content=[dict(type='output_text',text=item or 'done',annotations=[])])
             events = [{'type':'response.created','response':{'id':'resp_'+key}},
                       {'type':'response.output_item.done','item':item,'output_index':0},
                       {'type':'response.completed','response':{'status':'completed','id':'resp_'+key,'output':[item]}}]
@@ -174,7 +188,8 @@ for line in sys.stdin:
             self.end_headers()
             self.wfile.write(out)
 
-    httpd = http.server.HTTPServer(('127.0.0.1',0), Receiver)
+    server = http.server.ThreadingHTTPServer if project else http.server.HTTPServer
+    httpd = server(('127.0.0.1',0), Receiver)
     threading.Thread(target=httpd.serve_forever,daemon=True).start()
     # Intercept only synthetic credentials in the disposable Pi binary, not
     # through a configurable endpoint or test-only switch in the extension.
@@ -234,6 +249,14 @@ exec {h.pi} "$@" 2>>"$HOME/pi.log"
         turn('reverse','pro')
         turn('third','astra')
         turn('child-astra','astra',requests=6)
+        if project:
+            phase = 'project'
+            project.test(h, settings, parent, original, errors)
+            assert not errors and not (home/'refreshes').exists()
+            assert all((p/'auth.json').read_bytes() == initial[k] for k,p in homes.items())
+            turn('reopened','company')
+            print('PASS:',h.effort,'standard;', len(seen), 'serialized requests on both profiles; synthetic Codex route')
+            return
         assert not (home/'legacy-tier-seen').exists()
         # Resume through the previous T3 registration. Neither the existing
         # conversation nor any new worker may request Fast on its behalf.
