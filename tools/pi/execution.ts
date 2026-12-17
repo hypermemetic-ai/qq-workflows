@@ -35,15 +35,15 @@ function approvedInputs(cwd: string) {
   });
 }
 
-// Set the transport option for the exact requested route. Never rewrite the
-// model, effort, keys or headers. The launcher owns selection of the route.
-export function priority(payload: any, model: any) {
-  if (process.env.QQ_PI_PRIORITY !== "1") return;
+// Preserve model and thinking level, but never request a special service tier.
+export function standardPayload(payload: any, model: any) {
   if (model?.provider !== "openai-codex" || model.id !== "gpt-6.3-astra" ||
       model.api !== "openai-codex-responses" || payload?.model !== model.id) {
-    throw new Error("Priority requires the pinned Codex Astra route.");
+    throw new Error("Expected the pinned Codex Astra route.");
   }
-  return { ...payload, service_tier: "priority" };
+  if (payload.service_tier === undefined) return;
+  const { service_tier: _tier, ...standard } = payload;
+  return standard;
 }
 
 // Earlier sessions persisted hidden instructions as custom messages. Keep
@@ -139,7 +139,7 @@ export default function execution(pi: ExtensionAPI, primary: readonly string[] =
     const registered = new Set(pi.getAllTools().map(t => t.name));
     pi.setActiveTools(names.filter(name => registered.has(name)));
   });
-  pi.on("before_provider_request", (e, ctx) => priority(e.payload, ctx.model));
+  pi.on("before_provider_request", (e, ctx) => standardPayload(e.payload, ctx.model));
   pi.on("input", () => { active?.stop(); return { action: "continue" }; });
   pi.on("session_shutdown", () => active?.stop());
   pi.on("model_select", () => active?.stop());
@@ -210,7 +210,7 @@ export default function execution(pi: ExtensionAPI, primary: readonly string[] =
             (workspace ? "Bash runs inside qq-job automatically. Do not nest it." : "Only these evidence paths are authorized: " + JSON.stringify(files))
         },
         streamFn: (m, context, options) => ctx.modelRegistry.streamSimple(m, context, options),
-        onPayload: priority, sessionId: refs.worker, toolExecution: "sequential",
+        onPayload: standardPayload, sessionId: refs.worker, toolExecution: "sequential",
       });
       worker.appendModelChange(model.provider, model.id);
       worker.appendThinkingLevelChange(effort);

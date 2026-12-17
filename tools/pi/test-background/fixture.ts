@@ -384,7 +384,7 @@ export default function fixture(pi) {
         try {
           const payload = await options.onPayload?.({ model: model.id }, model);
           check(
-            payload?.service_tier === (process.env.QQ_PI_PRIORITY === "1" ? "priority" : undefined) &&
+            payload?.service_tier === undefined && process.env.QQ_PI_PRIORITY === undefined &&
               options.reasoning === process.env.QQ_PI_EFFORT,
           );
           stream.push({ type: "start", partial: m });

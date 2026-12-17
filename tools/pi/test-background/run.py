@@ -22,9 +22,12 @@ base = home / '.local/share/qq-workflows/pi'
 binary = Path.home() / '.t3/runtime/versions/0.1.16-qq.1/t3'
 pi = Path.home() / '.local/share/qq-workflows/pi/runtime/1.10.0/node_modules/.bin/pi'
 node = Path(shutil.which('node')).resolve()
-standard = '--standard' in sys.argv
-if standard:
-    sys.argv.remove('--standard')
+# --standard was the old name for the lower-effort test configuration.
+effort = 'xhigh'
+for flag in ('--high', '--standard'):
+    if flag in sys.argv:
+        effort = 'high'
+        sys.argv.remove(flag)
 for path in (work, data, home/'bin', home/'projects/qq-agents'):
     path.mkdir(parents=True)
 (home/'bin/node').symlink_to(node)
@@ -51,7 +54,8 @@ if args[1] == "--provider":
 os.execv(args[0],args)' "$@" 2>>"$HOME/pi.log"
 ''')
 wrapper = script(home/'launcher', f'''
-export QQ_PI_WORKSPACE=1 QQ_PI_PRIORITY={0 if standard else 1} QQ_PI_EFFORT={'high' if standard else 'xhigh'}
+if [ "${{QQ_PI_PRIORITY-}}" = 1 ]; then touch "$HOME/legacy-tier-seen"; fi
+export QQ_PI_WORKSPACE=1 QQ_PI_EFFORT={effort}
 export QQ_PI_PROJECT_ID="$(cat "$HOME/id" 2>/dev/null || true)"
 exec {src.parent}/pi-architect "$@" 2>>"$HOME/pi.log"
 ''')
@@ -541,7 +545,7 @@ with (home/'server.log').open('wb') as log:
         launch()
         info = json.loads((data/'server-runtime.json').read_text())
         assert info['pid'] == server.pid and info['port'] == port
-        print('T3',info['serverVersion'],'Pi',run(pi,'--version').strip(),'high/standard' if standard else 'xhigh/priority')
+        print('T3',info['serverVersion'],'Pi',run(pi,'--version').strip(),effort + '/standard')
         (home/'id').write_text(re.search(r'Added project ([a-f0-9-]+)',run(binary,'project','add','.'))[1])
         db = sqlite3.connect((data/'statev2.sqlite').as_uri()+'?mode=ro',uri=True)
         if not sys.argv[1:] or any(x.startswith('issue-') for x in sys.argv[1:]):

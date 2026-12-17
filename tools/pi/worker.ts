@@ -4,7 +4,7 @@ import { delimiter, isAbsolute, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { ExtensionAPI, ExtensionContext, SessionManager } from "@earendil-works/pi-coding-agent";
 import { reporter, reporting, reportTools } from "./report.ts";
-import { createTrace, guardedBash, ordinary, priority, summary } from "./execution.ts";
+import { createTrace, guardedBash, ordinary, standardPayload, summary } from "./execution.ts";
 import {
   Handoff,
   traceHash,
@@ -71,8 +71,10 @@ export default function worker(pi: ExtensionAPI, request: string) {
           session: ctx.sessionManager.getSessionId(),
         }),
     );
-    const { project, cwd, model, priority, effort } = snapshot;
-    requireOk(isDeepStrictEqual(route(ctx), { project, cwd, model, priority, effort }));
+    // A still-running older architect may sign a legacy priority field. It
+    // cannot opt a newly launched worker into Fast or block its handoff.
+    const { project, cwd, model, effort } = snapshot;
+    requireOk(isDeepStrictEqual(route(ctx), { project, cwd, model, effort }));
     const task = projection(grant);
     requireOk(
       task.open &&
@@ -86,7 +88,7 @@ export default function worker(pi: ExtensionAPI, request: string) {
   pi.on("session_start", () => {
     pi.setActiveTools([]);
   });
-  pi.on("before_provider_request", (e, ctx) => priority(e.payload, ctx.model));
+  pi.on("before_provider_request", (e, ctx) => standardPayload(e.payload, ctx.model));
   pi.on("input", (e, ctx) => {
     try {
       store.current();
