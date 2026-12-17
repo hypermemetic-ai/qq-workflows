@@ -232,7 +232,8 @@ def capture(thread, first=None, children=None, partial=False, reconciled=None):
 # Historical names are valid only in matching call/result pairs. Keep the
 # original names and hashes intact, including across an in-flight upgrade.
 PI_DISPATCH = {"execute", "execute_outcome", "report_issue"}
-PI_CONTROLS = PI_DISPATCH | {"control_outcome"}
+PI_MANAGE = {"manage_execution", "control_outcome"}
+PI_CONTROLS = PI_DISPATCH | PI_MANAGE
 
 
 def pi_payload(content):
@@ -281,7 +282,7 @@ def pi_branch(path):
                              notice=msg.get("qqDelivery"),
                              raw_body=sha256(json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
                              if msg.get("role") == "user" else None,
-                             controls={c["id"]: c["arguments"] for c in calls if c["name"] == "control_outcome"},
+                             controls={c["id"]: c["arguments"] for c in calls if c["name"] in PI_MANAGE},
                              tasks={c["id"]: pi_payload(pi_assignment(c))
                                     for c in calls
                                     if c["name"] in PI_DISPATCH},
@@ -393,10 +394,11 @@ def pi_capture(path, first=None, detailed=False):
             latest = row["link"]
             if latest["status"] == "started":
                 start = latest
-        if row["tool"] == "control_outcome" and not row["error"]:
+        if row["tool"] in PI_MANAGE and not row["error"]:
             ref = row["details"]
-            control = next(r["controls"][row["call"]] for r in reversed(list(seen.values()))
-                           if row["call"] in r["controls"])
+            source = next((r for r in reversed(list(seen.values())) if row["call"] in r["controls"]), None)
+            require(source and source["calls"][row["call"]] == row["tool"], "Mismatched Pi control name")
+            control = source["controls"][row["call"]]
             require(dispatch and ref["request"] == control["request"] == dispatch["request"],
                     "Mismatched Pi task control")
             action = control["action"]

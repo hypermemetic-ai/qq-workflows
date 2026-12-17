@@ -52,21 +52,36 @@ export async function testBridge({open,tool,text,set}) {
   assert.equal(observed.length,8);
   for(const names of observed) {
     assert.deepEqual(names.filter(n=>n.startsWith("mcp__")).sort(),expected.sort());
-    assert.ok(names.includes("execute") && names.includes("control_outcome"));
+    assert.ok(names.includes("execute") && names.includes("manage_execution"));
     assert.ok(names.includes("report_issue") && !names.includes("qq_advisor"));
     assert.equal(names.includes("execute_outcome"),false);
     assert.equal(names.includes("bash"),false);
-    assert.equal(names.includes("rundown"),false); // no project registration
+    assert.equal(names.includes("work_history"),false); // no project registration
   }
   assert.deepEqual(calls,[read]);
   process.env.QQ_PI_PROJECT_ID = "f222c9ae-9138-4e9e-aed8-ac655b6ee144";
   const manager = SessionManager.create(process.cwd(),join(base,"primary"));
+  // A native resume retains old calls and incremental declarations, even
+  // for tools like message that aren't enabled in the new runtime.
+  const old = ["rundown", "peer_mail", "control_outcome", "qq_record"];
+  const current = ["work_history", "message", "manage_execution", "git"];
+  manager.appendMessage({role:"system",timestamp:0,content:"",sections:{addendum:"# Workflows on Pi\nUse `qq_record` and `control_outcome`."},
+    toolsAdded:old.map(name=>({name,description:"Retired",parameters:{type:"object",properties:{}}}))});
+  manager.appendMessage({role:"user",content:"Earlier work",timestamp:1});
+  const callsBefore = old.map(name=>tool(name,{}));
+  manager.appendMessage({role:"assistant",content:callsBefore,timestamp:2});
+  for (const c of callsBefore) manager.appendMessage({role:"toolResult",toolName:c.name,toolCallId:c.id,isError:true,
+    content:[text(c.name==="peer_mail" || c.name==="rundown" ? "PRIVATE" : "failed")],timestamp:3});
   const primary = await open(manager,null,false,true);
-  const inquiry = tool("rundown",{ref:"abcdef123456"});
+  const inquiry = tool("work_history",{ref:"abcdef123456"});
   const dispatch = tool("execute",{title:"Later",assignment:"Check a separate item.",outcome:"Inspect a file"});
   const replies = [inquiry,dispatch,text("done")];
   set(async messages => {
-    assert.ok(getCurrentTools(messages).some(t=>t.name === "rundown"));
+    const names = messages.flatMap(m=>m.toolsAdded?.map(t=>t.name) ?? []);
+    assert.deepEqual(names.filter(n=>!n.startsWith("mcp__")).sort(),["execute","git","manage_execution","report_issue","work_history"]);
+    assert.ok(!JSON.stringify(messages.filter(m=>m.role==="system")).includes("qq_record"));
+    assert.deepEqual(messages.filter(m=>m.role==="toolResult").slice(0,4).map(m=>m.toolName),current);
+    assert.deepEqual(messages.find(m=>m.role==="assistant").content.map(c=>c.name),current);
     return replies.shift() ?? text("end");
   });
   await primary.prompt("Show work across sessions.");
@@ -74,7 +89,8 @@ export async function testBridge({open,tool,text,set}) {
   const last = JSON.parse(readFileSync("calls","utf8").trim().split("\n").at(-1));
   assert.deepEqual(last.argv,["--","python3","-IB",join(base,"projects/qq-workflows/tools/pi/rundown.py"),"abcdef123456"]);
   const {history} = project({sessionManager:manager},dispatch.id);
-  assert.doesNotMatch(JSON.stringify(history),/rundown|abcdef123456|checked/);
+  assert.doesNotMatch(JSON.stringify(history),/work_history|rundown|peer_mail|PRIVATE|abcdef123456|checked/);
+  assert.deepEqual(manager.getBranch().find(e=>e.message?.role==="assistant").message.content.map(c=>c.name),old);
   const request = "12345678-1234-1234-1234-123456789abc";
   // A steered side question is context, not the parent of an immediate
   // post-review dispatch. An intervening tool breaks that adjacency.
@@ -83,7 +99,7 @@ export async function testBridge({open,tool,text,set}) {
   append({role:"user",content:"A"});
   const side = append({role:"user",content:"B"});
   const delivery = append({role:"user",content:"Notice",qqDelivery:{request}});
-  const accept = tool("control_outcome",{action:"accept",request});
+  const accept = tool("manage_execution",{action:"accept",request});
   append({role:"assistant",content:[accept]});
   const checkpoint = append({role:"toolResult", toolName:accept.name, toolCallId:accept.id,
     isError:false,content:[text("Accepted")],details:{status:"returned",request,delivery}});
@@ -100,10 +116,10 @@ export async function testBridge({open,tool,text,set}) {
   process.env.QQ_PI_REQUEST = request;
   mkdirSync(join(base,".local/share/qq-workflows/pi/requests",request),{recursive:true,mode:0o700});
   const worker = await open(SessionManager.create(process.cwd(),join(base,"worker")),null,false,true);
-  assert.ok(!worker.getAllTools().some(t=>t.name === "rundown"));
+  assert.ok(!worker.getAllTools().some(t=>t.name === "work_history"));
   worker.dispose();
   delete process.env.QQ_PI_REQUEST;
   delete process.env.QQ_PI_PROJECT_ID;
   console.log("T3 primary controls only. Alias, unrelated dispatch, unreviewed publication and missing authority denied.");
-  console.log("Rundown: registered project only, guarded fixed argv, no worker registration or forwarded results.");
+  console.log("Work history: registered project only, guarded fixed argv, resumed names, raw evidence retained, private results excluded.");
 }

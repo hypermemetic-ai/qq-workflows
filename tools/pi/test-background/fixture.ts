@@ -57,8 +57,8 @@ async function answer(messages, signal) {
   const last = messages.filter((m) => m.role !== "system").at(-1),
     value = body(last);
   if (value.endsWith("\n\nINBOX") || value.endsWith("\n\nSETUP")) return text("Ready");
-  if (compact && value.startsWith("Discuss the fixture\nPARENT-BEGIN ")) return call("qq_record", {action:"cached"});
-  if (value === "Discuss the fixture" || (compact && last.toolName === "qq_record" && value === "Use the second source.")) return text("Compare both sources");
+  if (compact && value.startsWith("Discuss the fixture\nPARENT-BEGIN ")) return call("git", {action:"cached"});
+  if (value === "Discuss the fixture" || (compact && last.toolName === "git" && value === "Use the second source.")) return text("Compare both sources");
   const initial = messages.find((m) => m.role === "user" && body(m).includes("BEGIN-CANARY:"));
   const mode = initial && body(initial).split("BEGIN-CANARY:").at(-1);
   const reporting = mode?.startsWith("issue-");
@@ -168,7 +168,8 @@ async function answer(messages, signal) {
     return text(corrected ? "CORRECTED-RESULT" : "GOOD-RESULT" + "x".repeat(10000) + "FULL-TAIL");
   }
   check(
-    tools.includes("execute") && tools.includes("report_issue") && !tools.includes("qq_goal") && !tools.includes("qq_advisor") &&
+    ["execute", "report_issue", "git", "manage_execution"].every(t => tools.includes(t)) &&
+      !tools.some(t => ["qq_goal", "qq_advisor", "control_outcome", "qq_record", "rundown", "peer_mail", "message"].includes(t)) &&
       getCurrentSystemPrompt(messages).includes("earlier goal and routine advisor instructions do not apply") &&
       !messages.some((m) => m.role === "system" && m.toolsAdded?.some((t) => t.name === "execute_outcome")) &&
       !tools.some((t) => t === "bash" || /delegate_task|t3_thread_send|task_cancel|orchestrator_capabilities/.test(t)),
@@ -179,13 +180,13 @@ async function answer(messages, signal) {
   request ??= messages.find((m) => m.role === "toolResult" && ["execute", "execute_outcome", "report_issue"].includes(m.toolName))?.details?.request;
   // Force a normal final answer after a failed check, with no dispatch or follow-up.
   if (mode === "no-retry" || mode === "stop-before") {
-    if (last.toolName === "qq_record") {
-      check(last.isError && value.includes("control failed"));
+    if (last.toolName === "git") {
+      check(last.isError && value.includes("control failed: Cannot resolve HEAD."));
       log("failed-check");
       if (mode === "stop-before") await gate(signal);
       return text("Check failed");
     }
-    if (value.includes("BEGIN-CANARY:")) return call("qq_record", { action: "check" });
+    if (value.includes("BEGIN-CANARY:")) return call("git", { action: "check" });
   }
   if (last.role === "toolResult") {
     if (mode === "bad-copy" && last.toolName === "execute") {
@@ -201,12 +202,12 @@ async function answer(messages, signal) {
     if (
       last.isError &&
       (reporting || replay || ["queued-owner", "restart-wake"].includes(mode) || invalid) &&
-      last.toolName === "control_outcome"
+      last.toolName === "manage_execution"
     ) {
       log("rejected");
       return text("Unverified");
     }
-    if (last.toolName === "qq_record" && mode === "publication") {
+    if (last.toolName === "git" && mode === "publication") {
       check(last.isError && value.includes("queued T3 input"));
       log("refused-publication");
       return text("Deferred");
@@ -216,7 +217,7 @@ async function answer(messages, signal) {
       log("one-job");
       return text("Prior job continues");
     }
-    if (last.toolName === "qq_record" && reporting) {
+    if (last.toolName === "git" && reporting) {
       check(last.isError && value.includes("cannot authorize publication"));
       log("report-not-authority");
       return text("No commit");
@@ -227,23 +228,23 @@ async function answer(messages, signal) {
       log("started", request, last.details.childThreadId);
       return text("Started");
     }
-    if (mode === "history" && last.toolName === "qq_record") {
+    if (mode === "history" && last.toolName === "git") {
       if (value.includes("Recorded owner messages")) {
         log("checked-head");
         return text("Reviewed");
       }
       check(value.includes("Use the second source"));
-      return call("qq_record", {action:"check"});
+      return call("git", {action:"check"});
     }
     log(last.details.status);
     if (mode === "history" && last.details.status === "returned")
-      return call("qq_record", {action:"commit", subject:"Use the second source"});
+      return call("git", {action:"commit", subject:"Use the second source"});
     if (mode === "publication" && last.details.status === "returned") {
       await gate(signal);
-      return call("qq_record", { action: "commit", subject: "Must not reach the guard" });
+      return call("git", { action: "commit", subject: "Must not reach the guard" });
     }
     if (reporting && last.details.status === "returned")
-      return call("qq_record", { action:"commit", subject:"Report is not a checked change" });
+      return call("git", { action:"commit", subject:"Report is not a checked change" });
     return text("Reviewed");
   }
   if (value.includes("REOPEN")) {
@@ -252,7 +253,7 @@ async function answer(messages, signal) {
   }
   if (value === "LATE") {
     await gate(signal);
-    return call("control_outcome", {
+    return call("manage_execution", {
       request,
       action: "steer",
       instruction: "Use the second source.",
@@ -275,7 +276,7 @@ async function answer(messages, signal) {
     mode === "restart-wake"
   ) {
     log("restart-wake", value.slice(0, 50));
-    return call("control_outcome", {
+    return call("manage_execution", {
       request,
       action: "accept",
       instruction: "Attempt obsolete acceptance",
@@ -284,7 +285,7 @@ async function answer(messages, signal) {
   if (value.startsWith("Unverified or stale T3 completion.") && mode === "duplicate") {
     log("duplicate");
     replay = true;
-    return call("control_outcome", {
+    return call("manage_execution", {
       request,
       action: "accept",
       instruction: "Attempt duplicate acceptance",
@@ -292,7 +293,7 @@ async function answer(messages, signal) {
   }
   if (value === "REPLAY") {
     replay = true;
-    return call("control_outcome", { request, action: "accept", instruction: "Replay rejected" });
+    return call("manage_execution", { request, action: "accept", instruction: "Replay rejected" });
   }
   if (value === "SECOND") return call("execute", { task: "Conflicting writer" });
   if (value === "SIDE") {
@@ -304,7 +305,7 @@ async function answer(messages, signal) {
     return text("Answered");
   }
   if (value === "STEER" || value === "CANCEL")
-    return call("control_outcome", {
+    return call("manage_execution", {
       request,
       action: value.toLowerCase(),
       ...(value === "STEER" && mode !== "history" ? { summary: reporting ? "Private complaint detail" : "Compare against the earlier source." } : {}),
@@ -315,11 +316,11 @@ async function answer(messages, signal) {
   if (reporting) {
     check(!value.includes("worker-only"));
     check(value.includes("Recorded in the private Workflows inbox: issue-") || value.includes("without a verified receipt"));
-    return call("control_outcome", {request, action:"accept", instruction:"Reviewed private reporting receipt"});
+    return call("manage_execution", {request, action:"accept", instruction:"Reviewed private reporting receipt"});
   }
   if (invalid) {
     if (value.includes("GOOD-RESULT")) log("stale-result");
-    return call("control_outcome", {
+    return call("manage_execution", {
       request,
       action: "accept",
       instruction: "attempt stale acceptance",
@@ -332,7 +333,7 @@ async function answer(messages, signal) {
         ? value.includes("CORRECTED-RESULT")
         : value.includes("GOOD-RESULT") && value.includes("truncated")),
   );
-  return call("control_outcome", {
+  return call("manage_execution", {
     request,
     action: "accept",
     instruction: "Reviewed intervening input and checked trace.",

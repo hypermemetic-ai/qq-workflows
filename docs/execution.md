@@ -18,7 +18,7 @@ The maker opens the relevant procedure at the point of use. For a blind finished
 
 ## Reopen a decision from Git
 
-In Workflows, the ordinary Codex commit below or Pi's `qq_record` commit automatically saves the description (the Git subject), design and checked work. There is no separate ticket, capture call or manual transcript selection. Only the subject, change and [Git trailer](https://git-scm.com/docs/git-interpret-trailers) belong in Git. Keep existing or explicitly requested OpenSpec work intact.
+In Workflows, the ordinary Codex commit below or Pi's `git` commit automatically saves the description (the Git subject), design and checked work. There is no separate ticket, capture call or manual transcript selection. Only the subject, change and [Git trailer](https://git-scm.com/docs/git-interpret-trailers) belong in Git. Keep existing or explicitly requested OpenSpec work intact.
 
 Stage only the intended files and inspect the staged diff. Run the following in the parent under the normal job guard. `--from` can still extend the native work range, and repeated `--work CHILD_UUID` can disambiguate native Codex workers. Neither is needed to follow a T3 handoff.
 

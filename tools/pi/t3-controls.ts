@@ -4,10 +4,10 @@ import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import controls, { rundown } from "./controls.ts";
+import controls, { workHistory } from "./controls.ts";
 import background, { internal } from "./background.ts";
 import worker from "./worker.ts";
-import { trustedWorkspace } from "./execution.ts";
+import { mailTool, trustedWorkspace } from "./execution.ts";
 
 const names = [
   "t3_thread_read", "request_secret",
@@ -31,7 +31,7 @@ export default async function primary(pi: ExtensionAPI) {
   else {
     const mail = process.env.QQ_PI_MAIL === "1" && home === join(homedir(), ".t3")
       ? (await import("./mail.ts")).enrolled() : undefined;
-    background(pi,[...names, ...rundown(pi), ...(mail ? ["peer_mail"] : [])]);
+    background(pi,[...names, ...workHistory(pi), ...(mail ? [mailTool] : [])]);
     mail?.(pi);
     controls(pi);
   }

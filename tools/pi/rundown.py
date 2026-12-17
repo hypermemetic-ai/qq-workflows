@@ -306,7 +306,7 @@ def report(db, ref=''):
         counts = Counter(i['state'] for i in items.values())
         lines.append(f"{len(items)} unique attempts: " + ', '.join(f'{n} {k}' for k, n in counts.items()))
         title_start = len(lines)
-        lines.append('Owner sources (ref → rundown). Context only = unassigned, NOT work on that request.')
+        lines.append('Owner sources (ref → work_history). Context only = unassigned, NOT work on that request.')
         for key, jobs in groups.items():
             src = items[jobs[0]]['source']
             if not src:
@@ -348,7 +348,7 @@ def report(db, ref=''):
                     break
                 titles.append(row)
         if titles:
-            lines[title_start:title_start] = ['Task titles (attempt ref → rundown):', *titles]
+            lines[title_start:title_start] = ['Task titles (attempt ref → work_history):', *titles]
     return '\n'.join(lines)
 
 

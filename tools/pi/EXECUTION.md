@@ -11,10 +11,22 @@ limit belongs to this profile, not T3: the branch, review, completion and
 Git record each track one pending request. Do not lift just the dispatch
 check; T3 can combine multiple task IDs in one delivery.
 
-## Private rundown
+## Architect tools
+
+`execute`, `manage_execution`, `git`, `report_issue`, `work_history` and,
+only for enrolled peers, `message`. `git` is not a shell. It accepts only
+`status`, `cached`, `commit` (reviewed staged work) and `check` (HEAD).
+Clean status is condensed; full status remains in the Pi result details.
+Guard failures show known safe reasons or an explicit failure, never raw stderr.
+`Trace execution/<file>#<entry>` is relative to the parent session directory;
+absolute paths stay in receipts. Historical names are read from existing
+records, not registered as alternate tools. Let active runtimes drain before
+resuming; do not restart a worker to update its vocabulary.
+
+## Private work history
 
 A full-access architect in the registered Workflows project can call
-`rundown({})` on demand. `rundown({ref:"…"})` takes a unique displayed
+`work_history({})` on demand. `work_history({ref:"…"})` takes a unique displayed
 source or attempt prefix. The default view pairs attempt refs with public T3
 titles only when they match the signed display field. Verified merges can
 show the recorded Git subject. Generic, missing or unsafe labels fall back
@@ -23,7 +35,7 @@ For a source, use `t3_thread_read` with the returned thread ID, `view:"activity"
 and `itemId:"turn-item:message:<message ID>"`. An attempt gives its child thread.
 For private local evidence use `python3 -IB tools/change_record.py show <commit>
 --section work` and inspect only the indicated review/attempt. Do not paste
-archives. Worker dispatch drops rundown calls and results.
+archives. Worker dispatch drops work history and message calls and results.
 
 * The source key hashes project, thread and owner message IDs. A signed
   dispatch is direct only in the run opened by that unique owner input,
@@ -50,13 +62,13 @@ archives. Worker dispatch drops rundown calls and results.
 Run `python3 -IB tools/pi/test-rundown.py` and `tools/pi/test-execution.sh`
 under the job guard for projection and Pi access fixtures.
 
-## Private peer mail (off by default)
+## Private messages (off by default)
 
 This experiment has **no idle wake-up**. No deployed profile enables it.
 It requires both `QQ_PI_MAIL=1` and an operator-maintained JSON array of
 allowed local thread IDs in `~/.local/share/qq-workflows/pi/mail/peers.json`
 (private directory and files). Unlisted sessions and workers do not get the
-`peer_mail` tool. Each use rechecks enrollment and both identities against
+`message` tool. Each use rechecks enrollment and both identities against
 local full-access Workflows Pi primaries in one project. No title lookup or T3 send.
 
 * `request` or `info`: `to`, stable non-secret `key`, `body` (one line,
@@ -192,7 +204,7 @@ stable, smaller prefix afterwards. Cache hits depend on the provider.
 Pi still needs enough local work to choose a cut. This cannot rescue an
 oversized initial request or guarantee that a summary fits.
 
-Answer side questions normally. Use `control_outcome` with the returned ID:
+Answer side questions normally. Use `manage_execution` with the returned ID:
 
 * `steer`: send the exact `instruction` to the bound worker. Optionally
   give a safe one-line `summary` for T3, otherwise a generic notice appears.
@@ -232,7 +244,7 @@ Close that request with `cancel` after checking prior effects.
 A reviewed report does not authorize publication. Acceptance,
 commit and PR creation/merge check for newer input. These
 checks are not atomic with an effect already starting.
-The usual `qq_record` commit saves [project history](../../docs/execution.md#reopen-a-decision-from-git)
+The usual `git` commit saves [project history](../../docs/execution.md#reopen-a-decision-from-git)
 automatically. It links the original T3 discussion to the reviewed Pi branch,
 worker assignment, corrections, delivery and Git change. No extra call or
 turn selection is needed. Historical context cannot authorize publication.

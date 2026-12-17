@@ -16,10 +16,13 @@ const fs = require("node:fs");
 const argv = process.argv.slice(2);
 const draft = fs.readFileSync(0,"utf8");
 fs.appendFileSync("calls",JSON.stringify({argv,draft,lane:process.env.SLOT_LANE,session:process.env.QQ_PI_SESSION_FILE})+"\\n");
-console.log("checked");
+if (argv[1] === "node") {
+  console.log(argv.includes("--cached") ? "Remote freshness: UNKNOWN (cached mode); ahead/behind below uses cached refs." : "Remote checked: origin at 2026-01-01T00:00:00Z.");
+  console.log("On branch topic\\nYour branch is up to date with 'origin/main'.\\n\\nnothing to commit, working tree clean");
+} else console.log("checked");
 `,{mode:0o700});
   const advise = (mode,draft) => tool("qq_advisor",{mode,draft});
-  const record = (action,extra={}) => tool("qq_record",{action,...extra});
+  const record = (action,extra={}) => tool("git",{action,...extra});
   const dispatch = () => tool("execute",{outcome:"Check fixture"});
   const inspect = () => tool("read",{path:"example.txt"});
   const cases = {
@@ -29,6 +32,7 @@ console.log("checked");
     advice:[advise("consult","unavailable")],
     reporting:[tool("report_issue",{issue:"No T3 route here"})],
     unreviewed:[record("commit",{subject:"No evidence"})],
+    denied:[record("push"),tool("qq_record",{action:"status"})],
     record:[dispatch(),inspect(),text("checked"),record("status"),record("cached"),record("commit",{subject:"A literal $(false)",from:"abcde123"}),record("check")],
     retired:[tool("qq_goal",{state:"active",objective:"bogus",next:"bogus"})],
     worker:[dispatch(),advise("advise","worker cannot advise"),text("unapproved"),text("rejected")],
@@ -78,12 +82,19 @@ console.log("checked");
       assert.doesNotMatch(JSON.stringify(trace.messages),/legacy test/);
       assert.match(JSON.stringify(trace.messages),/keep other notes/);
       if (trace.tools.includes("execute")) {
-        assert.deepEqual(trace.tools,["execute","qq_record"]);
+        assert.deepEqual(trace.tools,["execute","git"]);
         const declared = trace.messages.flatMap(m => m.toolsAdded ?? []).filter(t=>t.name.startsWith("execute"));
         assert.deepEqual(declared.map(t=>t.parameters.required), [["task"]]);
       } else assert.ok(!trace.tools.some(t=>t.startsWith("qq_")));
     }
-    assert.equal(!!errors.length,["retired","worker","advice","reporting","unreviewed"].includes(kind),kind);
+    assert.equal(!!errors.length,["retired","worker","advice","reporting","unreviewed","denied"].includes(kind),kind);
+    if (kind === "denied") assert.equal(errors.length,2);
+    if (kind === "record") {
+      const [live,cached] = entries.flatMap(e=>e.message?.toolName==="git" ? [e.message] : []);
+      assert.match(live.content[0].text,/^Clean: topic = origin\/main\. Remote checked: origin at /);
+      assert.match(cached.content[0].text,/^Clean: topic = origin\/main\. Cached; remote freshness unknown\.$/);
+      assert.match(cached.details.output,/ahead\/behind below uses cached refs/);
+    }
     if (["resume","blocked"].includes(kind)) {
       const next = await open(resumed,()=>{},true);
       const after=[];
@@ -113,5 +124,24 @@ console.log("checked");
   assert.ok(calls.every(c=>!c.draft));
   assert.deepEqual(calls.at(-2).argv.slice(6),["commit","-m","A literal $(false)","--from","abcde123"]);
   assert.deepEqual(calls.at(-1).argv.slice(6),["check","HEAD"]);
-  console.log(count,"control cases, guarded arguments verified");
+  // Guard stderr can include secrets. Permit known diagnoses, never the original lines.
+  const manager = SessionManager.create(process.cwd(),join(home,"sessions"));
+  const session = await open(manager,()=>{},true);
+  const stub = readFileSync(join(home,".local/bin/qq-job"));
+  const failures = [
+    ["status", "fatal: couldn't find remote ref refs/heads/PRIVATE", "Upstream ref missing"],
+    ["check", "PRIVATE\nChange record unavailable: Remove sensitive text from the commit description", "Remove sensitive text"],
+    ["check", "Change record unavailable: PRIVATE", "Unrecognized failure (exit 9)"],
+  ];
+  for (const [action,stderr,reason] of failures) {
+    writeFileSync(join(home,".local/bin/qq-job"), `#!/usr/bin/env node\nconsole.error(${JSON.stringify(stderr)}); process.exit(9)`);
+    set(async messages=>messages.at(-1).role === "toolResult" ? text("failed") : record(action));
+    await session.prompt("Check the guard");
+    const {message} = manager.getBranch().findLast(e=>e.message?.role === "toolResult");
+    assert.ok(message.isError && message.content[0].text.includes(`git ${action} control failed: ${reason}`));
+    assert.doesNotMatch(JSON.stringify(message),/PRIVATE/);
+  }
+  session.dispose();
+  writeFileSync(join(home,".local/bin/qq-job"),stub);
+  console.log(count,"control cases, guarded arguments, clean status and safe failure reasons verified");
 }
