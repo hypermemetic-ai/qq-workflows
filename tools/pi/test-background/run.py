@@ -39,13 +39,16 @@ def script(path, body):
     return str(path)
 
 
-# Keep the actual launcher and T3-generated bridge. Add a scripted provider
-# instead of any real sign-in. Its API URL and all proxies point to loopback.
+# Keep the actual launcher and T3-generated bridge. Replace only the native
+# auth extension with the scripted provider (route.py tests the actual one).
 script(base/'runtime/1.10.0/node_modules/.bin/pi', f'''
-if [ "$1" = --provider ]; then
-  exec {pi} --extension {src}/fixture.ts --no-context-files "$@" 2>>"$HOME/pi.log"
-fi
-exec {pi} "$@" 2>>"$HOME/pi.log"
+exec python3 -I -c '
+import os, sys
+args = ["{pi}", *sys.argv[1:]]
+if args[1] == "--provider":
+    args[args.index("{src.parent}/codex-route.ts")] = "{src}/fixture.ts"
+    args.append("--no-context-files")
+os.execv(args[0],args)' "$@" 2>>"$HOME/pi.log"
 ''')
 wrapper = script(home/'launcher', f'''
 export QQ_PI_WORKSPACE=1 QQ_PI_PRIORITY={0 if standard else 1} QQ_PI_EFFORT={'high' if standard else 'xhigh'}
@@ -153,6 +156,11 @@ def restart():
     server.kill()
     server.wait(6)
     launch()
+
+
+if sys.argv[1:] == ['--route']:
+    runpy.run_path(str(src/'route.py'))['test'](sys.modules[__name__])
+    sys.exit(0)
 
 
 # Reuse the private intake reader and schema, never the live timer or T3 client.

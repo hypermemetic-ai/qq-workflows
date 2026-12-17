@@ -8,28 +8,42 @@ lockfile, launcher path and compatibility check. Leave any in-use version alone.
 
 ## Identity
 
-The [native Pi subscription flow](https://docs.pi.dev/latest/subscriptions)
-for this profile is **openai-codex**. It uses a separate sign-in. Never point
-Pi at a Codex credential file. The account router for Codex app-server does
-not select or refresh this login. No app-server proxy is required.
+Workflows Pi uses **the same Codex sign-in and route as T3’s `codex` instance**.
+Do not log in through Pi. The [adapter](codex-route.py) loads infer1’s installed
+`~/.local/bin/codex-route` as a library. Every inference resolves `current()`
+from the committed T3 settings, including a manual pin with the timer off.
+Changes apply on the next request in an open or resumed chat and its workers.
+An in-flight request stays on its original account. No timer, usage probe,
+account ranking, grant switch or shared Codex process is started or stopped.
+An excluded, unknown, disabled or unusable route has no fallback.
 
-For a first sign-in from an interactive terminal, use the private profile and
-choose the headless device option when needed. Keep the code and callback private.
+The router supplies `tokens()`, `REFRESH_BEFORE`, its own lock and `refresh()`.
+Only its Codex app-server may rotate credentials. On HTTP 401 the adapter
+asks that same owner and retries once only with a replacement token for the
+same account. An expired or rejected token that could not be replaced fails
+closed, including during a competing refresh. Fix the shared route, not Pi.
 
-```sh
-umask 077
-base="$HOME/.local/share/qq-workflows/pi"
-mkdir -p "$base/agent"
-cd "$base"
-PI_CODING_AGENT_DIR="$base/agent" PI_OFFLINE=1 \
-  "$base/runtime/1.10.0/node_modules/.bin/pi" auth login openai-codex
-```
+The [provider](codex-route.ts) retains Pi's catalog and Responses serializer.
+It uses SSE so every request authenticates separately, not a cached WebSocket.
+Only the transport receives the short-lived access material via a private
+socket. It is never put in the model registry, command line or environment.
+Only the built-in HTTPS Codex Responses URL is allowed, without redirects.
+The launcher's `routed/` profile allows Pi's empty `{}` storage file but no
+credentials or model overrides. The old `agent/auth.json` is neither used nor
+changed. The `agent/sessions/` location is unchanged. After landing, launch
+a fresh Pi runtime on the existing conversation to load this extension once.
 
-From the Workflows checkout check readiness without refreshing credentials.
+From the Workflows checkout check route metadata without reading or refreshing
+tokens. `api_key` denotes Pi's ambient auth interface, not an API grant.
 
 ```sh
 tools/pi/pi-architect auth check --provider openai-codex --json --no-refresh
 ```
+
+After router or Pi upgrades run `python3 -IB tools/pi/test-background/run.py --route`
+under `qq-job` (add `--standard` for high without priority). This exercises the
+installed selector with relocated synthetic homes, a fake Codex refresh endpoint
+and a loopback inference server in disposable T3/Pi. It does not test live auth.
 
 Pi ships `openai-codex/gpt-6.3-astra` with high and xhigh thinking.
 `QQ_PI_EFFORT` sets the starting value. T3 may select effort over RPC.

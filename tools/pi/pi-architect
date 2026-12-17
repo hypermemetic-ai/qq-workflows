@@ -85,13 +85,28 @@ def verify_session(extension):
 
 def build(args):
     env = os.environ
-    if args in (["--version"], ["auth", "check", "--provider", PROVIDER, "--json", "--no-refresh"]):
+    if args == ["--version"]:
         return args
+    if args == ["auth", "check", "--provider", PROVIDER, "--json", "--no-refresh"]:
+        # Stock `pi auth check` cannot see extension providers. Match its
+        # contract without loading the previous, independent Pi sign-in.
+        probe = subprocess.run([sys.executable, "-IB", HERE / "codex-route.py", "check"],
+                               env={"HOME": str(HOME)}, stdin=subprocess.DEVNULL,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=6)
+        if probe.returncode:
+            print('{"status":"not_ready","provider":"openai-codex","reason":"credentials_not_configured"}')
+            sys.exit(1)
+        print('{"status":"ready","provider":"openai-codex","authType":"api_key"}')
+        sys.exit(0)
     require(args[:2] == ["--mode", "rpc"], "expected a T3 RPC invocation.")
     effort = env.get("QQ_PI_EFFORT", "xhigh")
     require(effort in ("high", "xhigh") and env.get("QQ_PI_PRIORITY", "0") in ("0", "1"),
             "unsupported effort or service tier.")
+    # Isolate Pi's empty default storage from the old OAuth profile. Retain
+    # the Pi 1.10 per-checkout session path and all existing --session refs.
+    sessions = BASE / "agent/sessions" / ("--" + re.sub(r"[/\\:]", "-", str(Path.cwd()).lstrip("/")) + "--")
     common = ["--provider", PROVIDER, "--model", MODEL, "--thinking", effort, "--no-extensions",
+              "--extension", str(HERE / "codex-route.ts"), "--session-dir", str(sessions),
               "--no-mcp", "--no-skills", "--no-prompt-templates", "--no-themes"]
     rest = args[2:]
     probe = rest[:-1] if rest[-1:] == ["--no-approve"] else rest
@@ -121,8 +136,13 @@ def build(args):
 if __name__ == "__main__":
     os.umask(0o077)
     for key in list(os.environ):
-        if key.startswith(("PI_", "OPENAI_")):
+        if key.startswith(("PI_", "OPENAI_", "CODEX_", "CHATGPT_")):
             del os.environ[key]
     os.environ["PI_OFFLINE"] = "1"  # Prevent startup updates, not inference.
-    os.environ["PI_CODING_AGENT_DIR"] = str(BASE / "agent")
+    profile = BASE / "routed"
+    auth = profile / "auth.json"
+    require(profile.resolve() == profile and not (profile / "models.json").exists()
+            and not auth.is_symlink() and (not auth.exists() or auth.read_bytes().strip() == b"{}"),
+            "routed profile must have no provider or credential overrides.")
+    os.environ["PI_CODING_AGENT_DIR"] = str(profile)
     os.execv(PI, [str(PI), *build(sys.argv[1:])])
