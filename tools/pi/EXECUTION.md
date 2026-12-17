@@ -16,7 +16,8 @@ check; T3 can combine multiple task IDs in one delivery.
 `report_issue` takes one sentence about an observed workflow failure. It
 uses the same background dispatch, one-job limit, history, steering, Stop
 and review as `execute`. It is not a consultation or authorization to fix
-or publish anything. This profile has no advisor tool.
+or publish anything. This profile has no advisor tool. The child title,
+opening message and corrections use fixed wording, never the complaint.
 
 Only the reporting fork can index its inherited evidence and prepare a
 short, paraphrased case. It gets neither shell nor general file or messaging
@@ -40,6 +41,14 @@ can run a test or write a fixture without authorizing a product change.
 Old `execute_outcome` calls still count for pending work and Git records,
 but are not an alternative way to start work.
 
+For a background `execute`, supply `title` (up to 64 characters) and
+`assignment` (one line, up to 200) for T3. For example, **Recover qq-relay** /
+“Compare the earlier messaging system with T3 and identify what to reuse.”
+Put the exact brief in `outcome`. The display fields are written separately,
+not extracted from the brief. Keep private details out of them. This separates
+child presentation from worker input; it does not hide the original tool
+arguments, tool activity or streamed output from T3.
+
 `execute` takes the projected active branch before the unresolved
 call, including compaction, edits, images and the current prompt. It checks
 T3 capabilities and requests the same Pi instance, model and thinking level.
@@ -49,11 +58,16 @@ when waiting. T3 owns cancellation and completion, including failure while
 the architect is busy. No Pi follow-up, timer or completion poll is used.
 
 The [handoff](handoff.ts) lives under the private Pi directory in
-`requests/<uuid>/`. The task prompt carries only a reference and MAC. The
+`requests/<uuid>/`. The launcher routes by T3's app-owned task ID. Its
+`clientRequestId` binds the request and a hash of the snapshot MAC. The
 parent signs a grant after T3 identifies the child. The [child](worker.ts)
-checks the T3 thread, task, parent, checkout, route, signed snapshot and
-single-use claim before activating the task’s tools. Only ordinary work
-gets read, grep, find, ls, edit, write and guarded bash. Each call rechecks authority. The bash spawn hook removes
+checks the original run's opening message and sender, thread, task, parent,
+checkout, route, signed snapshot and single-use claim before activating the
+task’s tools. Display text never grants authority. Old parents and pending
+jobs retain the signed `QQ-EXEC` / `QQ-STEER` protocol until they drain.
+
+Only ordinary work gets read, grep, find, ls, edit, write and guarded bash.
+Each call rechecks authority. The bash spawn hook removes
 T3 MCP variables and passes the literal command to `qq-job --shell-command`
 once. Validation, permission hooks and command cards see the original call.
 On infer1, both Bash and the primary's guarded controls use Linux `setpriv`
@@ -79,9 +93,11 @@ oversized initial request or guarantee that a summary fits.
 
 Answer side questions normally. Use `control_outcome` with the returned ID:
 
-* `steer`: send a correction to the bound thread. This invalidates the old
-  revision before transmission. The worker needs a check after consuming
-  the correction. Failed steering revokes the grant even if the result
+* `steer`: send the exact `instruction` to the bound worker. Optionally
+  give a safe one-line `summary` for T3, otherwise a generic notice appears.
+  Saving the signed revision invalidates the old result before transmission.
+  The worker matches T3's sender, run and unique message ID and needs a new
+  check after consuming it. Failed steering revokes the grant even if the result
   reached the queue before the steer could be sent.
 * `cancel`: revoke and ask T3 to cancel the task. Use this on conflicting
   scope, stop, or to close an interrupted/failed attempt after reconciliation.
@@ -141,7 +157,11 @@ SDK suite covers the restricted path, projected history and existing records.
 It also kills disposable Pi and T3 processes during execution, after a
 receipt and mid-review, then reopens the same database and sessions.
 The reporting fixtures use a disposable inbox and exercise storage, replay,
-failed submissions and cancellation.
+failed submissions and cancellation. For a focused check without submission,
+run `run.py steer issue-preview bad-copy wrong-opener wrong-send claimed snapshot`.
+It reads T3's stored thread titles, task prompts, messages and mobile feed
+items, verifies the worker received the private text, and stops the report
+before preparation.
 
 `--compact` reruns the history case with a long inherited conversation and
 a synthetic token meter. The fixture cancels the first cut, then lets Pi

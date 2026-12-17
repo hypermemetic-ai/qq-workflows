@@ -153,6 +153,41 @@ def records(thread, kind):
     return [r[2:] for r in events() if r[:2] == [thread,kind]]
 
 
+def presentation(parent, child, mode):
+    # Check what T3 persists for the thread list, task card and mobile feed,
+    # not just Pi's transformed input or the arguments sent to the MCP tool.
+    [(title, task_title, prompt)] = db.execute("""
+        SELECT json_extract(c.payload_json,'$.title'), json_extract(s.payload_json,'$.title'),
+               json_extract(s.payload_json,'$.prompt')
+        FROM orchestration_v2_projection_threads c JOIN orchestration_v2_projection_subagents s
+          ON c.thread_id=s.child_thread_id WHERE s.thread_id=? AND c.thread_id=?""", (parent,child))
+    [(card_title, card_prompt)] = db.execute("""SELECT json_extract(payload_json,'$.title'), json_extract(payload_json,'$.prompt')
+        FROM orchestration_v2_projection_turn_items WHERE thread_id=? AND json_extract(payload_json,'$.type')='subagent'
+          AND json_extract(payload_json,'$.childThreadId')=?""", (parent,child))
+    messages = [json.loads(row) for row, in db.execute("""SELECT i.payload_json
+        FROM orchestration_v2_projection_turn_items i JOIN orchestration_v2_projection_runs r
+          ON i.run_id=r.run_id AND i.thread_id=r.thread_id WHERE i.thread_id=? AND r.ordinal=1
+          AND json_extract(i.payload_json,'$.type')='user_message' ORDER BY i.ordinal""", (child,))]
+    if mode.startswith('issue-'):
+        expected = ('Report a workflow issue', 'Check the evidence and file one private workflow report if supported.')
+    else:
+        expected = ('Recover qq-relay', 'Compare the earlier messaging system with T3 and identify what to reuse.')
+    assert title == task_title and (title,prompt) == (card_title,card_prompt) == expected
+    assert messages[0]['text'] == prompt and messages[0]['inputIntent'] == 'turn_start'
+    for m in messages:
+        assert m['senderThreadId'] == parent and m['createdBy'] == 'agent'
+        [(stored,)] = db.execute("""SELECT json_extract(payload_json,'$.text')
+            FROM orchestration_v2_projection_messages WHERE thread_id=? AND message_id=?""", (child,m['messageId']))
+        assert stored == m['text']
+    if mode in ('steer', 'history', 'issue-steer', 'issue-preview', 'wrong-send'):
+        correction = ('Recheck the evidence for this private report.' if mode.startswith('issue-') else
+                      'Apply the revised instructions and check the result again.' if mode == 'history' else
+                      'Compare against the earlier source.')
+        assert len(messages) == 2 and messages[1]['inputIntent'] == 'steer'
+        assert messages[1]['text'] == 'Correction 1: ' + correction
+        print('T3 stored:', title, [m['text'] for m in messages], flush=True)
+
+
 def verify_compaction(child, folder, receipt, job):
     snapshot = json.loads((folder/'snapshot').read_text().split('\n',1)[1])
     history = json.dumps(snapshot['history'], ensure_ascii=False, separators=(',',':')).encode()
@@ -217,6 +252,15 @@ def report_case(mode, parent, child, folder, go, send):
     grant = json.loads((folder/'grant').read_text().split('\n',1)[1])
     cfg = support.registry(home/'.t3')
     assert grant['inbox'] == cfg['inbox']
+    if mode == 'issue-preview':
+        send('STEER')
+        wait(lambda: records(parent,'steered'))
+        go.touch()
+        wait(lambda: records(child,'corrected'))
+        send()
+        wait(lambda: states(child)==['interrupted'])
+        assert not (folder/'result-1').exists() and not records(child,'prepared')
+        return parent,child,mode
     if mode in ('issue-stop','issue-prepared-stop'):
         if mode == 'issue-prepared-stop':
             go.touch()
@@ -280,6 +324,8 @@ def case(mode):
         (home/'hold-receipt').touch()
     if mode == 'snapshot':
         (home/'damage-snapshot').touch()
+    if mode in ('wrong-opener','claimed','wrong-send'):
+        (home/mode).touch()
     initial = 'BEGIN-CANARY:'+mode
     parent = json.loads(run(binary,'thread','start','.','SETUP' if mode=='history' else initial,
                             '--provider','piWorkflows','--model','openai-codex/gpt-6.3-astra','--json'))['threadId']
@@ -294,6 +340,10 @@ def case(mode):
         wait(lambda: records(parent,'held'))
         register(parent if mode=='issue-self' else inbox)
         (home/('go-'+parent)).touch()
+    if mode == 'bad-copy':
+        wait(lambda: records(parent,'bad-copy') and states(parent) == ['completed'])
+        assert not records(parent,'delegated')
+        return parent,None,mode
     if mode in ('no-retry','stop-before'):
         if mode == 'stop-before':
             wait(lambda: records(parent,'held'))
@@ -336,9 +386,9 @@ def case(mode):
         assert records(child,'card') == [['hold']]
     else:
         wait(lambda: records(child,'held'))
-    if mode == 'snapshot':
+    if mode in ('snapshot','wrong-opener','claimed'):
         assert records(child,'denied') and not records(child,'inherited')
-        (home/'damage-snapshot').unlink()
+        (home/('damage-snapshot' if mode == 'snapshot' else mode)).unlink()
     else:
         assert records(child,'inherited') == [[mode]]
 
@@ -442,9 +492,11 @@ def case(mode):
             run('git','--git-dir',gitdir,'--work-tree',work,'add','second')
             (work/'tools').mkdir(exist_ok=True)
             shutil.copy(src.parent.parent/'change_record.py',work/'tools')
-        if mode in ('steer','history'):
+        if mode in ('steer','history','wrong-send'):
             send('STEER')
             wait(lambda: records(parent,'steered'))
+            if mode == 'wrong-send':
+                (home/mode).unlink()
         busy = mode in ('busy','tamper','missing','queued-stop','queue-reopen','late')
         if busy:
             send('LATE' if mode == 'late' else 'BUSY')
@@ -515,8 +567,11 @@ def case(mode):
             assert records(child,'corrected') and not (work/'stale').exists()
         if mode in ('write','unchecked'):
             assert (work/('output-'+mode)).read_text() == 'worker-only'
+        if mode == 'wrong-send':
+            assert records(child,'denied') and not records(child,'corrected') and not (folder/'result-1').exists()
         if mode in ('identity','queued-owner','restart-wake','late','server','server-result','server-tool',
-                    'death','death-tool','fail','tamper','missing','revoke','snapshot','unchecked'):
+                    'death','death-tool','fail','tamper','missing','revoke','snapshot','unchecked',
+                    'wrong-opener','claimed','wrong-send'):
             assert records(parent,'rejected') and not records(parent,'returned')
             if mode == 'revoke':
                 assert not (folder/'result-0').exists()
@@ -586,6 +641,7 @@ with (home/'server.log').open('wb') as log:
                                    '--model','openai-codex/gpt-6.3-astra','--json'))['threadId']
             wait(lambda: states(inbox)==['completed'])
             cfg = register(inbox)
+        if not sys.argv[1:] or any(x.startswith('issue-') and x != 'issue-preview' for x in sys.argv[1:]):
             # Initialize the same receiving journal the deployed timer uses.
             env_id = cfg['environmentId']
             packet = dict(id=reports['identity'](env_id,'fixture','test'), thread='fixture',
@@ -594,7 +650,7 @@ with (home/'server.log').open('wb') as log:
         cases = sys.argv[1:] or ['stop','tool','cancel','wake','steer','fail','busy','tamper','missing','queued-stop','revoke','snapshot','write','unchecked',
             'repeat','late','stop-reopen','queue-reopen','parent-death','legacy-parent','death','death-tool','server','server-result','server-tool',
             'identity','queued-owner','duplicate','wake-stop','restart-wake','publication','overlap','no-retry','stop-before',
-            'route-disabled','route-missing','route-wrong','route-effort',
+            'route-disabled','route-missing','route-wrong','route-effort','bad-copy','claimed','wrong-opener','wrong-send','issue-preview',
             'issue-file','issue-self','issue-stop','issue-cancel','issue-prepared-stop','issue-steer','issue-quote','issue-index','issue-raw','issue-unchecked',
             'issue-moved','issue-recurse','issue-write','history']
         results = []
@@ -609,9 +665,10 @@ with (home/'server.log').open('wb') as log:
         for p,c,k in results:
             if c is None:
                 continue
-            stopped = k in ('stop','tool','cancel','queued-stop','stop-reopen','queue-reopen','issue-stop','issue-cancel','issue-prepared-stop')
+            presentation(p,c,k)
+            stopped = k in ('stop','tool','cancel','queued-stop','stop-reopen','queue-reopen','issue-stop','issue-cancel','issue-prepared-stop','issue-preview')
             assert len(records(p,'wake')) == int(not stopped), k
-            if stopped and k not in ('queued-stop','queue-reopen','issue-prepared-stop'):
+            if stopped and k not in ('queued-stop','queue-reopen','issue-prepared-stop','issue-preview'):
                 assert not records(c,'released')
         print('PASS')
     except Exception:

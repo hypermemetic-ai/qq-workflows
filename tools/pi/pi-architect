@@ -57,7 +57,7 @@ def verify_session(extension):
                    AND deleted_at IS NULL AND archived_at IS NULL LIMIT 2
             """, (thread, project, PROVIDER + "/" + MODEL)).fetchall()
             task = db.execute("""
-                SELECT json_extract(payload_json,'$.prompt')
+                SELECT subagent_id, json_extract(payload_json,'$.prompt')
                   FROM orchestration_v2_projection_subagents
                  WHERE child_thread_id=? AND provider_instance_id='piWorkflows'
                    AND origin='app_owned' AND driver='pi' LIMIT 2
@@ -75,11 +75,17 @@ def verify_session(extension):
             == (root / ".git").resolve(), "wrong checkout.")
     env.pop("QQ_PI_REQUEST", None)
     if rows[0][2] == "subagent" and len(task) == 1:
-        match = re.fullmatch(r"QQ-EXEC:([a-f0-9-]{36}):[a-f0-9]{64}", task[0][0] or "")
-        if match:
-            # Routing only. No workspace tool until the extension verifies
-            # the private single-use grant and rechecks the task projection.
-            env["QQ_PI_REQUEST"] = match[1]
+        # T3 embeds delegate_task's clientRequestId in the app-owned node ID.
+        # Only old parents sent bare UUIDs with a matching legacy envelope.
+        # Routing never grants tools; the worker verifies the signed handoff.
+        node, prompt = task[0]
+        uuid = r"[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}"
+        key = node.partition("%3Adelegate-task%3A")[2]
+        current = re.fullmatch(rf"qq-exec-({uuid})-[a-f0-9]{{64}}", key)
+        if current:
+            env["QQ_PI_REQUEST"] = current[1]
+        elif re.fullmatch(uuid, key) and re.fullmatch(rf"QQ-EXEC:{key}:[a-f0-9]{{64}}", prompt or ""):
+            env["QQ_PI_REQUEST"] = key
     return not task and rows[0][2] != "subagent" and not rows[0][3]
 
 

@@ -56,10 +56,20 @@ export type Grant = Snapshot["refs"] & {
   taskId: string;
   childThreadId: string;
   prompt: string;
+  // Absent only on grants from parents that put the snapshot tag in the prompt.
+  presentation?: { title: string; snapshotHash: string };
   status: "dispatched";
   effort: Snapshot["effort"];
 };
-export type Correction = { revision: number; instruction: string; owner: string };
+export type Correction = {
+  revision: number;
+  instruction: string;
+  owner: string;
+  message?: string;
+};
+// Bind the private snapshot to T3 independently of the local grant. Only
+// a one-way digest of its MAC goes into the idempotency key, never the MAC.
+export const taskKey = (request: string, digest: string) => `qq-exec-${request}-${digest}`;
 export type Receipt = Omit<Grant, "status"> & {
   status: "returned";
   revision: number;
@@ -84,8 +94,8 @@ export function traceHash(path: string) {
   }
 }
 
-// A pointer in a prompt is never a capability. The signed grant is published
-// only after dispatch returns the actual app-owned task and child identifiers.
+// The signed grant is published only after dispatch returns the actual
+// app-owned task and child identifiers. No visible text is a capability.
 export class Handoff {
   readonly dir: string;
   readonly id: string;
@@ -124,12 +134,15 @@ export class Handoff {
     this.once(name, tag + "\n" + body);
     return tag;
   }
-  read<T>(name: string, expected?: string): T {
+  readSigned<T>(name: string) {
     const data = this.bytes(name).toString(),
       tag = data.slice(0, 64),
       body = data.slice(65);
-    requireOk(tag === this.sign(name, body) && (!expected || tag === expected));
-    return JSON.parse(body);
+    requireOk(tag === this.sign(name, body));
+    return { value: JSON.parse(body) as T, tag };
+  }
+  read<T>(name: string): T {
+    return this.readSigned<T>(name).value;
   }
   revoke() {
     if (!existsSync(join(this.dir, "revoked"))) this.once("revoked", "");
@@ -144,11 +157,38 @@ export class Handoff {
   }
 }
 
+function projections() {
+  const home = process.env.T3CODE_HOME || join(homedir(), ".t3");
+  return new DatabaseSync(join(home, "userdata/statev2.sqlite"), { readOnly: true });
+}
+
+// Pi RPC carries text, not message IDs. Bind the signed display copy to
+// T3's original run and sender, using the run's opener or the unique send ID.
+export function verifyMessage(grant: Grant, delivery?: { message: string; clientRequestId: string }) {
+  const db = projections();
+  try {
+    const identity = delivery
+      ? "m.message_id GLOB 'message:mcp:*:thread-send:' || ?"
+      : "m.message_id=json_extract(r.payload_json,'$.userMessageId')";
+    const row = db.prepare(`SELECT 1 FROM orchestration_v2_projection_messages m
+      JOIN orchestration_v2_projection_runs r ON r.run_id=m.run_id AND r.thread_id=m.thread_id
+      WHERE r.thread_id=? AND r.ordinal=1 AND r.status='running' AND m.role='user'
+        AND json_extract(m.payload_json,'$.createdBy')='agent'
+        AND json_extract(m.payload_json,'$.creationSource')='mcp'
+        AND json_extract(m.payload_json,'$.senderThreadId')=?
+        AND json_extract(m.payload_json,'$.text')=? AND ${identity}`)
+      .get(grant.childThreadId, grant.thread, delivery?.message ?? grant.prompt,
+        ...(delivery ? [delivery.clientRequestId] : []));
+    requireOk(row, "Unverified T3 input.");
+  } finally {
+    db.close();
+  }
+}
+
 // Do not authorize from prompt text, a CLI argument or cached MCP output.
 // Re-check the running projection on each worker tool and on acceptance.
 export function projection(grant: Grant, notification?: string) {
-  const home = process.env.T3CODE_HOME || join(homedir(), ".t3");
-  const db = new DatabaseSync(join(home, "userdata/statev2.sqlite"), { readOnly: true });
+  const db = projections();
   try {
     const row = db
       .prepare(`SELECT s.payload_json AS task, c.payload_json AS child, r.status AS parentStatus,
@@ -191,6 +231,7 @@ export function projection(grant: Grant, notification?: string) {
     requireOk(row, "No matching projection");
     const task = JSON.parse(String(row.task)),
       child = JSON.parse(String(row.child));
+    const key = grant.presentation ? taskKey(grant.request, grant.presentation.snapshotHash) : grant.request;
     const selected = (choice: any) =>
       choice?.instanceId === instance &&
       choice.model === model &&
@@ -213,7 +254,8 @@ export function projection(grant: Grant, notification?: string) {
         child.lineage.relationshipToParent === "subagent" &&
         child.forkedFrom?.nodeId === task.id &&
         child.id === grant.childThreadId &&
-        task.id.endsWith(encodeURIComponent(":" + grant.request)) &&
+        (!grant.presentation || task.title === grant.presentation.title) &&
+        task.id.endsWith(encodeURIComponent(":delegate-task:" + key)) &&
         task.completionWake === "always",
       "Mismatched task projection",
     );

@@ -39,7 +39,8 @@ export async function testBridge({open,tool,text,set}) {
   const observed = [];
   const script = [tool(read,{}),tool(alias,{}),tool(other,{}),
     tool("execute_outcome",{outcome:"Retired name must not dispatch"}),
-    tool(prefix+"pull_request_create",{}),tool(prefix+"pull_request_merge",{}),tool("execute",{outcome:"Try a forbidden tool"}),
+    tool(prefix+"pull_request_create",{}),tool(prefix+"pull_request_merge",{}),tool("execute",{
+      title:"Check permissions",assignment:"Verify the approved tool list.",outcome:"Try a forbidden tool"}),
     text("finished")];
   set(async messages => {
     observed.push(getCurrentTools(messages).map(t=>t.name));
