@@ -36,6 +36,9 @@ console.log("checked");
   let count = 0;
   for (const [kind,script] of Object.entries(cases)) {
     const manager=SessionManager.create(process.cwd(),join(home,"sessions"));
+    // Older primary sessions can replay tools in incremental system messages.
+    if (kind==="resume") manager.appendMessage({role:"system",timestamp:0,content:"Prior profile.",
+      toolsAdded:["execute", "execute_outcome"].map(name=>({name,description:"Old",parameters:{type:"object",properties:{outcome:{type:"string"}}}}))});
     // A retired session can contain hidden reminders as well as state.
     const owner=manager.appendMessage({role:"user",content:"old request",timestamp:Date.now()});
     const legacy={owner,state:kind==="blocked"?"blocked":"active",objective:"legacy objective",next:"legacy test"};
@@ -76,6 +79,8 @@ console.log("checked");
       assert.match(JSON.stringify(trace.messages),/keep other notes/);
       if (trace.tools.includes("execute")) {
         assert.deepEqual(trace.tools,["execute","qq_record"]);
+        const declared = trace.messages.flatMap(m => m.toolsAdded ?? []).filter(t=>t.name.startsWith("execute"));
+        assert.deepEqual(declared.map(t=>t.parameters.required), [["task"]]);
       } else assert.ok(!trace.tools.some(t=>t.startsWith("qq_")));
     }
     assert.equal(!!errors.length,["retired","worker","advice","reporting","unreviewed"].includes(kind),kind);

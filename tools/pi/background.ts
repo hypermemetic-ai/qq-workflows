@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { ExtensionAPI, ExtensionContext, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { ignoreRetiredReminders, legacyOperation, operation, project, report, standardPayload } from "./execution.ts";
+import { assignment, displayLine, executeInput, filterRetired, legacyOperation, operation, project, report, standardPayload, type Task } from "./execution.ts";
 import {
   Handoff,
   hash,
@@ -29,13 +29,6 @@ const isDispatch = (name: string) => name === operation || name === legacyOperat
 const isExecutionControl = (name: string) => isDispatch(name) || name === control;
 const text = (text: string) => ({ type: "text" as const, text });
 const reply = (body: string, details: unknown) => ({ content: [text(body)], details });
-
-// Never derive display text by truncating the private brief or transcript.
-function displayLine(value: string, brief: string) {
-  const line = value.trim();
-  if (/[\p{Cc}\p{Zl}\p{Zp}]|QQ-(?:EXEC|STEER):|```|Bearer\s|-----BEGIN |\b(?:sk-|ghp_)\S{12}/iu.test(value)) return;
-  if (line && !line.includes(brief.trim())) return line;
-}
 
 // One writer at a time. Reconstruct only from successful calls on this branch.
 export function pending(ctx: ExtensionContext) {
@@ -148,7 +141,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
   const nested = new Map<string, string>();
   let discovered = false,
     launching = false;
-  ignoreRetiredReminders(pi);
+  filterRetired(pi);
   pi.on("session_start", () => pi.setActiveTools(exposed));
   // Tool results in a single assistant batch may not be visible to siblings.
   pi.on("turn_end", () => {
@@ -247,17 +240,11 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
     exposure: "model-only",
     executionMode: "sequential",
     description:
-      "Investigate or implement one checked outcome in the background with this conversation. Include the comparison and limits. T3 delivers the result. Do not poll or wait. End the turn if nothing else needs doing.",
-    parameters: Type.Object({
-      title: Type.String({ minLength: 1, maxLength: 64, description: "Short, specific T3 title, e.g. Recover qq-relay. No private details." }),
-      assignment: Type.String({ minLength: 1, maxLength: 200, description: "First message visible in T3. Summarize the task in one sentence without private details." }),
-      outcome: Type.String({ minLength: 1, description: "Full worker instructions, comparison and limits. Not the T3 opening message." }),
-    }),
+      "Investigate or implement one task in the background. T3 delivers the checked result. Do not poll or wait. End the turn if nothing else needs doing.",
+    ...executeInput,
     prepareLoadout: () => ({ hiddenDeclarations: [legacyOperation, "qq_advisor"] }),
-    async execute(call, { title, assignment, outcome }, signal, _update, ctx) {
-      const heading = displayLine(title, outcome), prompt = displayLine(assignment, outcome);
-      requireOk(heading && prompt, "Use a separate, single-line T3 summary without private details.");
-      return dispatch(operation, call, outcome, heading, prompt, signal, ctx);
+    async execute(call, input, signal, _update, ctx) {
+      return dispatch(call, input, signal, ctx);
     },
   });
   pi.registerTool({
@@ -268,16 +255,19 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
     description: "Start an inherited background fork to document one observed process failure in the private Workflows inbox. Give a one-sentence description. No repair or publication. T3 delivers the receipt.",
     parameters: Type.Object({ issue: Type.String({ minLength: 1, maxLength: 500 }) }),
     async execute(call, { issue }, signal, _update, ctx) {
-      return dispatch(report, call, issue, "Report a workflow issue",
-        "Check the evidence and file one private workflow report if supported.", signal, ctx);
+      return dispatch(call, { issue }, signal, ctx);
     },
   });
-  async function dispatch(name: string, call: string, outcome: string, title: string, prompt: string,
+  async function dispatch(call: string, input: Task | { issue: string },
                           signal: AbortSignal | undefined, ctx: ExtensionToolContext) {
     const selected = stable(ctx, signal);
     requireOk(!launching && !pending(ctx), "Review or cancel the outstanding execution first.");
-    const { refs, history } = project(ctx, call, name);
-    const purpose = name === report ? { inbox: destination(selected.project) } : {};
+    const reporting = "issue" in input;
+    const { refs, history, raw } = project(ctx, call, reporting ? report : operation);
+    const { title, prompt, outcome } = reporting
+      ? { title: "Report a workflow issue", prompt: "Check the evidence and file one private workflow report if supported.", outcome: input.issue }
+      : assignment(input, raw);
+    const purpose = reporting ? { inbox: destination(selected.project) } : {};
     launching = true;
     const store = new Handoff(undefined, true);
     try {

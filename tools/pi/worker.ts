@@ -2,9 +2,10 @@
 import { accessSync, constants, statSync } from "node:fs";
 import { delimiter, isAbsolute, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ExtensionAPI, ExtensionContext, SessionManager } from "@earendil-works/pi-coding-agent";
 import { reporter, reporting, reportTools } from "./report.ts";
-import { createTrace, guardedBash, ordinary, standardPayload, summary } from "./execution.ts";
+import { createTrace, direction, directionRule, guardedBash, ordinary, standardPayload, summary } from "./execution.ts";
 import {
   Handoff,
   hash,
@@ -55,7 +56,7 @@ export default function worker(pi: ExtensionAPI, request: string) {
   // Only a correction actually inserted into this child's context can
   // authorize another tool. A queued steer does not ratify the old answer.
   const pending = new Map<string, Correction>();
-  const instructions: Snapshot["history"] = [];
+  const instructions: { raw: AgentMessage; text: string }[] = [];
   function authorized(ctx: ExtensionContext) {
     store.current();
     requireOk(
@@ -148,28 +149,40 @@ export default function worker(pi: ExtensionAPI, request: string) {
     if (trace && !denied)
       return {
         systemPrompt:
-          snapshot.system +
+          snapshot.system + directionRule +
           (issue ? reporting : "\nThis is the execution part of the task. Use only the supplied tools within existing permissions. " +
           "Bash runs inside qq-job automatically. Do not nest it. Do not publish. Verify the result and return evidence and limits under 2200 characters."),
       };
   });
-  // Pi builds its cut from the child journal, before the context hook adds
-  // the inherited prefix. Feed that prefix to the first native summary too.
-  // Preserve Pi's own split-turn boundary, retry path and retained tool pairs.
+  // Label only the child's applied directions, never matching prose in
+  // inherited dialogue, checkpoints or tool results. Keep both journals raw.
+  function attributed(messages: AgentMessage[]) {
+    return messages.map(m => {
+      if (m.role !== "user") return m;
+      const instruction = instructions.find(i => isDeepStrictEqual(i.raw, m));
+      return instruction ? { ...m, content: instruction.text } : m;
+    });
+  }
+  // Native compaction bypasses context and may summarize a split turn separately.
   pi.on("session_before_compact", ({ preparation }) => {
-    if (trace && !denied && preparation.previousSummary === undefined) {
+    if (!trace || denied) return { cancel: true };
+    preparation.messagesToSummarize = attributed(preparation.messagesToSummarize);
+    preparation.turnPrefixMessages = attributed(preparation.turnPrefixMessages);
+    if (preparation.previousSummary === undefined)
       preparation.messagesToSummarize = [...structuredClone(snapshot.history), ...preparation.messagesToSummarize];
-    }
   });
   pi.on("context", ({ messages }) => {
-    if (!trace || denied) return;
+    // A resumed process cannot reclaim a worker. Don't replay its raw
+    // journal as owner input alongside the denial.
+    if (!trace || denied)
+      return { messages: messages.at(-1)?.role === "user" ? messages.slice(-1) : attributed(messages) };
     // A cancelled or failed cut leaves the projection (and cache prefix)
     // unchanged. After a committed cut restore only the instructions it took.
     const [first, ...tail] = messages;
     if (first?.role !== "compactionSummary")
-      return { messages: [...structuredClone(snapshot.history), ...messages] };
-    const missing = instructions.filter((m) => !tail.some((n) => n.role === "user" && isDeepStrictEqual(m, n)));
-    return { messages: [first, ...structuredClone(missing), ...tail] };
+      return { messages: [...structuredClone(snapshot.history), ...attributed(messages)] };
+    const missing = instructions.map(i => i.raw).filter(m => !tail.some(n => n.role === "user" && isDeepStrictEqual(m, n)));
+    return { messages: [first, ...attributed([...missing, ...tail])] };
   });
   pi.on("tool_call", (e, ctx) => {
     try {
@@ -188,10 +201,11 @@ export default function worker(pi: ExtensionAPI, request: string) {
   pi.on("message_end", ({ message: m }, ctx) => {
     if (!trace || (m.role !== "user" && m.role !== "assistant" && m.role !== "toolResult")) return;
     if (m.role === "user") {
-      if (!denied) instructions.push(structuredClone(m));
       const text =
         typeof m.content === "string" ? m.content : m.content.map((c) => (c.type === "text" ? c.text : "")).join("");
       const change = pending.get(text);
+      if (!denied && (change || (!instructions.length && text === snapshot.outcome)))
+        instructions.push({ raw: structuredClone(m), text: direction(text, !!change) });
       if (change) {
         pending.delete(text);
         revision = change.revision;
