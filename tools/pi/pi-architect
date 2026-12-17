@@ -1,0 +1,114 @@
+#!/usr/bin/python3 -I
+"""The Pi commands issued by T3 on infer1. Reject unknown invocation shapes."""
+from contextlib import closing
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+
+HERE = Path(__file__).resolve().parent
+HOME = Path.home()
+T3 = Path(os.environ.get("T3CODE_HOME") or HOME / ".t3")
+BASE = HOME / ".local/share/qq-workflows/pi"
+PI = BASE / "runtime/1.10.0/node_modules/.bin/pi"
+PROVIDER, MODEL = "openai-codex", "gpt-6.3-astra"
+
+
+def require(condition, message):
+    if not condition:
+        raise SystemExit("Pi Workflows: " + message)
+
+
+def checked(*cmd):
+    try:
+        return subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL,
+                                      stdin=subprocess.DEVNULL, timeout=6).strip()
+    except (OSError, subprocess.SubprocessError):
+        raise SystemExit("Pi Workflows: cannot verify local project or session.") from None
+
+
+def verify_session(extension):
+    env = os.environ
+    expected = T3 / "caches/pi-t3-mcp-extension.ts"
+    require(extension == env.get("T3_PI_MCP_EXTENSION_PATH") == str(expected)
+            and expected.is_file() and expected.resolve() == expected,
+            "missing T3 permission bridge.")
+    thread = env.get("T3CODE_THREAD_ID")
+    project = env.get("QQ_PI_PROJECT_ID")
+    require(thread and project, "missing T3 project or thread.")
+    # The Pi bridge provides no project id. T3's CLI opens a new full-access
+    # MCP session for thread show, even at zero messages. Read only this row.
+    uri = (T3 / "userdata/statev2.sqlite").resolve().as_uri() + "?mode=ro"
+    try:
+        with closing(sqlite3.connect(uri, uri=True, timeout=1)) as db:
+            rows = db.execute("""
+                SELECT runtime_mode, json_extract(payload_json,'$.worktreePath'),
+                       json_extract(payload_json,'$.lineage.relationshipToParent'),
+                       json_extract(payload_json,'$.delegatedFrom') IS NOT NULL
+                  FROM orchestration_v2_projection_threads
+                 WHERE thread_id=? AND project_id=?
+                   AND json_extract(payload_json,'$.id')=thread_id
+                   AND json_extract(payload_json,'$.projectId')=project_id
+                   AND provider_instance_id='piWorkflows'
+                   AND json_extract(payload_json,'$.modelSelection.instanceId')=provider_instance_id
+                   AND json_extract(payload_json,'$.modelSelection.model')=?
+                   AND deleted_at IS NULL AND archived_at IS NULL LIMIT 2
+            """, (thread, project, PROVIDER + "/" + MODEL)).fetchall()
+    except sqlite3.Error:
+        raise SystemExit("Pi Workflows: local thread metadata unavailable.") from None
+    require(len(rows) == 1 and rows[0][0] == env.get("T3_PI_RUNTIME_MODE")
+            and rows[0][0] in {"full-access", "auto-accept-edits", "approval-required"},
+            "T3 project or permission mismatch.")
+    root = HOME / "projects/qq-workflows"
+    cwd = Path.cwd()
+    require(cwd == Path(rows[0][1] or root)
+            and (cwd == root or cwd.parent == HOME / ".t3/worktrees/qq-workflows")
+            and Path(checked("git", "rev-parse", "--path-format=absolute", "--git-common-dir")).resolve()
+            == (root / ".git").resolve(), "wrong checkout.")
+    return rows[0][2] != "subagent" and not rows[0][3]
+
+
+def build(args):
+    env = os.environ
+    if args in (["--version"], ["auth", "check", "--provider", PROVIDER, "--json", "--no-refresh"]):
+        return args
+    require(args[:2] == ["--mode", "rpc"], "expected a T3 RPC invocation.")
+    effort = env.get("QQ_PI_EFFORT", "xhigh")
+    require(effort in ("high", "xhigh") and env.get("QQ_PI_PRIORITY", "0") in ("0", "1"),
+            "unsupported effort or service tier.")
+    common = ["--provider", PROVIDER, "--model", MODEL, "--thinking", effort, "--no-extensions",
+              "--no-mcp", "--no-skills", "--no-prompt-templates", "--no-themes"]
+    rest = args[2:]
+    probe = rest[:-1] if rest[-1:] == ["--no-approve"] else rest
+    if probe in (["--no-session", "--offline"], ["--no-session", "--offline", "--no-extensions", "--no-tools"]) or (
+            len(rest) == 5 and rest[:-1] == ["--offline", "--no-extensions", "--no-tools", "--fork"]
+            and Path(rest[-1]).is_absolute()):
+        return [*common, "--no-context-files", "--no-tools", *args]
+    if len(rest) == 4 and rest[0] == "--session" and Path(rest[1]).is_absolute():
+        rest = rest[2:]
+    require(len(rest) == 2 and rest[0] == "--extension", "unknown Pi launch flags.")
+    lead = verify_session(rest[1])
+    for guidance in (HOME / "projects/qq-agents/AGENTS.md", HERE / "PROFILE.md"):
+        require(guidance.is_file(), "missing Workflows instructions.")
+        common.extend(["--append-system-prompt", str(guidance)])
+    require((HERE / "execution.ts").is_file(), "incomplete extension installation.")
+    if lead and env.get("QQ_PI_WORKSPACE") == "1" and env["T3_PI_RUNTIME_MODE"] == "full-access":
+        for name in ("controls.ts", "t3-controls.ts"):
+            require((HERE / name).is_file(), "incomplete extension installation.")
+        # Load T3 through the primary's registration filter, never alongside it.
+        return [*common, "--no-builtin-tools", "--extension", str(HERE / "t3-controls.ts"), *args[:-2]]
+    env.pop("QQ_PI_WORKSPACE", None)
+    env["QQ_PI_INPUTS"] = '["docs/execution.md","tools/pi/PROFILE.md"]'
+    return [*common, "--extension", str(HERE / "execution.ts"), "--no-builtin-tools",
+            "--exclude-tools", "mcp__*", *args]
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    for key in list(os.environ):
+        if key.startswith(("PI_", "OPENAI_")):
+            del os.environ[key]
+    os.environ["PI_OFFLINE"] = "1"  # Prevent startup updates, not inference.
+    os.environ["PI_CODING_AGENT_DIR"] = str(BASE / "agent")
+    os.execv(PI, [str(PI), *build(sys.argv[1:])])

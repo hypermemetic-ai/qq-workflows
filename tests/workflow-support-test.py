@@ -487,6 +487,58 @@ class Support(unittest.TestCase):
         self.assertEqual([],support.architect_passages(self.home,self.db,"design","design-session",profile))
         self.assertEqual([passage],support.architect_passages(self.home,self.db,"design","next",profile))
 
+    def test_pi_advisor_follows_only_the_current_workflows_primary(self):
+        spec = importlib.util.spec_from_file_location("astra", path.with_name("astra_reply.py"))
+        astra = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(astra)
+        project = "f222c9ae-9138-4e9e-aed8-ac655b6ee144"
+        native = "/private/active.jsonl"
+        model = dict(instanceId="piWorkflows", model="openai-codex/gpt-6.3-astra")
+        ref = dict(driver="pi", nativeId=native, strength="strong")
+        instance = dict(driver="pi", enabled=True,
+                        config={"binaryPath":str(Path.home() / "projects/qq-workflows/tools/pi/pi-architect")},
+                        environment=[dict(name="QQ_PI_PROJECT_ID",value=project),
+                                     dict(name="QQ_PI_WORKSPACE",value="1")])
+        profile = {"projectAdvisors":{"scratchProject":"scratch","passages":[self.config["seats"]["a"][0]]}}
+        self.config["architectProfile"] = profile
+        (self.home / "workflow-support/registry.json").write_text(json.dumps(self.config))
+        (self.home / "userdata/settings.json").write_text(json.dumps({
+            "providerInstances":{"piWorkflows":instance,"other":instance}}))
+        self.db.executescript("""
+            ALTER TABLE orchestration_v2_projection_threads ADD COLUMN runtime_mode;
+            CREATE TABLE orchestration_v2_projection_runs(thread_id,run_id,ordinal,status);
+            INSERT INTO orchestration_v2_projection_runs VALUES('lead','run',1,'running');
+        """)
+        def bound(pid=project, name="piWorkflows", access="full-access", active=ref, **extra):
+            self.db.execute("DELETE FROM orchestration_v2_projection_threads WHERE thread_id='lead'")
+            self.db.execute("DELETE FROM orchestration_v2_projection_provider_threads WHERE thread_id='lead'")
+            self.db.execute("""INSERT INTO orchestration_v2_projection_threads
+                VALUES ('lead',NULL,?,'p',NULL,?,?,?)""",
+                (json.dumps({"modelSelection":model,**extra}), name, pid, access))
+            self.db.execute("""INSERT INTO orchestration_v2_projection_provider_threads
+                VALUES ('lead',?,'p',?)""", (json.dumps({"nativeThreadRef":active,"goal":None}),name))
+            self.db.commit()
+            return astra.CaseReporter.for_parent(self.home,"lead")
+        self.assertIsNone(bound(pid="other"))
+        self.assertIsNone(bound(name="other"))
+        self.assertIsNone(bound(access="approval-required"))
+        self.assertIsNone(bound(modelSelection=dict(model,model="default")))
+        self.assertIsNone(bound(lineage={"relationshipToParent":"subagent"}))
+        self.assertIsNone(bound(delegatedFrom={"threadId":"any"}))
+        self.assertIsNone(bound(active=dict(ref,strength="weak")))
+        self.assertTrue(bound().advice_only)
+        turn = {"thread":{"latestRunId":"run","activeRunId":"run"}}
+        with patch.dict(os.environ, QQ_PI_SESSION_FILE=native):
+            astra.verify_pi_turn(self.home,"lead",turn)
+            bound(active=dict(ref,nativeId="/private/new.jsonl"))
+            with self.assertRaisesRegex(RuntimeError,"superseded"):
+                astra.verify_pi_turn(self.home,"lead",turn)
+            bound()
+            self.db.execute("UPDATE orchestration_v2_projection_runs SET run_id='new',ordinal=2")
+            self.db.commit()
+            with self.assertRaisesRegex(RuntimeError,"superseded"):
+                astra.verify_pi_turn(self.home,"lead",turn)
+
     def test_private_advice_follows_only_registered_codex_leads(self):
         self.db.executescript("""
             INSERT INTO orchestration_v2_projection_threads

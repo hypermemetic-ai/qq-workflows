@@ -227,6 +227,26 @@ def architect_binding(home, db, thread, session, profile):
     projects = profile.get("projectAdvisors")
     if projects and (not row[2] or row[2] == projects["scratchProject"] or not row[3]):
         return None, []
+    if row[0] == "piWorkflows" or instance.get("driver") == "pi":
+        # Only the local pilot. The Pi driver uses a session file as its native id.
+        project = "f222c9ae-9138-4e9e-aed8-ac655b6ee144"
+        env = {v["name"]: v.get("value") for v in instance.get("environment", [])}
+        if (not projects or row[0] != "piWorkflows" or instance.get("driver") != "pi"
+                or instance.get("enabled") is not True or row[2] != project
+                or env.get("QQ_PI_PROJECT_ID") != project or env.get("QQ_PI_WORKSPACE") != "1"
+                or row[4] != "openai-codex/gpt-6.3-astra"
+                or instance.get("config", {}).get("binaryPath") != str(
+                    Path.home() / "projects/qq-workflows/tools/pi/pi-architect")):
+            return None, []
+        primary = db.execute("""
+            SELECT 1 FROM orchestration_v2_projection_threads t JOIN orchestration_v2_projection_provider_threads p
+              ON p.thread_id=t.thread_id AND p.provider_thread_id=t.active_provider_thread_id
+             WHERE t.thread_id=? AND t.runtime_mode='full-access'
+               AND json_extract(t.payload_json, '$.modelSelection.instanceId')=t.provider_instance_id
+               AND json_extract(p.payload_json, '$.nativeThreadRef.driver')='pi'
+               AND json_extract(p.payload_json, '$.nativeThreadRef.strength')='strong'
+        """, (thread,)).fetchone()
+        return ("advice", projects["passages"]) if primary else (None, [])
     if instance.get("driver") == "codex":
         if projects:
             return "advice", projects["passages"]

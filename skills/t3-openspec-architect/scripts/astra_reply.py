@@ -498,6 +498,27 @@ def projected_goal(db, thread):
     return goal
 
 
+def verify_pi_turn(home, thread, snapshot):
+    """An in-flight Pi answer belongs only to its original native session and run."""
+    if "QQ_PI_SESSION_FILE" not in os.environ:
+        return
+    source = os.environ["QQ_PI_SESSION_FILE"]
+    turn = snapshot["thread"] if snapshot else {}
+    run = turn.get("activeRunId")
+    if not source or not run or run != turn.get("latestRunId"):
+        raise RuntimeError("Pi advice requires a current run.")
+    support = sibling("workflow_support")
+    with support.database(home) as db:
+        db.execute("BEGIN")
+        row = support.active_parent(db, thread, source, {})
+        current = db.execute("""
+            SELECT run_id, status FROM orchestration_v2_projection_runs
+             WHERE thread_id=? ORDER BY ordinal DESC LIMIT 1
+        """, (thread,)).fetchone()
+    if not row or row[0] != "piWorkflows" or row[3] != source or current != (run, "running"):
+        raise RuntimeError("The requesting Pi session or run was superseded.")
+
+
 class CaseReporter:
     """The advisor can submit text only to this host's registered private route."""
     def __init__(self, home, thread, *, advice_only=False, lead_title=None, goal=None,
@@ -1118,6 +1139,7 @@ def main():
         advice = reporter is not None and reporter.advice_only
         if ((args.advise or args.finish) and not advice) or (advice and snapshot is None):
             raise RuntimeError("The private advisor needs a project architect and its owner history.")
+        verify_pi_turn(home, thread, snapshot)
         if advice:
             try:
                 reporter.observe()
@@ -1139,6 +1161,7 @@ def main():
             result = {**result, "private_advice": private}
             advice = False
         late = arrived_since(home, thread, snapshot)
+        verify_pi_turn(home, thread, snapshot)
         if late:
             result = {**result, "owner_wrote_while_this_was_written": late}
         if advice:

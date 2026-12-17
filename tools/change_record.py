@@ -221,6 +221,120 @@ def capture(thread, first=None, children=None, partial=False, reconciled=None):
     return dict(version=1, partial=partial, design=parent, work=jobs)
 
 
+def pi_payload(content):
+    body = [{"type": "text", "text": content}] if isinstance(content, str) else content
+    return sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()
+
+
+def pi_branch(path):
+    """Resolve Pi's active JSONL branch. Drop tool bodies, thoughts and images while indexing."""
+    require(path.is_absolute() and path.resolve() == path and path.suffix == ".jsonl",
+            "Expected a local absolute Pi transcript path")
+    rows, digest = {}, sha256()
+    with path.open("rb") as stream:
+        first = next(stream)
+        digest.update(first)
+        header = json.loads(first)
+        require(header["type"] == "session" and header["version"] == 3, "Unsupported Pi session")
+        for line in stream:
+            digest.update(line)
+            row = json.loads(line)
+            key = row["id"]
+            require(key not in rows and (row["parentId"] is None or row["parentId"] in rows),
+                    "Broken Pi session lineage")
+            msg = row["message"] if row["type"] == "message" else {}
+            body = msg.get("content") or []
+            # Keep only identifiers and fingerprints in the private index.
+            calls = [b for b in body if b.get("type") == "toolCall"] if msg.get("role") == "assistant" else []
+            rows[key] = dict(item=key, parent=row["parentId"], role=msg.get("role"),
+                             time=row["timestamp"], hash=sha256(line).hexdigest(),
+                             payload=pi_payload(body) if msg.get("role") == "user" else None,
+                             tasks={c["id"]: pi_payload(c["arguments"].get("outcome")) for c in calls
+                                    if c["name"] == "execute_outcome"},
+                             calls={c["id"]: c["name"] for c in calls}, stop=msg.get("stopReason"),
+                             tool=msg.get("toolName"), call=msg.get("toolCallId"), error=msg.get("isError"),
+                             details=msg.get("details") if msg.get("toolName") == "execute_outcome" else None,
+                             link=row.get("data") if row.get("customType") == "qq.execution" else None,
+                             edit=row.get("targetId") if row["type"] == "context_edit" else None)
+    branch = []
+    key = next(reversed(rows))
+    while key is not None:
+        branch.append(rows[key])
+        key = rows[key]["parent"]
+    return header, branch[::-1], digest.hexdigest()
+
+
+def pi_worker(ref, owner, start, task):
+    path = Path(ref["workerFile"])
+    require(path.parent == Path(ref["parentFile"]).parent / "execution", "Unexpected Pi work location")
+    header, rows, digest = pi_branch(path)
+    require(header["id"] == ref["worker"] and header["parentSession"] == ref["parentFile"]
+            and digest == ref["digest"], "Pi work identity or digest changed")
+    require(rows[-1]["link"] == {k: v for k, v in ref.items() if k != "digest"}
+            and rows[-1]["parent"] == ref["last"], "Unrelated Pi worker result")
+    at = next(i for i, r in enumerate(rows) if r["link"] == start)
+    require(any(r["role"] == "user" and r["payload"] == owner["payload"] for r in rows[:at]),
+            "Latest owner input missing from Pi worker")
+    work = rows[at+1:-1]
+    require(work and work[0]["role"] == "user" and work[0]["payload"] == task
+            and work[-1]["role"] == "assistant"
+            and work[-1]["stop"] == "stop" and not work[-1]["calls"], "Incomplete Pi execution")
+    calls = {}
+    checked = False
+    for row in work:
+        calls.update(row["calls"])
+        if row["role"] == "toolResult":
+            require(row["tool"] and calls.pop(row["call"], None) == row["tool"], "Unpaired Pi tool result")
+            checked = row["error"] is False and row["tool"] in {"read", "grep", "ls", "find", "bash"}
+    require(checked and not calls, "Missing final verification on Pi worker")
+    return dict(thread=header["id"], path=str(path), digest=digest, inherited=[owner["item"]],
+                call=ref["callEntry"], first=work[0]["item"], last=ref["last"], finished=True)
+
+
+def pi_capture(path, first=None):
+    require(str(path) == os.environ.get("QQ_PI_SESSION_FILE", str(path)), "Unexpected Pi session")
+    header, rows, _ = pi_branch(path)
+    require(not header.get("parentSession") and Path(header["cwd"]).resolve() == Path.cwd(),
+            "Expected the Pi architect session for this checkout")
+    require(os.environ.get("QQ_PI_SESSION_LEAF", rows[-1]["item"]) == rows[-1]["item"],
+            "Pi branch changed during recording")
+    owners = [r for r in rows if r["role"] == "user"]
+    require(owners, "No Pi owner turn")
+    first = first or owners[-1]["item"]
+    require(any(r["item"] == first for r in owners), "Unknown first design entry")
+    selected = rows[next(i for i, r in enumerate(rows) if r["item"] == first):]
+    require(not any(r["edit"] for r in selected), "Reconcile edited design history in a fresh turn")
+    jobs, events = [], []
+    latest = start = None
+    seen = {}
+    for row in selected:
+        if row["role"] == "user":
+            owner = row
+        if row["role"] in {"user", "assistant"}:
+            events.append({k: row[k] for k in ("role", "time", "item", "hash")})
+        if row["link"]:
+            latest = row["link"]
+            if latest["status"] == "started":
+                start = latest
+        if row["tool"] == "execute_outcome" and not row["error"]:
+            ref = row["details"]
+            require(start and ref and latest == ref and ref["status"] == "returned" and ref["owner"] == owner["item"]
+                    and ref["parentFile"] == str(path) and ref["parent"] == header["id"]
+                    and ref["call"] == row["call"], "Mismatched Pi delivery")
+            call = seen[ref["callEntry"]]
+            require(call["parent"] == ref["checkpoint"] and call["role"] == "assistant" and
+                    call["calls"].get(row["call"]) == "execute_outcome" and start["callEntry"] == call["item"],
+                    "Missing Pi dispatch")
+            jobs.append(pi_worker(ref, owner, start, call["tasks"][row["call"]]))
+            delivery = row
+            end = len(events)
+        seen[row["item"]] = row
+    require(jobs and latest == delivery["details"] and latest["owner"] == owner["item"],
+            "No delivered checked Pi work after the current owner input")
+    parent = dict(thread=header["id"], path=str(path), first=first, last=delivery["item"], events=events[:end])
+    return dict(version=1, harness="pi", partial=False, design=parent, work=jobs)
+
+
 def archive(record):
     raw = json.dumps(record, sort_keys=True, ensure_ascii=False, indent=2).encode() + b"\n"
     digest = sha256(raw).hexdigest()
@@ -263,12 +377,18 @@ def read(ref):
     return json.loads(raw)
 
 
-def check(ref, expected=None):
+def check(ref, expected=None, pi_session=None):
     record = read(ref)
     if expected is not None:
         require(record == expected, "The recorded change differs from the staged record")
     require(record["partial"] is False, "Test snapshot only")
     saved = record["design"]
+    if record.get("harness") == "pi":
+        path = Path(saved["path"])
+        require(not pi_session or path == pi_session, "Wrong Pi session")
+        require(record == pi_capture(path, saved["first"]), "Pi design or evidence changed")
+        return
+    require(not pi_session, "Expected a Pi record")
     live = design(saved["thread"], saved["events"][0]["turn"])
 
     def users(section):
@@ -295,6 +415,7 @@ def commit_change(record, digest, subject):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--pi-session", type=Path, help="Active Pi architect JSONL, using user entry IDs for --from")
     commands = parser.add_subparsers(required=True, dest="command")
     capture_args = argparse.ArgumentParser(add_help=False)
     capture_args.add_argument("--from", dest="first", help="First design turn UUID (default current turn)")
@@ -311,14 +432,19 @@ def main():
     verify.add_argument("check", nargs="?", default="HEAD", metavar="ref")
     args = parser.parse_args()
     if hasattr(args, "check"):
-        check(args.check)
+        check(args.check, pi_session=args.pi_session)
         print("Recorded owner messages match the local session")
     elif hasattr(args, "ref"):
         record = read(args.ref)
         print(json.dumps(record[args.section] if args.section else record, ensure_ascii=False, indent=2))
     else:
-        record = capture(os.environ["CODEX_THREAD_ID"], args.first, args.work,
-                         getattr(args, "partial", False), args.reconciled)
+        if args.pi_session:
+            require(not (args.work or args.reconciled or getattr(args, "partial", False)),
+                    "Pi takes only a complete, delivered execution from this branch")
+            record = pi_capture(args.pi_session, args.first)
+        else:
+            record = capture(os.environ["CODEX_THREAD_ID"], args.first, args.work,
+                             getattr(args, "partial", False), args.reconciled)
         digest = archive(record)
         trailer = TRAILER + ": " + digest
         if args.command == "capture":
