@@ -7,11 +7,13 @@ import { reporter, reporting, reportTools } from "./report.ts";
 import { createTrace, guardedBash, ordinary, standardPayload, summary } from "./execution.ts";
 import {
   Handoff,
+  hash,
   traceHash,
   projection,
   requireOk,
   route,
   thread,
+  verifyMessage,
   type Correction,
   type Grant,
   type Snapshot,
@@ -93,15 +95,16 @@ export default function worker(pi: ExtensionAPI, request: string) {
   pi.on("input", (e, ctx) => {
     try {
       store.current();
+      requireOk(e.source === "rpc" && !e.images?.length && !denied);
       if (!trace) {
         grant = store.read<Grant>("grant");
-        requireOk(
-          e.source === "rpc" &&
-            e.text.endsWith("\n\n" + grant.prompt) &&
-            grant.prompt.startsWith(`QQ-EXEC:${request}:`) &&
-            grant.childThreadId === thread(),
-        );
-        snapshot = store.read<Snapshot>("snapshot", grant.prompt.split(":")[2]);
+        requireOk(grant.childThreadId === thread() && grant.request === request && e.text.endsWith("\n\n" + grant.prompt));
+        const signed = store.readSigned<Snapshot>("snapshot");
+        if (grant.presentation) {
+          requireOk(!e.streamingBehavior && grant.presentation.snapshotHash === hash(signed.tag));
+          verifyMessage(grant);
+        } else requireOk(grant.prompt === `QQ-EXEC:${request}:${signed.tag}`);
+        snapshot = signed.value;
         requireOk(
           isDeepStrictEqual(snapshot.inbox, grant.inbox) &&
             snapshot.thread === grant.thread &&
@@ -122,11 +125,13 @@ export default function worker(pi: ExtensionAPI, request: string) {
         pi.setActiveTools([...tools]);
         return { action: "transform", text: snapshot.outcome };
       }
-      const match = /\n\nQQ-STEER:([a-f0-9-]+):(\d+):([a-f0-9]{64})$/.exec(e.text);
-      requireOk(
-        match && e.source === "rpc" && match[1] === request && Number(match[2]) === revision + pending.size + 1,
-      );
-      const change = store.read<Correction>("steer-" + match[2], match[3]);
+      const next = revision + pending.size + 1;
+      const { value: change, tag } = store.readSigned<Correction>("steer-" + next);
+      requireOk(change.revision === next);
+      if (grant.presentation) {
+        requireOk(change.message && e.streamingBehavior === "steer" && e.text.endsWith("\n\n" + change.message));
+        verifyMessage(grant, { message: change.message, clientRequestId: hash(tag) });
+      } else requireOk(e.text.endsWith(`\n\nQQ-STEER:${request}:${next}:${tag}`));
       const text = `Correction ${change.revision}: ${change.instruction}`;
       pending.set(text, change);
       return { action: "transform", text };

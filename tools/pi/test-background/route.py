@@ -138,7 +138,8 @@ for line in sys.stdin:
                 return dict(type='function_call',id='fc_'+key,call_id='call_'+key,name=name,
                             arguments=json.dumps(args),status='completed')
             if phase.startswith('child') and count == 1:
-                item = call('read',path='second') if worker else call('execute',outcome='Read second.')
+                item = call('read',path='second') if worker else call(
+                    'execute',title='Check the source',assignment='Verify the selected fixture.',outcome='Read second.')
             elif phase.startswith('child') and not worker and count == 3:
                 request = re.findall(r'Checked execution ([0-9a-f-]{36})',json.dumps(req['input']))[-1]
                 item = call('control_outcome',request=request,action='accept',instruction='Checked fixture')

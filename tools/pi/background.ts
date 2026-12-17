@@ -11,7 +11,9 @@ import {
   projection,
   requireOk,
   route,
+  taskKey,
   thread,
+  type Correction,
   type Grant,
   type Receipt,
   type Snapshot,
@@ -27,6 +29,13 @@ const isDispatch = (name: string) => name === operation || name === legacyOperat
 const isExecutionControl = (name: string) => isDispatch(name) || name === control;
 const text = (text: string) => ({ type: "text" as const, text });
 const reply = (body: string, details: unknown) => ({ content: [text(body)], details });
+
+// Never derive display text by truncating the private brief or transcript.
+function displayLine(value: string, brief: string) {
+  const line = value.trim();
+  if (/[\p{Cc}\p{Zl}\p{Zp}]|QQ-(?:EXEC|STEER):|```|Bearer\s|-----BEGIN |\b(?:sk-|ghp_)\S{12}/iu.test(value)) return;
+  if (line && !line.includes(brief.trim())) return line;
+}
 
 // One writer at a time. Reconstruct only from successful calls on this branch.
 export function pending(ctx: ExtensionContext) {
@@ -239,10 +248,16 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
     executionMode: "sequential",
     description:
       "Investigate or implement one checked outcome in the background with this conversation. Include the comparison and limits. T3 delivers the result. Do not poll or wait. End the turn if nothing else needs doing.",
-    parameters: Type.Object({ outcome: Type.String({ minLength: 1 }) }),
+    parameters: Type.Object({
+      title: Type.String({ minLength: 1, maxLength: 64, description: "Short, specific T3 title, e.g. Recover qq-relay. No private details." }),
+      assignment: Type.String({ minLength: 1, maxLength: 200, description: "First message visible in T3. Summarize the task in one sentence without private details." }),
+      outcome: Type.String({ minLength: 1, description: "Full worker instructions, comparison and limits. Not the T3 opening message." }),
+    }),
     prepareLoadout: () => ({ hiddenDeclarations: [legacyOperation, "qq_advisor"] }),
-    async execute(call, { outcome }, signal, _update, ctx) {
-      return dispatch(operation, call, outcome, signal, ctx);
+    async execute(call, { title, assignment, outcome }, signal, _update, ctx) {
+      const heading = displayLine(title, outcome), prompt = displayLine(assignment, outcome);
+      requireOk(heading && prompt, "Use a separate, single-line T3 summary without private details.");
+      return dispatch(operation, call, outcome, heading, prompt, signal, ctx);
     },
   });
   pi.registerTool({
@@ -253,10 +268,12 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
     description: "Start an inherited background fork to document one observed process failure in the private Workflows inbox. Give a one-sentence description. No repair or publication. T3 delivers the receipt.",
     parameters: Type.Object({ issue: Type.String({ minLength: 1, maxLength: 500 }) }),
     async execute(call, { issue }, signal, _update, ctx) {
-      return dispatch(report, call, issue, signal, ctx);
+      return dispatch(report, call, issue, "Report a workflow issue",
+        "Check the evidence and file one private workflow report if supported.", signal, ctx);
     },
   });
-  async function dispatch(name: string, call: string, outcome: string, signal: AbortSignal | undefined, ctx: ExtensionToolContext) {
+  async function dispatch(name: string, call: string, outcome: string, title: string, prompt: string,
+                          signal: AbortSignal | undefined, ctx: ExtensionToolContext) {
     const selected = stable(ctx, signal);
     requireOk(!launching && !pending(ctx), "Review or cancel the outstanding execution first.");
     const { refs, history } = project(ctx, call, name);
@@ -298,15 +315,15 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
         request,
         system: ctx.getSystemPrompt(),
       } satisfies Snapshot);
-      const prompt = `QQ-EXEC:${request}:${tag}`;
+      const snapshotHash = hash(tag);
       const task = await invoke(
         ctx,
         call,
         "delegate_task",
         {
           task: prompt,
-          clientRequestId: request,
-          title: name === report ? "Report workflow issue" : "Check outcome",
+          clientRequestId: taskKey(request, snapshotHash),
+          title,
           mode: "async",
           target: { providerInstanceId: instance, model, options: { thinking: selected.effort } },
         },
@@ -320,6 +337,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
         thread: thread(),
         request,
         prompt,
+        presentation: { title, snapshotHash },
         taskId: task.taskId,
         childThreadId: task.childThreadId,
       };
@@ -351,8 +369,10 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
       request: Type.String(),
       action: Type.Union([Type.Literal("steer"), Type.Literal("cancel"), Type.Literal("accept")]),
       instruction: Type.Optional(Type.String({ minLength: 1, maxLength: 4000 })),
+      summary: Type.Optional(Type.String({ minLength: 1, maxLength: 180,
+        description: "For steer only: concise, T3-visible correction if safe. Omit for private details or reports." })),
     }),
-    async execute(call, { request, action, instruction }, signal, _update, ctx) {
+    async execute(call, { request, action, instruction, summary }, signal, _update, ctx) {
       const grant = pending(ctx);
       requireOk(grant && grant.request === request);
       const store = bound(ctx, grant);
@@ -377,9 +397,13 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
         try {
           stable(ctx, signal);
           const state = projection(grant);
-          requireOk(owner && instruction?.trim() && state.open && state.status === "running");
+          requireOk(owner && instruction && instruction.trim() && state.open && state.status === "running");
           const revision = store.revision() + 1;
-          const tag = store.save("steer-" + revision, { revision, instruction, owner: owner.id });
+          const detail = grant.inbox ? "Recheck the evidence for this private report."
+            : displayLine(summary ?? "", instruction) ?? "Apply the revised instructions and check the result again.";
+          const message = grant.presentation && `Correction ${revision}: ${detail}`;
+          const tag = store.save("steer-" + revision, { revision, instruction, owner: owner.id, message } satisfies Correction);
+          // An already-running old worker still expects its original envelope.
           const sent = await invoke(
             ctx,
             call,
@@ -387,11 +411,12 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
             {
               threadId: grant.childThreadId,
               mode: "steer",
-              message: `QQ-STEER:${request}:${revision}:${tag}`,
+              ...(message ? { message, clientRequestId: hash(tag) } : { message: `QQ-STEER:${request}:${revision}:${tag}` }),
             },
             signal,
           );
-          requireOk(sent.delivery === "steered");
+          requireOk(sent.delivery === "steered" && (!message || (sent.threadId === grant.childThreadId &&
+            sent.messageId.endsWith(":thread-send:" + hash(tag)))));
           return reply("Correction queued. Only a new check can return.", {
             status: "steered",
             request,
