@@ -1,0 +1,281 @@
+"""Installed T3 + Pi + router, isolated homes, inert identities and loopback IO only."""
+import base64
+import fcntl
+import http.server
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import signal
+import sqlite3
+import subprocess
+import threading
+import time
+import uuid
+
+
+def test(h):
+    home, data, base = h.home, h.data, h.base
+    assert home.is_relative_to(Path(os.environ['QQ_JOB_TMP'])) and h.env['HOME'] == str(home)
+    config = data/'settings.json'
+    settings = json.loads(config.read_text())
+    # Exercise the same selector functions and actual account/read RPC shape,
+    # relocating absolute deployment paths, never invoking main() or usage().
+    root = Path.home()
+    router = (root/'.local/bin/codex-route').read_text()
+    assert str(root) in router and 'if __name__ == "__main__"' in router
+    router = router.replace(str(root), str(home)).replace('/home/linuxbrew/.linuxbrew/bin/codex', '/nonexistent')
+    assert str(root) not in router
+    private = home/'.local/share/codex-route'
+    private.mkdir(parents=True)
+    shutil.copyfile(root/'.local/share/codex-route/safe_switch.py', private/'safe_switch.py')
+    (home/'.local/bin/codex-route').write_text(router)
+    (home/'.local/state/codex-route').mkdir(parents=True)
+    exclude = home/'.config/codex-route/exclude'
+    exclude.parent.mkdir(parents=True)
+    homes = {name: home/path for name, path in [('pro','.codex'), ('company','.codex-comp1'), ('astra','.codex-astra')]}
+    for folder in homes.values():
+        folder.mkdir()
+    codex = h.script(home/'bin/codex', '''
+[ "$1" = app-server ] || exit 1
+exec python3 -IB -c '
+import json, os, sys
+from pathlib import Path
+p = Path(os.environ["CODEX_HOME"])
+assert p.parent == Path.home() and Path.cwd() == p
+assert not any(k.startswith(("T3_", "OPENAI_", "PI_")) for k in os.environ)
+for line in sys.stdin:
+    q = json.loads(line)
+    if q.get("method") == "account/read" and q["params"] == {"refreshToken":True}:
+        with (Path.home()/"refreshes").open("a") as f: print(p.name,file=f)
+        if (p/"next").exists(): (p/"next").replace(p/"auth.json")
+        print(json.dumps({"id":q["id"],"result":{}}),flush=True)
+        break
+'
+''')
+    cfg = {'binaryPath':codex}
+    settings['providerInstances']['codex'] = dict(driver='codex', enabled=True, config=cfg)
+
+    def select(name):
+        cfg.pop('shadowHomePath', None)
+        if name != 'pro':
+            cfg['shadowHomePath'] = str(homes.get(name,home/'unrecognized'))
+        tmp = config.with_suffix('.new')
+        tmp.write_text(json.dumps(settings))
+        tmp.replace(config)
+
+    def label(name, version='initial', lifetime=360000):
+        payload = {'https://api.openai.com/auth': {'chatgpt_account_id':'dummy-'+name},
+                   'exp':int(time.time())+lifetime, 'label':version}
+        return 'test.' + base64.b64encode(json.dumps(payload).encode()).decode() + '.notasignature'
+
+    def store(name, version='initial', lifetime=360000, file='auth.json'):
+        path = homes[name]/file
+        value = label(name,version,lifetime)
+        path.write_text(json.dumps(dict(tokens=dict(access_token=value,account_id='dummy-'+name,
+                                                     refresh_token='must-remain-private'))))
+        path.chmod(0o600)
+        return value
+
+    expected = {k:store(k) for k in homes}
+    initial = {k:(p/'auth.json').read_bytes() for k,p in homes.items()}
+    # The pre-migration profile must be ignored even if it is still signed in.
+    legacy = base/'agent/auth.json'
+    legacy.parent.mkdir()
+    old = json.dumps({'openai-codex':dict(type='oauth',access=label('independent'),refresh='unused',expires=0)})
+    legacy.write_text(old)
+    legacy.chmod(0o600)
+    select('pro')
+    exclude.write_text('')
+    seen, errors = [], []
+    phase = 'start'
+    target = 'pro'
+    child_ran = threading.Event()
+    stopped = threading.Event()
+
+    class Receiver(http.server.BaseHTTPRequestHandler):
+        def log_message(self,*args): pass
+
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers['Content-Length']))
+            if self.headers.get('Content-Encoding') == 'zstd':
+                body = subprocess.check_output(['zstd','-qd'], input=body)
+            req = json.loads(body)
+            worker = 'This is the execution part of the task.' in json.dumps(req)
+            seen.append((phase,worker))
+            count = seen.count((phase,worker))
+            routes = [target]
+            if phase == 'child-switch':
+                # Replace the route during the worker's first inference. Its
+                # next request and the parent's delivery must use the new
+                # account. The parent's dispatch reply may be in flight.
+                if worker and count == 1:
+                    select('company')
+                elif worker or count >= 3:
+                    routes = ['company']
+                elif count == 2:
+                    routes.append('company')
+            if not (self.path == '/codex/responses'
+                    and any(k in expected and self.headers.get('ChatGPT-Account-ID') == 'dummy-'+k
+                            and self.headers.get('Authorization') == 'Bearer '+expected[k] for k in routes)
+                    and req['model'] == 'gpt-6.3-astra' and b'notasignature' not in body
+                    and req['reasoning']['effort'] == ('high' if h.standard else 'xhigh')
+                    and (req.get('service_tier') == 'priority') != h.standard):
+                errors.append(phase)
+            if phase.startswith('401') and count == 1:
+                if phase == '401':
+                    expected[target] = store(target,'rotated',file='next')
+                elif phase == '401-switch':
+                    select('company')
+                self.send_error(401)
+                return
+            if phase == 'cancel':
+                child_ran.set()
+                stopped.wait(10)
+                return
+            key = uuid.uuid4().hex
+            def call(name, **args):
+                return dict(type='function_call',id='fc_'+key,call_id='call_'+key,name=name,
+                            arguments=json.dumps(args),status='completed')
+            if phase.startswith('child') and count == 1:
+                item = call('read',path='second') if worker else call('execute',outcome='Read second.')
+            elif phase.startswith('child') and not worker and count == 3:
+                request = re.findall(r'Checked execution ([0-9a-f-]{36})',json.dumps(req['input']))[-1]
+                item = call('control_outcome',request=request,action='accept',instruction='Checked fixture')
+            else:
+                item = dict(type='message',id='msg_'+key,role='assistant',status='completed',
+                            content=[dict(type='output_text',text='done',annotations=[])])
+            events = [{'type':'response.created','response':{'id':'resp_'+key}},
+                      {'type':'response.output_item.done','item':item,'output_index':0},
+                      {'type':'response.completed','response':{'status':'completed','id':'resp_'+key,'output':[item]}}]
+            out = ''.join('event: '+e['type']+'\ndata: '+json.dumps(e)+'\n\n' for e in events).encode()
+            self.send_response(200)
+            self.send_header('Content-Type','text/event-stream')
+            self.send_header('Content-Length',str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+
+    httpd = http.server.HTTPServer(('127.0.0.1',0), Receiver)
+    threading.Thread(target=httpd.serve_forever,daemon=True).start()
+    # Intercept only synthetic credentials in the disposable Pi binary, not
+    # through a configurable endpoint or test-only switch in the extension.
+    (home/'restrict.ts').write_text('''
+export default function restrict(pi) {
+pi.on("session_start", () => {
+const send = global.fetch;
+global.fetch = (url,o) => {
+  if (new URL(url.url || url).hostname === '127.0.0.1') return send(url,o); // T3 MCP
+  if (url !== 'https://chatgpt.com/backend-api/codex/responses' || o.redirect !== 'error' ||
+      !o.headers.get('authorization').endsWith('.notasignature')) throw Error('unexpected request');
+  return send('http://127.0.0.1:%d/codex/responses',o);
+};
+global.WebSocket = class { constructor(){throw Error('websocket not permitted')} };
+});
+}
+''' % httpd.server_port)
+    h.script(base/'runtime/1.10.0/node_modules/.bin/pi',f'''
+if [ "$1" = --provider ]; then set -- "$@" --extension "$HOME/restrict.ts"; fi
+exec {h.pi} "$@" 2>>"$HOME/pi.log"
+''')
+    def session():
+        return h.db.execute("select json_extract(payload_json,'$.nativeThreadRef.nativeId') "
+                            "from orchestration_v2_projection_provider_threads where thread_id=?",(parent,)).fetchone()[0]
+
+    def send(*args):
+        h.run(h.node,h.src/'send.mjs',h.binary,str(h.port),parent,*args)
+
+    def turn(name,account,end='completed',requests=1):
+        nonlocal phase,target
+        phase,target = name,account
+        select(account)
+        before = len(h.states(parent))
+        send(name)
+        n = before + (2 if name.startswith('child') else 1)
+        h.wait(lambda: len(h.states(parent)) >= n and h.states(parent)[-1] in ('failed','completed'),18)
+        assert h.states(parent)[-1] == end and session() == original, (name,h.states(parent))
+        assert sum(p == name for p,w in seen) == requests and not errors, (name,seen,errors)
+        print(name,account,end,requests,flush=True)
+
+    h.log = open(os.devnull,'wb')
+    try:
+        check = [h.wrapper,'auth','check','--provider','openai-codex','--json','--no-refresh']
+        assert json.loads(h.run(*check))['status'] == 'ready'
+        h.run('git','init','-q')
+        h.launch()
+        (home/'id').write_text(re.search(r'Added project ([a-f0-9-]+)',h.run(h.binary,'project','add','.'))[1])
+        h.db = sqlite3.connect((data/'statev2.sqlite').as_uri()+'?mode=ro')
+        parent = json.loads(h.run(h.binary,'thread','start','.','fresh','--provider','piWorkflows',
+                                  '--model','openai-codex/gpt-6.3-astra','--json'))['threadId']
+        h.wait(lambda: h.states(parent) in (['completed'],['failed']),16)
+        assert h.states(parent) == ['completed'] and seen == [('start',False)] and not errors
+        original = session()
+        assert Path(original).is_relative_to(legacy.parent/'sessions')
+        turn('same','company')
+        turn('reverse','pro')
+        turn('third','astra')
+        turn('child-astra','astra',requests=6)
+        h.restart()
+        turn('reopened','company')
+        turn('child-company','company',requests=6)
+        turn('child-pro','pro',requests=6)
+        turn('child-switch','pro',requests=6)
+        assert sum(p=='child-switch' and w for p,w in seen)==2
+        assert sum(w for _,w in seen)==8 and len(list((base/'requests').glob('*/result-0')))==4
+        assert all((p/'auth.json').read_bytes() == initial[k] for k,p in homes.items())
+        store('astra','expired',-60)
+        with (home/'.local/state/codex-route/lock').open('w') as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX)
+            turn('refresh-busy','astra','failed',0)
+        assert not (home/'refreshes').exists()
+        expected['astra'] = store('astra','new',file='next')
+        turn('expired','astra')
+        turn('401','company',requests=2)
+        turn('401-no-replacement','pro','failed')
+        turn('401-throttled','company','failed')  # Router refresh spacing already applies.
+        turn('401-switch','astra','failed')
+        assert (home/'refreshes').read_text().splitlines() == ['.codex-astra','.codex-comp1','.codex']
+        exclude.write_text('company')
+        turn('excluded','company','failed',0)
+        exclude.write_text('')
+        turn('unknown','missing','failed',0)
+        cfg['homePath'] = str(home/'other')
+        turn('override','pro','failed',0)
+        cfg.pop('homePath')
+        credential = homes['company']/'auth.json'
+        credential.chmod(0o644)
+        turn('insecure','company','failed',0)
+        credential.chmod(0o600)
+        credential.write_bytes(credential.read_bytes().replace(b'dummy-company',b'dummy-wrong'))
+        turn('mismatched','company','failed',0)
+        credential.unlink()
+        turn('absent','company','failed',0)
+        (homes['company']/'auth.json').write_text('invalid')
+        (homes['company']/'auth.json').chmod(0o600)
+        turn('invalid','company','failed',0)
+        turn('recover','pro')
+        phase = 'cancel'
+        send('cancel probe')
+        assert child_ran.wait(10)
+        send()
+        h.wait(lambda:h.states(parent)[-1]=='interrupted')
+        stopped.set()
+        assert not errors and legacy.read_text()==old
+        assert json.loads((base/'routed/auth.json').read_text())=={}
+        for folder in [base/'requests',legacy.parent/'sessions',base/'routed']:
+            for path in folder.rglob('*'):
+                if path.is_file():
+                    content = path.read_bytes()
+                    assert b'notasignature' not in content and b'must-remain-private' not in content
+        print('PASS: installed T3/Pi, three Codex homes and workers, new/resumed, expiry, 401, fail closed, Stop')
+    except Exception:
+        print('Failed phase:',phase,'synthetic observations:',seen,'mismatches:',errors)
+        raise
+    finally:
+        stopped.set()
+        if getattr(h,'server',None) and h.server.poll() is None:
+            os.killpg(h.server.pid,signal.SIGTERM)
+            h.server.wait(8)
+        httpd.shutdown()
+        httpd.server_close()
+        h.log.close()

@@ -1,6 +1,6 @@
 # T3 registration on infer1
 
-Use the [installed Pi runtime and separate sign-in](RUNTIME.md). Register from
+Use the [installed Pi runtime and shared Codex route](RUNTIME.md). Register from
 the main Workflows checkout after landing. Keep the same launcher path across
 updates. No provider switch, restart, account transfer or thread creation is
 part of registration.
@@ -65,7 +65,7 @@ concurrent settings edit, run the following from the main checkout.
 This command assumes the operator has checked the drain. It compares the
 registered entry, then requests removal of that ID alone. T3 clears any
 project switches for the removed ID. It has no conditional delete operation.
-The separate Pi profile, files and login remain in place.
+The Pi files and Codex sign-ins remain in place.
 
 Verified with T3 Code 0.1.16-qq.1 and Pi 1.10.0. Recheck the registration
 protocol, model inventory and [launch boundary](RUNTIME.md#launch-boundary)

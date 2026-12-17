@@ -74,7 +74,7 @@ async function run() {
     try {
       execFileSync(path, ['auth','check','--provider','openai-codex','--json','--no-refresh'],
         { stdio: 'ignore', timeout: 10000 });
-    } catch { fail('Pi login or launcher unavailable. No settings changed.'); }
+    } catch { fail('Codex route or Pi launcher unavailable. No settings changed.'); }
   }
   const auth = (...args) => execFileSync(cli, ['auth','session',...args,'--base-dir',home],
     { encoding:'utf8', stdio:['ignore','pipe','pipe'], timeout:10000 });
