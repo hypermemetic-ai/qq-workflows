@@ -52,9 +52,9 @@ export default function fake(pi) {
       await gate(tag, ctx.signal);
   });
   pi.on("tool_result", async (e, ctx) => {
-    if ((tag === "DELAY" && step === 4 || tag === "STOP-REPLY" && step === 2) && e.toolName === "peer_mail")
+    if ((tag === "DELAY" && step === 4 || tag === "STOP-REPLY" && step === 2) && e.toolName === "message")
       await gate(tag + "-result", ctx.signal);
-    if ((tag === "MID" || tag === "ABORT") && e.toolName === "peer_mail") await gate(tag + "-result", ctx.signal);
+    if ((tag === "MID" || tag === "ABORT") && e.toolName === "message") await gate(tag + "-result", ctx.signal);
   });
   pi.on("tool_execution_end", (e) => log("tool", tag, e.toolName, e.isError, e.isError ? e.result.content[0].text.slice(-150) : ""));
   pi.on("before_provider_request", (e) => {
@@ -63,7 +63,7 @@ export default function fake(pi) {
   pi.on("session_compact", () => log("compact", tag));
 
   pi.on("before_agent_start", () => {
-    log("enabled", tag, pi.getActiveTools().includes("peer_mail"));
+    log("enabled", tag, pi.getActiveTools().includes("message"));
     if (process.env.QQ_PI_REQUEST) log("workerTools", pi.getActiveTools());
   });
   const builtin = builtinProviders().find((p) => p.id === "openai-codex");
@@ -94,7 +94,7 @@ export default function fake(pi) {
           id: "fc_" + k,
           call_id: "call_" + k,
           status: "completed",
-          name: args === "work" ? "mcp__t3-code__t3_thread_read" : args.outcome ? "execute" : "peer_mail",
+          name: args === "work" ? "mcp__t3-code__t3_thread_read" : args.outcome ? "execute" : "message",
           arguments: JSON.stringify(
             args === "work" ? { threadId: id, view: "activity", limit: 1, runLimit: 1, maxCharsPerItem: 80 } : args,
           ),

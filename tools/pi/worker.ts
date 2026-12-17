@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ExtensionAPI, ExtensionContext, SessionManager } from "@earendil-works/pi-coding-agent";
 import { reporter, reporting, reportTools } from "./report.ts";
-import { createTrace, direction, directionRule, guardedBash, ordinary, standardPayload, summary } from "./execution.ts";
+import { createTrace, currentRules, direction, directionRule, filterRetired, guardedBash, ordinary, standardPayload, summary } from "./execution.ts";
 import {
   Handoff,
   hash,
@@ -149,7 +149,7 @@ export default function worker(pi: ExtensionAPI, request: string) {
     if (trace && !denied)
       return {
         systemPrompt:
-          snapshot.system + directionRule +
+          currentRules(snapshot.system) + directionRule +
           (issue ? reporting : "\nThis is the execution part of the task. Use only the supplied tools within existing permissions. " +
           "Bash runs inside qq-job automatically. Do not nest it. Do not publish. Verify the result and return evidence and limits under 2200 characters."),
       };
@@ -171,6 +171,7 @@ export default function worker(pi: ExtensionAPI, request: string) {
     if (preparation.previousSummary === undefined)
       preparation.messagesToSummarize = [...structuredClone(snapshot.history), ...preparation.messagesToSummarize];
   });
+  filterRetired(pi); // after adding inherited history to native compaction
   pi.on("context", ({ messages }) => {
     // A resumed process cannot reclaim a worker. Don't replay its raw
     // journal as owner input alongside the denial.

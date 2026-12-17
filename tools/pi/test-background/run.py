@@ -661,6 +661,27 @@ def case(mode):
             digest = run(*reader,'capture').strip().split()[-1]
             assert 'Recorded owner' in run(*reader,'check',digest)
             print('Verified history for',mode)
+            if mode == 'steer':
+                # Like legacy-parent, only on this settled disposable session:
+                # receipts bind the exact file, not a copy at a different path.
+                assert parent_path.resolve().is_relative_to(base.resolve()) and settled()
+                original = parent_path.read_bytes()
+                try:
+                    rows = [json.loads(line) for line in original.splitlines()]
+                    calls = [c for r in rows if r.get('message',{}).get('role')=='assistant'
+                             for c in r['message']['content'] if c.get('name')=='manage_execution']
+                    assert len(calls) == 2
+                    for tool in calls:
+                        tool['name'] = 'control_outcome'
+                        parent_path.write_text(''.join(json.dumps(r)+'\n' for r in rows))
+                        rejected = subprocess.run([*reader,'capture'],cwd=work,env=env,capture_output=True,timeout=5)
+                        assert rejected.returncode and b'Mismatched Pi control name' in rejected.stderr, rejected.stderr
+                        result, = (r['message'] for r in rows if r.get('message',{}).get('toolCallId')==tool['id'])
+                        result['toolName'] = tool['name']
+                        parent_path.write_text(''.join(json.dumps(r)+'\n' for r in rows))
+                        assert run(*reader,'capture').startswith('Workflow-Record: ')
+                finally:
+                    parent_path.write_bytes(original)
             if mode == 'duplicate':
                 restart()
                 [(duplicate,)] = db.execute("""SELECT json_extract(payload_json,'$.text')

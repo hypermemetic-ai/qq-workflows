@@ -2,21 +2,36 @@
 // Only Pi can execute a workspace tool, including validation and permission hooks.
 import { createHash } from "node:crypto";
 import { createReadStream, mkdirSync, realpathSync, statSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { homedir } from "node:os";
-import { Agent, type AgentTool } from "@earendil-works/pi-agent-core";
+import { Agent, type AgentMessage, type AgentTool } from "@earendil-works/pi-agent-core";
 import { convertToLlm, createBashTool, SessionManager, type ExtensionAPI, type ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { type Static, Type } from "typebox";
 
-export const operation = "execute", report = "report_issue";
-// Read old receipts and hide old declarations on resume. Never register an alias.
-export const legacyOperation = "execute_outcome";
+export const operation = "execute", report = "report_issue", control = "manage_execution",
+  gitTool = "git", mailTool = "message", historyTool = "work_history";
+// Historical spellings are for reading evidence, never for granting tools.
+const previous = new Map([
+  ["execute_outcome", operation], ["control_outcome", control], ["qq_record", gitTool],
+  ["peer_mail", mailTool], ["rundown", historyTool],
+]);
+export const currentName = (name: string) => previous.get(name) ?? name;
+const architectTools = new Set([...previous.values(), report]);
+const retired = (name: string) => previous.has(name) || name === "qq_advisor" || name === "qq_goal";
+// Old Pi profiles can survive as earlier addendum sections on resume.
+export function currentRules(prompt: string) {
+  const at = prompt.indexOf("# Workflows on Pi");
+  if (at < 0) return prompt;
+  return prompt.slice(0, at) + prompt.slice(at)
+    .replace(/`(\w+)`/g, (_, name) => "`" + currentName(name) + "`")
+    .replaceAll("Use control_outcome to steer", `Use ${control} to steer`);
+}
 export const ordinary = new Set(["read", "grep", "find", "ls", "edit", "write", "bash"]);
 const link = "qq.execution";
 
 const parameters = Type.Object({
-  task: Type.String({ minLength: 1, maxLength: 200, description: "Short public-safe task. Also the title and opening; the worker inherits this conversation." }),
-  constraints: Type.Optional(Type.String({ minLength: 1, description: "Only new limits or acceptance criteria. Not displayed in the child opening." })),
+  task: Type.String({ minLength: 1, maxLength: 200, description: "Public title and opening; conversation inherited." }),
+  constraints: Type.Optional(Type.String({ minLength: 1, description: "New limits or checks only. Not in the opening." })),
 }, { additionalProperties: false });
 export type Task = Static<typeof parameters>;
 export const executeInput = {
@@ -99,14 +114,33 @@ export function standardPayload(payload: any, model: any) {
 // Earlier sessions persisted hidden instructions as custom messages. Keep
 // the transcript intact, but never replay them to the parent or a new worker.
 const keep = (m: { role: string; customType?: string }) => m.role !== "custom" || m.customType !== "qq.continue";
+function currentCall(m: AgentMessage): AgentMessage {
+  if (m.role === "toolResult" && previous.has(m.toolName)) return {...m, toolName: currentName(m.toolName)};
+  if (m.role !== "assistant" || !m.content.some(c => c.type === "toolCall" && previous.has(c.name))) return m;
+  return {...m, content: m.content.map(c => c.type === "toolCall" ? {...c, name: currentName(c.name)} : c)};
+}
 export function filterRetired(pi: ExtensionAPI) {
-  // On resume Pi can replay an old declaration and then add its replacement.
-  // Remove only the retired schemas from the per-request copy, not the calls.
+  // Native summaries skip the normal context hook. Don't change the raw journal.
+  pi.on("session_before_compact", ({ preparation }) => {
+    preparation.messagesToSummarize = preparation.messagesToSummarize.map(currentCall);
+    preparation.turnPrefixMessages = preparation.turnPrefixMessages.map(currentCall);
+  });
+  // Codex accumulates Pi's incremental declarations; even a removal can
+  // leave the old schema visible. Keep only the last active one on resume.
+  // Edit the request copy, not the journal, signed grants or tool arguments.
   pi.on("context_with_system", ({ messages }) => {
-    for (const m of messages) {
-      if (m.role !== "system" || !m.toolsAdded) continue;
-      m.toolsAdded = m.toolsAdded.filter(t => t.name !== legacyOperation &&
-        (t.name !== operation || (t.parameters as typeof parameters).properties?.task));
+    const active = new Set(pi.getActiveTools());
+    for (let i = messages.length - 1; i >= 0; --i) {
+      const m = messages[i];
+      if (m.role === "system") {
+        if (m.sections?.addendum) m.sections.addendum = currentRules(m.sections.addendum);
+        if (m.toolsAdded) m.toolsAdded = m.toolsAdded.filter(t => {
+          if (retired(t.name)) return false;
+          if (t.name === operation && !(t.parameters as typeof parameters).properties?.task) return false;
+          return !architectTools.has(t.name) || active.delete(t.name);
+        });
+        if (m.toolsRemoved) m.toolsRemoved = m.toolsRemoved.filter(t => !retired(t.name) && !architectTools.has(t.name));
+      } else messages[i] = currentCall(m);
     }
     return { messages: messages.filter(keep) };
   });
@@ -127,14 +161,14 @@ export function project(ctx: ExtensionToolContext, call: string, name: string = 
     e.sourceEntry.message.role === "user" && !("qqDelivery" in e.sourceEntry.message) && e.messages.length)?.sourceEntry.id;
   // Use the resolved projection, not the raw JSONL. This respects branch edits
   // and compactions. The assistant message making this call is still unresolved.
-  // Keep the architect's rundown and mail metadata out of worker history.
+  // Keep private work history and message metadata out of worker context.
   // Drop calls and results together without losing sibling tool facts.
-  const privateTools = new Set(["peer_mail", "rundown"]);
+  const privateTools = new Set([mailTool, historyTool]);
   const messages = entries.slice(0, index).flatMap(e => e.messages).filter(keep);
   const history = convertToLlm(messages.flatMap<typeof messages[number]>(m => {
-    if (m.role === "toolResult" && privateTools.has(m.toolName)) return [];
-    if (m.role !== "assistant" || !m.content.some(c => c.type === "toolCall" && privateTools.has(c.name))) return [m];
-    const content = m.content.filter(c => c.type !== "toolCall" || !privateTools.has(c.name));
+    if (m.role === "toolResult" && privateTools.has(currentName(m.toolName))) return [];
+    if (m.role !== "assistant" || !m.content.some(c => c.type === "toolCall" && privateTools.has(currentName(c.name)))) return [m];
+    const content = m.content.filter(c => c.type !== "toolCall" || !privateTools.has(currentName(c.name)));
     return content.length ? [{...m, content}] : [];
   }))
     .filter(m => m.role !== "system");
@@ -149,7 +183,7 @@ export function project(ctx: ExtensionToolContext, call: string, name: string = 
   // may lead to unrelated work; neither its run nor its last owner is a link.
   const prev = entries[index-1]?.sourceEntry;
   const review = prev?.type === "message" && prev.id === callEntry.parentId &&
-    prev.message.role === "toolResult" && prev.message.toolName === "control_outcome" && !prev.message.isError
+    prev.message.role === "toolResult" && currentName(prev.message.toolName) === control && !prev.message.isError
     ? prev.message.details as {status?:string; request?:string; delivery?:string; inbox?:unknown} : undefined;
   const refs = { parent: manager.getSessionId(), parentFile, checkpoint: callEntry.parentId, owner,
     call, callEntry: callEntry.id, ...(name === operation && review?.status === "returned" &&
@@ -198,7 +232,7 @@ export function guardedBash(pi: ExtensionAPI) {
 export function summary(text: string, errors: number, path: string, last: string, limit = 2400, failures?: string[]) {
   const detail = failures?.length ? ` (${failures.join(", ")}${errors > failures.length ? ", …" : ""})` : "";
   const caveat = errors ? `\nEarlier tool failures before the last check: ${errors}${detail}. Reconcile these with the finding before relying on it.` : "";
-  const footer = `${caveat}\nTrace ${path}#${last}`;
+  const footer = `${caveat}\nTrace execution/${basename(path)}#${last}`;
   if (text.length + footer.length <= limit) return text + footer;
   const marker = "… [truncated; full answer in trace]";
   return text.slice(0, Math.max(0, limit - footer.length - marker.length)).replace(/[\uD800-\uDBFF]$/, "") + marker + footer;
@@ -208,7 +242,7 @@ export function summary(text: string, errors: number, path: string, last: string
 export default function execution(pi: ExtensionAPI, primary: readonly string[] = []) {
   filterRetired(pi);
   guardedBash(pi);
-  const controls = new Set([operation, "qq_record", ...primary]);
+  const controls = new Set([operation, gitTool, ...primary]);
   let active: { id: string, stop: () => void } | undefined;
   pi.on("session_start", (_event, ctx) => {
     // The launcher starts with --no-builtin-tools. A missing extension must
@@ -238,10 +272,10 @@ export default function execution(pi: ExtensionAPI, primary: readonly string[] =
   });
   pi.registerTool({
     name: operation, label: "Execute", exposure: "model-only", executionMode: "sequential",
-    description: "Use the current design conversation to obtain one checked result. Only the conclusion and trace pointer return.",
+    description: "Check one task against the approved inputs. Returns a conclusion and trace.",
     ...executeInput,
     prepareLoadout({declared}) {
-      return { hiddenDeclarations: [legacyOperation, "qq_advisor", ...declared.map(t => t.name).filter(name => !controls.has(name))] };
+      return { hiddenDeclarations: declared.map(t => t.name).filter(name => !controls.has(name)) };
     },
     async execute(call, input, signal, _update, ctx) {
       const model = ctx.model, effort = pi.getThinkingLevel();
@@ -285,7 +319,7 @@ export default function execution(pi: ExtensionAPI, primary: readonly string[] =
       // leaving the inherited branch and the raw evidence intact.
       const focus = { role: "user" as const, content: outcome, timestamp: Date.now() };
       const agent = new Agent({
-        transformContext: async messages => messages.map(m => m === focus ? {...m, content: direction(outcome)} : m),
+        transformContext: async messages => messages.map(m => m === focus ? {...m, content: direction(outcome)} : currentCall(m)),
         initialState: {
           model, thinkingLevel: effort, messages: history, tools,
           systemPrompt: ctx.getSystemPrompt() + directionRule + "\nThis is the execution part of the current turn. " +

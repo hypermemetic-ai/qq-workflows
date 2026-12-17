@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { ExtensionAPI, ExtensionContext, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { assignment, displayLine, executeInput, filterRetired, legacyOperation, operation, project, report, standardPayload, type Task } from "./execution.ts";
+import { assignment, displayLine, executeInput, filterRetired, control, currentName, gitTool, operation, project, report, standardPayload, type Task } from "./execution.ts";
 import {
   Handoff,
   hash,
@@ -24,9 +24,8 @@ const prefix = "mcp__t3-code__";
 export const internal = ["orchestrator_capabilities", "delegate_task", "task_cancel", "t3_thread_send"].map(
   (n) => prefix + n,
 );
-const control = "control_outcome";
-const isDispatch = (name: string) => name === operation || name === legacyOperation || name === report;
-const isExecutionControl = (name: string) => isDispatch(name) || name === control;
+const isDispatch = (name: string) => currentName(name) === operation || name === report;
+const isExecutionControl = (name: string) => isDispatch(name) || currentName(name) === control;
 const text = (text: string) => ({ type: "text" as const, text });
 const reply = (body: string, details: unknown) => ({ content: [text(body)], details });
 
@@ -40,7 +39,7 @@ export function pending(ctx: ExtensionContext) {
         e.message.role === "toolResult" &&
         !e.message.isError &&
         (isDispatch(e.message.toolName) ||
-          (e.message.toolName === control && (e.message.details as { status?: string })?.status !== "steered")),
+          (currentName(e.message.toolName) === control && (e.message.details as { status?: string })?.status !== "steered")),
     );
   if (
     row?.type === "message" &&
@@ -137,7 +136,7 @@ export function requireReviewed(ctx: ExtensionContext) {
 }
 
 export default function background(pi: ExtensionAPI, primary: readonly string[]) {
-  const exposed = [operation, report, control, "qq_record", ...primary];
+  const exposed = [operation, report, control, gitTool, ...primary];
   const nested = new Map<string, string>();
   let discovered = false,
     launching = false;
@@ -151,7 +150,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
   pi.on("tool_call", (e, ctx) => {
     if ([prefix + "pull_request_create", prefix + "pull_request_merge"].includes(e.toolName)) requireReviewed(ctx);
     const ok = e.parentToolCallId ? nested.get(e.parentToolCallId) === e.toolName : exposed.includes(e.toolName);
-    if (!ok) return { block: true, reason: "Use execute, report_issue or control_outcome." };
+    if (!ok) return { block: true, reason: "Use execute, report_issue or manage_execution." };
   });
   async function invoke(
     ctx: ExtensionToolContext,
@@ -215,7 +214,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
         digest: receipt.digest,
         revision: receipt.revision,
       };
-      note = `Checked execution ${grant.request}. Automatic delivery, not owner input. Review against intervening input, accept or cancel, then continue any open work. This worker has ended.\n${result}`;
+      note = `Checked execution ${grant.request}. Not owner input. Review against newer input, accept or cancel, then continue open work.\n${result}`;
     } catch {
       /* Absent, revoked or altered receipts never carry model output. */
     }
@@ -231,7 +230,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
     return {
       systemPrompt:
         e.systemPrompt +
-        `\nExecution ${job.request} awaits delivery or review. Answer side questions normally. Use control_outcome to steer a correction, cancel a stop or interrupted job, or review a checked result. Do not poll.`,
+        `\nExecution ${job.request} pending. Use manage_execution for corrections, cancellation or review. Do not poll.`,
     };
   });
   pi.registerTool({
@@ -240,9 +239,8 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
     exposure: "model-only",
     executionMode: "sequential",
     description:
-      "Investigate or implement one task in the background. T3 delivers the checked result. Do not poll or wait. End the turn if nothing else needs doing.",
+      "Investigate or implement one task in the background. Result delivered automatically; do not poll.",
     ...executeInput,
-    prepareLoadout: () => ({ hiddenDeclarations: [legacyOperation, "qq_advisor"] }),
     async execute(call, input, signal, _update, ctx) {
       return dispatch(call, input, signal, ctx);
     },
@@ -252,7 +250,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
     label: "Report workflow issue",
     exposure: "model-only",
     executionMode: "sequential",
-    description: "Start an inherited background fork to document one observed process failure in the private Workflows inbox. Give a one-sentence description. No repair or publication. T3 delivers the receipt.",
+    description: "Report one observed workflow failure privately in one sentence. No repair or publication.",
     parameters: Type.Object({ issue: Type.String({ minLength: 1, maxLength: 500 }) }),
     async execute(call, { issue }, signal, _update, ctx) {
       return dispatch(call, { issue }, signal, ctx);
@@ -354,13 +352,13 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
     exposure: "model-only",
     executionMode: "sequential",
     description:
-      "Steer a running worker only for a correction. After delivery, accept with your review of the result and all newer input in instruction, or cancel. Cancel conflicting work or stop.",
+      "Use instruction to steer a correction or accept after reviewing delivery and newer input. Cancel on stop or conflict.",
     parameters: Type.Object({
       request: Type.String(),
-      action: Type.Union([Type.Literal("steer"), Type.Literal("cancel"), Type.Literal("accept")]),
+      action: Type.String({ enum: ["steer", "cancel", "accept"] }),
       instruction: Type.Optional(Type.String({ minLength: 1, maxLength: 4000 })),
       summary: Type.Optional(Type.String({ minLength: 1, maxLength: 180,
-        description: "For steer only: concise, T3-visible correction if safe. Omit for private details or reports." })),
+        description: "Public correction for steer only. Omit for private work." })),
     }),
     async execute(call, { request, action, instruction, summary }, signal, _update, ctx) {
       const grant = pending(ctx);
@@ -418,7 +416,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
         }
       }
       stable(ctx, signal);
-      requireOk(owner?.type === "message" && owner.message.role === "user" && instruction?.trim());
+      requireOk(action === "accept" && owner?.type === "message" && owner.message.role === "user" && instruction?.trim());
       const { receipt } = completed(ctx, grant, true);
       const delivery = branch.findLast((e) => e.type === "message" && e.message.role === "user");
       const marker = delivery?.type === "message" && (delivery.message as any).qqDelivery;
@@ -438,7 +436,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
         delivery: delivery.id,
       };
       pi.appendEntry("qq.execution", ref);
-      return reply("Accepted after review. Trace " + ref.workerFile + "#" + ref.last, ref);
+      return reply("Accepted.", ref);
     },
   });
 }

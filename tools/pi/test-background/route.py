@@ -105,6 +105,14 @@ for line in sys.stdin:
             worker = 'This is the execution part of the task.' in json.dumps(req)
             seen.append((phase,worker))
             count = seen.count((phase,worker))
+            tools = req.get('tools',[]) + [t for m in req['input'] for t in m.get('tools',[])]
+            names = [t['name'] for t in tools if not t['name'].startswith('mcp__')]
+            # The disposable project isn't registered for history or messages.
+            expected_tools = ['execute','git','manage_execution','report_issue']
+            if not worker and sorted(names) != expected_tools:
+                errors.append(('architect declarations', names))
+            if worker and set(names).intersection(expected_tools):
+                errors.append('architect tool in worker')
             routes = [target]
             if phase == 'child-switch':
                 # Replace the route during the worker's first inference. Its
@@ -145,7 +153,6 @@ for line in sys.stdin:
                     item = call('read',path='second')
                 else:
                     # Codex can carry schemas in developer additional_tools items.
-                    tools = req.get('tools',[]) + [t for m in req['input'] for t in m.get('tools',[])]
                     schemas = [t['parameters'] for t in tools if t.get('name') in ('execute','execute_outcome')]
                     if len(schemas)!=1 or set(schemas[0]['properties'])!={'task','constraints'} or schemas[0]['required']!=['task']:
                         errors.append('dispatch schema')
@@ -153,7 +160,7 @@ for line in sys.stdin:
                             if phase=='child-astra' else call('execute',task='Read second.'))
             elif phase.startswith('child') and not worker and count == 3:
                 request = re.findall(r'Checked execution ([0-9a-f-]{36})',json.dumps(req['input']))[-1]
-                item = call('control_outcome',request=request,action='accept',instruction='Checked fixture')
+                item = call('manage_execution',request=request,action='accept',instruction='Checked fixture')
             else:
                 item = dict(type='message',id='msg_'+key,role='assistant',status='completed',
                             content=[dict(type='output_text',text='done',annotations=[])])

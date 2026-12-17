@@ -73,6 +73,10 @@ def test(h):
         assert len(base)==len(wire)
         for (tag,b),(label,w) in zip(base,wire):
             assert tag==label and not w['store'] and 'service_tier' not in w
+            declared = w.get('tools',[]) + [t for m in w['input'] for t in m.get('tools',[])]
+            names = [t['name'] for t in declared]
+            assert 'peer_mail' not in names
+            assert names.count('message') == int(tag not in ('OFF','UNLISTED','CHILD')), (tag,names)
             if b==w:
                 continue
             tail=w['input'][-1]
@@ -116,7 +120,7 @@ def test(h):
     release('BUSY')
     rows=records()
     assert rows['mid']['reply'] and not rows['stopped-author']['boundary'] and not rows['moved-author']['boundary']
-    assert ['MID','peer_mail',False,''] in h.records(tracks['MID'],'tool')
+    assert ['MID','message',False,''] in h.records(tracks['MID'],'tool')
     assert all(not rows[key]['boundary'] for key in ('idle','stop','switch','decision','missing'))
     assert all(rows[k]['boundary'] for k in ('one','two','three')) and len(h.records(busy,'tool'))==6
     wires=check_wires()
@@ -266,11 +270,13 @@ def test(h):
                                outcome='Report the private fixture result without any tools.')])
     h.wait(lambda:any(x[1]=='workerTools' for x in h.events()))
     h.wait(lambda:len(h.states(busy))==4 and h.states(busy)[-1]=='completed')
-    assert all('peer_mail' not in x[2] for x in h.events() if x[1]=='workerTools')
+    assert all(not {'message','peer_mail'}.intersection(x[2]) for x in h.events() if x[1]=='workerTools')
     child=[w for t,w in map(json.loads,(home/'wire').read_text().splitlines()) if t=='CHILD']
     assert len(child)==1 and '_CANARY' not in json.dumps(child) and 'peer_mail' not in json.dumps(child)
+    assert all(m.get('name')!='message' for m in child[0]['input'])
     [snapshot]=(h.base/'requests').glob('*/snapshot')
     assert b'_CANARY' not in snapshot.read_bytes() and b'peer_mail' not in snapshot.read_bytes()
+    assert b'"name":"message"' not in snapshot.read_bytes() and b'"toolName":"message"' not in snapshot.read_bytes()
 
     # Reproduce #511: the note was claimed on the wire, then HTTP failed.
     # Reopening that old recipient run for reading or replying is never safe.
