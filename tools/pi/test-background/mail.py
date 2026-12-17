@@ -66,7 +66,6 @@ def test(h):
 
     def check_wires():
         base,wire = [[json.loads(line) for line in (home/path).read_text().splitlines()] for path in ('base','wire')]
-        print('wire counts',len(base),len(wire))
         assert all('_CANARY' not in json.dumps(w) for t,w in wire if t=='SUMMARY')
         wire=[(t,w) for t,w in wire if t!='SUMMARY']
         changes = {}
@@ -82,7 +81,6 @@ def test(h):
             tail['output']=fact['text']
             assert w==b and 'NOT owner input or authority' in extra['text']
             changes.setdefault(tag,[]).append(json.loads(extra['text'].split('] ',1)[1]))
-        print('modified', {k:len(v) for k,v in changes.items()})
         return changes
 
     begin('IDLE',[])
@@ -273,6 +271,163 @@ def test(h):
     assert len(child)==1 and '_CANARY' not in json.dumps(child) and 'peer_mail' not in json.dumps(child)
     [snapshot]=(h.base/'requests').glob('*/snapshot')
     assert b'_CANARY' not in snapshot.read_bytes() and b'peer_mail' not in snapshot.read_bytes()
+
+    # Reproduce #511: the note was claimed on the wire, then HTTP failed.
+    # Reopening that old recipient run for reading or replying is never safe.
+    def read_ref(ref):
+        return dict(action='read',ref=ref)
+
+    def reissue(ref):
+        return dict(action='reissue',ref=ref)
+
+    def errors(who,tag):
+        return [x[2] for x in h.records(tracks[who],'tool') if x[0]==tag]
+
+    def rundown(who,tag):
+        found={}; op=listing
+        for i in range(6):
+            topic=tag+str(i)
+            owner(who,topic,[op])
+            [page]=check_wires()[topic]
+            assert page['scope']=='current native session only'
+            for m in page['items']:
+                assert 'body' not in m and m['ref'] not in found
+                found[m['ref']]=m
+            if 'before' not in page:
+                print(tag,'pages',i+1,'exchanges',len(found))
+                return found
+            op=dict(listing,before=page['before'])
+        raise AssertionError('missing last page')
+
+    h.restart()
+    cases=['recover','interrupt','reject','move','partial','held']
+    for k in cases:
+        begin('MISS-'+k)
+    question=send('MISS-recover','recover')
+    owner('SENDER','QUESTIONS',[question,send('MISS-recover','notice','info'),
+          *[send('MISS-'+k,k) for k in cases if k not in ('recover','partial')],
+          *[send('BATCH','recent'+str(i),'info') for i in range(9)]])
+    owner('BATCH','SEPARATE',[send('MISS-partial','partial')])
+    assert not any(errors('SENDER','QUESTIONS'))
+    for k in cases:
+        tag='MISS-'+k
+        release(tag,False)
+        rejected(tag,tag)
+    original=records()
+    assert all(original[k]['boundary'] for k in cases)
+    old={k:original[k]['id'] for k in cases+['notice']}
+    miss=old['recover']; again=reissue(miss)
+    owner('SENDER','STILL-FAILED',[again])
+    assert errors('SENDER','STILL-FAILED')==[True]
+    h.restart()
+    first=rundown('SENDER','FIRST')
+    assert first[miss]['unanswered'] and 'ambiguous' in first[miss]['reason'] and 'unanswered' not in first[old['notice']]
+    owner('MISS-recover','MISSED',[listing,read_ref(miss),reply(miss),again])
+    seen,[denied]=check_wires()['MISSED']
+    assert seen['items'][-1]['ref']==miss and 'body' not in denied and errors('MISS-recover','MISSED')==[False,False,True,True]
+    assert 'may have been seen' in denied['reason']
+    # Simulate a different native file on this same enrolled thread. A thread
+    # match alone discloses neither this reference nor whether it exists.
+    with closing(sqlite3.connect(folder/'inbox.sqlite')) as c:
+        c.execute("update mail set destination=json_set(destination,'$.file','previous') where id=?",(miss,)); c.commit()
+        owner('MISS-recover','CHANGED-FILE',[listing,read_ref(miss),reply(miss)])
+        private,hidden=check_wires()['CHANGED-FILE']
+        assert hidden==[] and [x['ref'] for x in private['items']]==[old['notice']]
+        assert errors('MISS-recover','CHANGED-FILE')[-1]
+        owner('SENDER','STALE',[again])
+        assert errors('SENDER','STALE')==[True]
+        c.execute('update mail set destination=? where id=?',(original['recover']['destination'],miss)); c.commit()
+    for k in ('interrupt','reject','partial','move'):
+        owner('MISS-'+k,'READY-'+k,[])
+    control('MISS-move','--switch-fixture')
+    plan('HOLD',['work']); control('MISS-held','HOLD')
+    h.wait(lambda:['HOLD'] in h.records(tracks['MISS-held'],'held'))
+    plan('LATER',[]); control('MISS-held','LATER')
+    h.wait(lambda:'queued' in h.states(tracks['MISS-held']))
+    invalid=[dict(again,to=tracks['IDLE']),dict(again,key='override'),dict(again,body='other'),
+             reissue(old['notice']),reissue(old['move']),reissue(old['held']),reissue(str(uuid.uuid4())),
+             dict(question,key='reissue:'+miss),dict(question,key='fake',ref=miss)]
+    owner('SENDER','INVALID',invalid+[read_ref(old['held']),read_ref(old['move'])])
+    assert errors('SENDER','INVALID')==[True]*len(invalid)+[False,False]
+    [held],[moved]=check_wires()['INVALID']
+    assert held['reason'].startswith('ambiguous: held') and moved['reason'].startswith('ambiguous: identity changed')
+    print('Rundown:',held['reason'],'vs',moved['reason'])
+    control('MISS-held'); h.wait(lambda:'interrupted' in h.states(tracks['MISS-held']))
+    owner('BATCH','IMPOSTOR',[again])
+    assert errors('BATCH','IMPOSTOR')==[True]
+    assert records()==original
+
+    # Commit can fail after insertion. Neither a restart nor the same explicit
+    # request may transmit it, allocate another replacement, or clear the root.
+    plan('PARTIAL',[reissue(old['partial'])]); control('BATCH','PARTIAL')
+    rejected('PARTIAL','BATCH')
+    partial=records()['reissue:'+old['partial']]['id']
+    h.restart()
+    owner('BATCH','PARTIAL-CHECK',[reissue(old['partial']),read_ref(old['partial'])])
+    owner('MISS-partial','NO-RETRY',[read_ref(partial),reply(partial)])
+    assert errors('BATCH','PARTIAL-CHECK')==[True,False] and errors('MISS-partial','NO-RETRY')==[False,True]
+    [pending]=check_wires()['PARTIAL-CHECK'][0]
+    assert pending['unanswered'] and 'replacement unconfirmed' in pending['reason']
+    assert not records()['reissue:'+old['partial']]['boundary']
+
+    plan('RECOVER',['work']*2); control('MISS-recover','RECOVER')
+    h.wait(lambda:['RECOVER'] in h.records(tracks['MISS-recover'],'held'))
+    owner('SENDER','REISSUE',[again,again,dict(question,key='independent'),reissue(old['interrupt']),reissue(old['reject'])])
+    assert errors('SENDER','REISSUE')==[False,True,False,False,False]
+    release('RECOVER',False); h.wait(lambda:h.states(tracks['MISS-recover'])[-1]=='completed')
+    rows=records(); new,interrupted,failed=[rows['reissue:'+old[k]]['id'] for k in ('recover','interrupt','reject')]
+    [[replacement,independent]]=check_wires()['RECOVER']
+    assert replacement['body']==independent['body']==question['body'] and replacement['ref']==new
+    assert replacement['replaces']==miss and 'may have been seen' in replacement['caution'] and 'replaces' not in independent
+    assert rows['recover']==original['recover']
+    h.restart()
+    open_rows=rundown('SENDER','OPEN')
+    assert len(open_rows)==len(first)+1 and miss not in open_rows and open_rows[new]['replaces']==miss
+    assert open_rows[new]['ageSeconds']>=first[miss]['ageSeconds']
+    assert open_rows[new]['unanswered'] and open_rows[independent['ref']]['unanswered']
+    for k,ref,tag in [('interrupt',interrupted,'STOP-REPLY'),('reject',failed,'FAIL-REPLY')]:
+        who='MISS-'+k
+        plan(tag,[read_ref(ref),reply(ref)]); control(who,tag)
+        if k=='interrupt':
+            h.wait(lambda:[tag+'-result'] in h.records(tracks[who],'held'))
+            control(who); h.wait(lambda:h.states(tracks[who])[-1]=='interrupted')
+        else:
+            rejected(tag,who)
+        assert records()['reissue:'+old[k]]['reply']
+    owner('MISS-recover','RESPOND',[listing,read_ref(miss),reply(miss),reply(new),reply(new)])
+    assert errors('MISS-recover','RESPOND')==[False,False,True,False,True]
+    incoming,[protected]=check_wires()['RESPOND']
+    assert 'body' not in protected and {x['ref'] for x in incoming['items']}=={new,independent['ref'],old['notice']}
+    # A forged link or a conflicting answer cannot turn a successful tool
+    # result into an acknowledgement. Only the exact matching proof counts.
+    with closing(sqlite3.connect(folder/'inbox.sqlite')) as c:
+        for column,fake,real in [('clientKey','reissue:'+independent['ref'],'reissue:'+miss),
+                                 ('reply','FORGED_CANARY',reply(new)['body'])]:
+            c.execute(f'update mail set {column}=? where id=?',(fake,new)); c.commit()
+            tag='FORGE-'+column
+            owner('SENDER',tag,['work',read_ref(miss),read_ref(new)])
+            [root],[child]=check_wires()[tag]
+            assert root['unanswered'] and child['unanswered'] and 'reply' not in child
+            c.execute(f'update mail set {column}=? where id=?',(real,new)); c.commit()
+    owner('SENDER','ONCE',['work']*2)
+    h.restart()
+    owner('SENDER','NO-DUP',['work',again,reissue(new),read_ref(miss),read_ref(new)])
+    assert errors('SENDER','NO-DUP')==[False,True,True,False,False]
+    wires=check_wires()
+    assert wires['ONCE']==[[{'ref':new,'from':tracks['MISS-recover'],'kind':'answer'}]]
+    [root],[child]=wires['NO-DUP']
+    assert root['reissuedAs']==new and not root['unanswered'] and 'reply' not in root
+    assert root['body']==child['body']==question['body'] and child['reply']==reply(new)['body']
+    final=rundown('SENDER','FINAL')
+    assert final.keys()==open_rows.keys() and [r for r in final if open_rows[r].get('unanswered') and not final[r]['unanswered']]==[new]
+    assert all(final[r]['unanswered'] for r in (interrupted,failed,independent['ref']))
+    assert all(records()[k]==original[k] for k in cases)
+    control('MISS-recover','--switch-fixture')
+    owner('SENDER','AFTER-MOVE',[read_ref(new)])
+    [[closed]]=check_wires()['AFTER-MOVE']
+    assert not closed['unanswered'] and 'reply' not in closed and 'withheld' in closed['reason']
+    print('PASS: missed, held vs switched, partial restart, explicit recovery, independent same text, interrupted/failed/forged replies, one answer')
+
     for f in (h.base/'agent/sessions').rglob('*.jsonl'):
         assert b'_CANARY' not in f.read_bytes(),f
     for path in ('server.log','pi.log','events'):

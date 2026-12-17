@@ -46,12 +46,14 @@ export default function fake(pi) {
     }
     if (
       step === 1 &&
-      ["BUSY", "STOP", "SWITCH", "MID", "SENDER", "ABORT", "BLOCKED", "MOVED", "BATCH", "FAILNOTE", "FAILREPLY", "MIX"].includes(tag)
+      (tag.startsWith("MISS-") ||
+        ["BUSY", "STOP", "SWITCH", "MID", "SENDER", "ABORT", "BLOCKED", "MOVED", "BATCH", "FAILNOTE", "FAILREPLY", "MIX", "RECOVER", "HOLD"].includes(tag))
     )
       await gate(tag, ctx.signal);
   });
   pi.on("tool_result", async (e, ctx) => {
-    if (tag === "DELAY" && step === 4 && e.toolName === "peer_mail") await gate(tag + "-result", ctx.signal);
+    if ((tag === "DELAY" && step === 4 || tag === "STOP-REPLY" && step === 2) && e.toolName === "peer_mail")
+      await gate(tag + "-result", ctx.signal);
     if ((tag === "MID" || tag === "ABORT") && e.toolName === "peer_mail") await gate(tag + "-result", ctx.signal);
   });
   pi.on("tool_execution_end", (e) => log("tool", tag, e.toolName, e.isError, e.isError ? e.result.content[0].text.slice(-150) : ""));
@@ -79,7 +81,8 @@ export default function fake(pi) {
     const summary =
       tag === "DELAY" && r.input.some((m) => m.role === "user" && /<conversation>|# Conversation/.test(JSON.stringify(m)));
     appendFileSync(home + "/wire", JSON.stringify([summary ? "SUMMARY" : tag, r]) + "\n");
-    if (((tag === "FAILNOTE" || tag === "FAILANSWER") && step === 1) || (tag === "FAILREPLY" && step === 2)) {
+    if (((tag.startsWith("MISS-") || ["FAILNOTE", "FAILANSWER", "PARTIAL"].includes(tag)) && step === 1) ||
+        (["FAILREPLY", "FAIL-REPLY"].includes(tag) && step === 2)) {
       log("rejected", tag);
       return new Response(JSON.stringify({ error: { message: "fixture refusal" } }), { status: 400 });
     }
