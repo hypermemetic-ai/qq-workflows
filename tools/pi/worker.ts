@@ -1,0 +1,212 @@
+// This is the app-owned Pi child, not a second agent inside a parent tool.
+import { accessSync, constants, statSync } from "node:fs";
+import { delimiter, isAbsolute, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import type { ExtensionAPI, ExtensionContext, SessionManager } from "@earendil-works/pi-coding-agent";
+import { createTrace, guardedBash, ordinary, priority, summary } from "./execution.ts";
+import {
+  Handoff,
+  traceHash,
+  projection,
+  requireOk,
+  route,
+  thread,
+  type Correction,
+  type Grant,
+  type Snapshot,
+  type Receipt,
+} from "./handoff.ts";
+
+// Pi runs offline: it cannot fetch absent rg/fd. Advertising those tools
+// caused repeated failed searches even after a successful read.
+export function workerTools(agentDir: string, path: string) {
+  const dirs = path.split(delimiter).filter(isAbsolute);
+  function executable(file: string) {
+    try {
+      accessSync(file, constants.X_OK);
+      return statSync(file).isFile();
+    } catch {
+      return false;
+    }
+  }
+  function available(name: string, ...aliases: string[]) {
+    return executable(join(agentDir, "bin", name)) ||
+      dirs.some((dir) => [name, ...aliases].some((candidate) => executable(join(dir, candidate))));
+  }
+  const tools = new Set(ordinary);
+  if (!available("rg")) tools.delete("grep");
+  if (!available("fd", "fdfind")) tools.delete("find");
+  return tools;
+}
+
+export default function worker(pi: ExtensionAPI, request: string) {
+  const tools = workerTools(process.env.PI_CODING_AGENT_DIR!, process.env.PATH ?? "");
+  const failures: string[] = [];
+  const store = new Handoff(request);
+  let grant: Grant, snapshot: Snapshot, trace: SessionManager;
+  let revision = 0,
+    checked = false,
+    denied = false,
+    errors = 0;
+  // Only a correction actually inserted into this child's context can
+  // authorize another tool. A queued steer does not ratify the old answer.
+  const pending = new Map<string, Correction>();
+  function authorized(ctx: ExtensionContext) {
+    store.current();
+    requireOk(
+      !denied &&
+        trace &&
+        !ctx.signal?.aborted &&
+        grant.childThreadId === thread() &&
+        grant.request === request &&
+        revision === store.revision() &&
+        !ctx.hasPendingMessages(),
+    );
+    requireOk(
+      isDeepStrictEqual(store.read("grant"), grant) &&
+        isDeepStrictEqual(store.read("claim"), {
+          thread: thread(),
+          session: ctx.sessionManager.getSessionId(),
+        }),
+    );
+    const { project, cwd, model, priority, effort } = snapshot;
+    requireOk(isDeepStrictEqual(route(ctx), { project, cwd, model, priority, effort }));
+    const task = projection(grant);
+    requireOk(
+      task.open &&
+        task.status === "running" &&
+        task.childStatus === "running" &&
+        task.childSessionFile === ctx.sessionManager.getSessionFile(),
+    );
+  }
+  guardedBash(pi);
+  pi.on("session_start", () => {
+    pi.setActiveTools([]);
+  });
+  pi.on("before_provider_request", (e, ctx) => priority(e.payload, ctx.model));
+  pi.on("input", (e, ctx) => {
+    try {
+      store.current();
+      if (!trace) {
+        grant = store.read<Grant>("grant");
+        requireOk(
+          e.source === "rpc" &&
+            e.text.endsWith("\n\n" + grant.prompt) &&
+            grant.prompt.startsWith(`QQ-EXEC:${request}:`) &&
+            grant.childThreadId === thread(),
+        );
+        snapshot = store.read<Snapshot>("snapshot", grant.prompt.split(":")[2]);
+        requireOk(
+          snapshot.thread === grant.thread &&
+            snapshot.request === request &&
+            Object.entries(snapshot.refs).every(([k, v]) => grant[k as keyof Grant] === v),
+        );
+        store.save("claim", { thread: thread(), session: ctx.sessionManager.getSessionId() });
+        trace = createTrace(ctx.cwd, grant.parentFile);
+        authorized(ctx);
+        trace.appendModelChange(ctx.model!.provider, ctx.model!.id);
+        trace.appendThinkingLevelChange(snapshot.effort);
+        for (const m of snapshot.history) trace.appendMessage(m);
+        trace.appendCustomEntry("qq.execution", grant);
+        pi.setActiveTools([...tools]);
+        return { action: "transform", text: snapshot.outcome };
+      }
+      const match = /\n\nQQ-STEER:([a-f0-9-]+):(\d+):([a-f0-9]{64})$/.exec(e.text);
+      requireOk(
+        match && e.source === "rpc" && match[1] === request && Number(match[2]) === revision + pending.size + 1,
+      );
+      const change = store.read<Correction>("steer-" + match[2], match[3]);
+      const text = `Correction ${change.revision}: ${change.instruction}`;
+      pending.set(text, change);
+      return { action: "transform", text };
+    } catch {
+      denied = true;
+      pi.setActiveTools([]);
+      return {
+        action: "transform",
+        text: "Execution authority unavailable. Stop without using tools.",
+      };
+    }
+  });
+  pi.on("before_agent_start", () => {
+    if (trace && !denied)
+      return {
+        systemPrompt:
+          snapshot.system +
+          "\nThis is the execution part of the task. Use only the supplied tools within existing permissions. " +
+          "Bash runs inside qq-job automatically. Do not nest it. Do not publish. Verify the result and return evidence and limits under 2200 characters.",
+      };
+  });
+  pi.on("context", (e) => {
+    if (trace && !denied) return { messages: [...structuredClone(snapshot.history), ...e.messages] };
+  });
+  pi.on("tool_call", (e, ctx) => {
+    try {
+      authorized(ctx);
+      requireOk(!e.parentToolCallId && tools.has(e.toolName));
+    } catch {
+      return {
+        block: true,
+        reason: "Execution superseded or unauthorized. Reconcile before continuing.",
+      };
+    }
+  });
+  pi.on("tool_execution_end", (e) => {
+    if (e.isError && e.durationMs === undefined && !pending.size && revision === store.revision()) denied = true;
+  });
+  pi.on("message_end", ({ message: m }, ctx) => {
+    if (!trace || (m.role !== "user" && m.role !== "assistant" && m.role !== "toolResult")) return;
+    if (m.role === "user") {
+      const text =
+        typeof m.content === "string" ? m.content : m.content.map((c) => (c.type === "text" ? c.text : "")).join("");
+      const change = pending.get(text);
+      if (change) {
+        pending.delete(text);
+        revision = change.revision;
+        checked = false;
+      }
+    }
+    if (m.role === "toolResult") {
+      if (m.isError) {
+        errors++;
+        // Keep arguments, filenames and raw error output in the execution trace.
+        if (failures.length < 4) {
+          const tail = m.content.at(-1);
+          const code = m.toolName === "bash" && tail?.type === "text" &&
+            /Command exited with code (\d{1,3})\s*$/.exec(tail.text)?.[1];
+          failures.push(code ? `bash exit ${code}` : tools.has(m.toolName) ? m.toolName : "unknown tool");
+        }
+      }
+      checked = !m.isError && ["read", "grep", "ls", "find", "bash"].includes(m.toolName);
+    }
+    const last = trace.appendMessage(structuredClone(m));
+    if (m.role !== "assistant" || m.stopReason !== "stop" || m.content.some((c) => c.type === "toolCall")) return;
+    const workerFile = trace.getSessionFile()!;
+    const answer = m.content
+      .flatMap((c) => (c.type === "text" ? [c.text] : []))
+      .join("\n")
+      .trim();
+    let result = "No checked return. Reconcile before relying on side effects. Trace " + workerFile;
+    try {
+      authorized(ctx);
+      requireOk(answer && checked && !pending.size);
+      const record = {
+        ...grant,
+        status: "returned" as const,
+        revision,
+        worker: trace.getSessionId(),
+        workerFile,
+        childSessionFile: ctx.sessionManager.getSessionFile()!,
+        last,
+        errors,
+      };
+      trace.appendCustomEntry("qq.execution", record);
+      const receipt: Receipt = { ...record, digest: traceHash(workerFile) };
+      result = summary(answer, errors, workerFile, last, 2200, failures);
+      store.save("result-" + revision, { receipt, result });
+    } catch {
+      /* A pending steer can still supply a new, checked answer. */
+    }
+    return { message: { ...m, content: [{ type: "text", text: result }] } };
+  });
+}

@@ -4,4 +4,6 @@ Keep design, method and judgment in this conversation. Answer from what we know.
 
 These are the Pi equivalents of our Codex controls. When present, use `qq_goal` for the whole assignment, `qq_advisor` to consult on design and review outgoing replies and completion, and `qq_record` for Git status, a scoped commit and checking HEAD. Continue through intermediate results. A recorded goal alone never schedules a turn.
 
-Without those controls stay within the assigned read check. During execution use the supplied tools directly. Respect the current owner's decisions and permissions throughout.
+With `control_outcome`, work runs in the background. Answer questions while it continues. End the turn when waiting; T3 delivers the result. Steer corrections, cancel on stop or conflicting scope, and check for prior effects. Accept only after reviewing the checked delivery against intervening input. Reconcile the goal with the latest owner turn before finishing.
+
+In execution use the supplied tools directly within the assignment. A restricted evidence check permits only its named reads. Respect the owner's decisions and permissions throughout.

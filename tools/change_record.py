@@ -249,11 +249,15 @@ def pi_branch(path):
             rows[key] = dict(item=key, parent=row["parentId"], role=msg.get("role"),
                              time=row["timestamp"], hash=sha256(line).hexdigest(),
                              payload=pi_payload(body) if msg.get("role") == "user" else None,
+                             notice=msg.get("qqDelivery"),
+                             raw_body=sha256(json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
+                             if msg.get("role") == "user" else None,
+                             controls={c["id"]: c["arguments"] for c in calls if c["name"] == "control_outcome"},
                              tasks={c["id"]: pi_payload(c["arguments"].get("outcome")) for c in calls
                                     if c["name"] == "execute_outcome"},
                              calls={c["id"]: c["name"] for c in calls}, stop=msg.get("stopReason"),
                              tool=msg.get("toolName"), call=msg.get("toolCallId"), error=msg.get("isError"),
-                             details=msg.get("details") if msg.get("toolName") == "execute_outcome" else None,
+                             details=msg.get("details") if msg.get("toolName") in {"execute_outcome", "control_outcome"} else None,
                              link=row.get("data") if row.get("customType") == "qq.execution" else None,
                              edit=row.get("targetId") if row["type"] == "context_edit" else None)
     branch = []
@@ -264,7 +268,7 @@ def pi_branch(path):
     return header, branch[::-1], digest.hexdigest()
 
 
-def pi_worker(ref, owner, start, task):
+def pi_worker(ref, owner, start, task, corrections=()):
     path = Path(ref["workerFile"])
     require(path.parent == Path(ref["parentFile"]).parent / "execution", "Unexpected Pi work location")
     header, rows, digest = pi_branch(path)
@@ -279,9 +283,14 @@ def pi_worker(ref, owner, start, task):
     require(work and work[0]["role"] == "user" and work[0]["payload"] == task
             and work[-1]["role"] == "assistant"
             and work[-1]["stop"] == "stop" and not work[-1]["calls"], "Incomplete Pi execution")
+    if start["status"] == "dispatched":
+        require([r["payload"] for r in work[1:] if r["role"] == "user"] == list(corrections),
+                "Pi worker did not receive the reviewed corrections")
     calls = {}
     checked = False
     for row in work:
+        if row["role"] == "user":
+            checked = False
         calls.update(row["calls"])
         if row["role"] == "toolResult":
             require(row["tool"] and calls.pop(row["call"], None) == row["tool"], "Unpaired Pi tool result")
@@ -298,17 +307,38 @@ def pi_capture(path, first=None):
             "Expected the Pi architect session for this checkout")
     require(os.environ.get("QQ_PI_SESSION_LEAF", rows[-1]["item"]) == rows[-1]["item"],
             "Pi branch changed during recording")
-    owners = [r for r in rows if r["role"] == "user"]
+    owners = [r for r in rows if r["role"] == "user" and not r["notice"]]
     require(owners, "No Pi owner turn")
-    first = first or owners[-1]["item"]
+    # A T3 delivery is a user-role RPC message, not a new owner request.
+    # Include the design at dispatch as well as intervening owner messages.
+    outcome = next((r["details"] for r in reversed(rows) if r["details"] and not r["error"]), {})
+    if not first:
+        first = (outcome.get("owner") if outcome.get("acceptedOwner") else None) or owners[-1]["item"]
+        # A side question can be the next dispatch's owner while an earlier
+        # task is still pending. Include its dispatch, never half a review.
+        active, anchors = None, {}
+        for row in rows:
+            if row["role"] == "user" and not row["notice"]:
+                anchors[row["item"]] = active or row["item"]
+            if row["details"] and not row["error"]:
+                status = row["details"].get("status")
+                if status == "dispatched":
+                    active = anchors[row["details"]["owner"]]
+                elif status in {"returned", "cancelled"}:
+                    active = None
+        first = anchors[first]
     require(any(r["item"] == first for r in owners), "Unknown first design entry")
     selected = rows[next(i for i, r in enumerate(rows) if r["item"] == first):]
     require(not any(r["edit"] for r in selected), "Reconcile edited design history in a fresh turn")
     jobs, events = [], []
-    latest = start = None
+    latest = start = delivery = notice = dispatch = None
+    corrections = []
     seen = {}
     for row in selected:
-        if row["role"] == "user":
+        if row["notice"]:
+            notice = row
+            latest = None
+        elif row["role"] == "user":
             owner = row
         if row["role"] in {"user", "assistant"}:
             events.append({k: row[k] for k in ("role", "time", "item", "hash")})
@@ -316,8 +346,42 @@ def pi_capture(path, first=None):
             latest = row["link"]
             if latest["status"] == "started":
                 start = latest
+        if row["tool"] == "control_outcome" and not row["error"]:
+            ref = row["details"]
+            control = next(r["controls"][row["call"]] for r in reversed(list(seen.values()))
+                           if row["call"] in r["controls"])
+            require(dispatch and ref["request"] == control["request"] == dispatch["request"],
+                    "Mismatched Pi task control")
+            action = control["action"]
+            if action == "steer":
+                require(ref["status"] == "steered" and ref["revision"] == len(corrections)+1,
+                        "Mismatched Pi correction")
+                corrections.append(pi_payload(f'Correction {ref["revision"]}: {control["instruction"]}'))
+            elif action == "cancel":
+                dispatch = latest = None
+            else:
+                require(action == "accept" and control["instruction"].strip() and ref == latest
+                        and ref["status"] == "returned" and ref["revision"] == len(corrections)
+                        and all(ref[k] == v for k, v in dispatch.items() if k != "status")
+                        and ref["acceptedOwner"] == owner["item"] and ref["acceptedPayload"] == owner["raw_body"]
+                        and notice and notice["item"] == ref["delivery"] and notice["notice"] == {
+                            k: ref[k] for k in ("status", "request", "taskId", "childThreadId", "revision", "digest")},
+                        "Mismatched Pi review or completion")
+                receipt = {k: v for k, v in ref.items() if k not in {"delivery", "acceptedOwner", "acceptedPayload"}}
+                jobs.append(pi_worker(receipt, seen[ref["owner"]], dispatch,
+                                      seen[ref["callEntry"]]["tasks"][ref["call"]], corrections))
+                delivery, end, dispatch = row, len(events), None
         if row["tool"] == "execute_outcome" and not row["error"]:
             ref = row["details"]
+            if ref and ref["status"] == "dispatched":
+                call = seen[ref["callEntry"]]
+                require(not dispatch and ref["owner"] == owner["item"] and ref["call"] == row["call"]
+                        and ref["parentFile"] == str(path) and ref["parent"] == header["id"]
+                        and call["parent"] == ref["checkpoint"] and call["calls"].get(ref["call"]) == "execute_outcome",
+                        "Mismatched Pi background dispatch")
+                dispatch, corrections, latest, notice = ref, [], None, None
+                seen[row["item"]] = row
+                continue
             require(start and ref and latest == ref and ref["status"] == "returned" and ref["owner"] == owner["item"]
                     and ref["parentFile"] == str(path) and ref["parent"] == header["id"]
                     and ref["call"] == row["call"], "Mismatched Pi delivery")
@@ -329,7 +393,8 @@ def pi_capture(path, first=None):
             delivery = row
             end = len(events)
         seen[row["item"]] = row
-    require(jobs and latest == delivery["details"] and latest["owner"] == owner["item"],
+    require(jobs and not dispatch and latest and latest == delivery["details"]
+            and latest.get("acceptedOwner", latest["owner"]) == owner["item"],
             "No delivered checked Pi work after the current owner input")
     parent = dict(thread=header["id"], path=str(path), first=first, last=delivery["item"], events=events[:end])
     return dict(version=1, harness="pi", partial=False, design=parent, work=jobs)
