@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { ExtensionAPI, ExtensionContext, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { priority, project } from "./execution.ts";
+import { ignoreRetiredReminders, priority, project } from "./execution.ts";
 import {
   Handoff,
   hash,
@@ -65,16 +65,12 @@ function bound(ctx: ExtensionContext, grant: Grant) {
 }
 // Neither an idle Stop nor interruption of a queued delivery necessarily
 // sends an abort to the parent Pi process. Reconcile on the next turn.
-export function stopped(ctx: ExtensionContext) {
-  const grant = pending(ctx);
-  if (!grant) return false;
+function revokeIfStopped(ctx: ExtensionContext, grant: Grant) {
   try {
-    if (!projection(grant).stopped) return false;
-    bound(ctx, grant).revoke();
+    if (projection(grant).stopped) bound(ctx, grant).revoke();
   } catch {
     // Missing authority is a hold, never a reason to restart a job.
   }
-  return true;
 }
 function completed(ctx: ExtensionContext, grant: Grant, adopting = false) {
   const store = bound(ctx, grant);
@@ -136,10 +132,11 @@ export function requireReviewed(ctx: ExtensionContext) {
 }
 
 export default function background(pi: ExtensionAPI, primary: readonly string[]) {
-  const exposed = [op, control, "qq_goal", "qq_advisor", "qq_record", ...primary];
+  const exposed = [op, control, "qq_advisor", "qq_record", ...primary];
   const nested = new Map<string, string>();
   let discovered = false,
     launching = false;
+  ignoreRetiredReminders(pi);
   pi.on("session_start", () => pi.setActiveTools(exposed));
   // Tool results in a single assistant batch may not be visible to siblings.
   pi.on("turn_end", () => {
@@ -224,6 +221,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
   pi.on("before_agent_start", (e, ctx) => {
     const job = pending(ctx);
     if (!job) return;
+    revokeIfStopped(ctx, job);
     return {
       systemPrompt:
         e.systemPrompt +
@@ -246,7 +244,8 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
       const store = new Handoff(undefined, true);
       try {
         if (!discovered) {
-          const cap = await invoke(ctx, call, "orchestrator_capabilities", { search: "astra" }, signal);
+          // T3 caps matching models per provider, even when the inherited one would be omitted.
+          const cap = await invoke(ctx, call, "orchestrator_capabilities", { search: model }, signal);
           const provider = cap.providers?.find((p: any) => p.providerInstanceId === instance);
           requireOk(
             cap.parentThreadId === thread() &&

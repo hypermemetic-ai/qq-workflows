@@ -111,7 +111,7 @@ async function answer(messages, signal) {
     return text(corrected ? "CORRECTED-RESULT" : "GOOD-RESULT" + "x".repeat(10000) + "FULL-TAIL");
   }
   check(
-    tools.includes("execute_outcome") &&
+    tools.includes("execute_outcome") && !tools.includes("qq_goal") &&
       !tools.some((t) => t === "bash" || /delegate_task|t3_thread_send|task_cancel|orchestrator_capabilities/.test(t)),
   );
   check(
@@ -119,30 +119,20 @@ async function answer(messages, signal) {
   );
   request ??= messages.find((m) => m.role === "toolResult" && m.toolName === "execute_outcome")?.details?.request;
   // Force a normal final answer after a failed check, with no dispatch or follow-up.
-  if (mode?.startsWith("goal-") && !messages.some((m) => m.role === "user" && body(m).includes("REOPEN"))) {
-    if (last.toolName === "qq_goal") {
-      check(!last.isError);
-      if (JSON.parse(value).state === "blocked") return text("Waiting for a decision");
-      return call("qq_record", { action: "check" });
-    }
+  if (mode === "no-retry" || mode === "stop-before") {
     if (last.toolName === "qq_record") {
       check(last.isError && value.includes("control failed"));
       log("failed-check");
-      if (mode === "goal-stop-before") await gate(signal);
-      if (mode === "goal-block") return call("qq_goal", { state: "blocked", next: "Await owner decision" });
-      return text("Check failed; work remains");
+      if (mode === "stop-before") await gate(signal);
+      return text("Check failed");
     }
-    if (value.includes("Your objective remains open.")) {
-      check(value.includes("Get proof"));
-      log("reminder");
-      if (mode === "goal-stop") await gate(signal);
-      return call("qq_record", { action: "check" });
-    }
+    if (value.includes("BEGIN-CANARY:")) return call("qq_record", { action: "check" });
   }
   if (last.role === "toolResult") {
-    if (last.toolName === "qq_goal" && messages.some((m) => m.role === "user" && body(m).includes("REOPEN"))) {
-      log("goal", JSON.parse(value)?.state, !!request);
-      return text("Goal checked");
+    if (mode?.startsWith("route-") && last.toolName === "execute_outcome") {
+      check(last.isError && value.includes("Selected Pi route unavailable"));
+      log("route-refused", mode);
+      return text("Unavailable");
     }
     if (
       last.isError &&
@@ -163,15 +153,11 @@ async function answer(messages, signal) {
       return text("Prior job continues");
     }
     if (last.isError) throw Error(value.slice(0, 160));
-    if (last.toolName === "qq_goal" && request) {
-      if (JSON.parse(value).state === "done") {
-        log("done");
-        return text("Done");
-      }
-      return call("qq_advisor", { mode: "finish", draft: "All checks complete." });
+    if (last.toolName === "qq_advisor") {
+      check(JSON.parse(value).ready);
+      log("done");
+      return text("Done");
     }
-    if (last.toolName === "qq_advisor") return call("qq_goal", { state: "done", evidence: "Confirmed the fixture." });
-    if (last.toolName === "qq_goal") return call("execute_outcome", { outcome: "Check the private fixture." });
     if (last.toolName === "execute_outcome") {
       request = last.details.request;
       log("started", request, last.details.childThreadId);
@@ -183,10 +169,13 @@ async function answer(messages, signal) {
       return call("qq_record", { action: "commit", subject: "Must not reach the guard" });
     }
     if (mode === "wake" && last.details.status === "returned")
-      return call("qq_goal", { state: "active", next: "Review corrected evidence" });
+      return call("qq_advisor", { mode: "finish", draft: "All checks complete." });
     return text("Reviewed");
   }
-  if (value.includes("REOPEN")) return call("qq_goal", { state: "read" });
+  if (value.includes("REOPEN")) {
+    log("reopened", !!request);
+    return text("Reopened");
+  }
   if (value === "LATE") {
     await gate(signal);
     return call("control_outcome", {
@@ -196,7 +185,7 @@ async function answer(messages, signal) {
     });
   }
   if (value.includes("BEGIN-CANARY:"))
-    return call("qq_goal", { state: "active", objective: "Fixture", next: "Get proof" });
+    return call("execute_outcome", { outcome: "Check the private fixture." });
   if (
     (value.startsWith("Continue where you left") || value.startsWith("Unverified or stale T3 completion.")) &&
     mode === "restart-wake"
@@ -260,10 +249,24 @@ async function answer(messages, signal) {
   });
 }
 export default function fixture(pi) {
+  let routeCase;
   pi.on("turn_end", async (e, ctx) => {
     if (child && e.message.stopReason === "stop" && existsSync(root + "/hold-receipt")) {
       log("receipt");
       await new Promise((resolve) => ctx.signal?.addEventListener("abort", resolve, { once: true }));
+    }
+  });
+  pi.on("tool_result", (e) => {
+    if (e.toolName.endsWith("orchestrator_capabilities") && !e.isError) {
+      const cap = JSON.parse(e.content[0].text);
+      const p = cap.providers.find((p) => p.providerInstanceId === "piWorkflows");
+      log("discovery", e.input.search, p.models.map((m) => m.id), p.omittedModels ?? 0);
+      if (routeCase === "route-disabled") p.canRunChildTask = false;
+      else if (routeCase === "route-missing") p.models = [];
+      else if (routeCase === "route-wrong") p.models[0].id = "other/gpt-6.3-astra";
+      else if (routeCase === "route-effort") p.models[0].options = [{ id: "thinking", values: ["low"] }];
+      else return;
+      return { content: [text(JSON.stringify(cap))] };
     }
   });
   pi.on("tool_execution_end", (e) => {
@@ -274,6 +277,7 @@ export default function fixture(pi) {
     if (e.isError) log("error", e.toolName, JSON.stringify(e.result.content).slice(0, 500));
   });
   pi.on("input", (e) => {
+    routeCase = e.text.split("BEGIN-CANARY:").at(-1);
     log("input", e.text.slice(-70));
     if (child && existsSync(root + "/damage-snapshot")) {
       appendFileSync(`${root}/.local/share/qq-workflows/pi/requests/${child}/snapshot`, " ");
@@ -286,18 +290,17 @@ export default function fixture(pi) {
     api: "openai-codex-responses",
     apiKey: "fake-offline",
     baseUrl: "http://127.0.0.1:1",
-    models: [
-      {
-        id: "gpt-6.3-astra",
-        name: "Astra",
-        reasoning: true,
-        thinkingLevelMap: { xhigh: "xhigh" },
-        input: ["text", "image"],
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-        contextWindow: 128000,
-        maxTokens: 5000,
-      },
-    ],
+    // T3 returns the first eight matches, even when the ninth is the selected model.
+    models: [...Array.from({ length: 8 }, (_, i) => `astra-fixture-${i}`), "gpt-6.3-astra"].map((id) => ({
+      id,
+      name: id,
+      reasoning: true,
+      thinkingLevelMap: { xhigh: "xhigh" },
+      input: ["text", "image"],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 128000,
+      maxTokens: 5000,
+    })),
     streamSimple(model, ctx, options) {
       const stream = createAssistantMessageEventStream();
       queueMicrotask(async () => {
