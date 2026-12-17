@@ -4,12 +4,14 @@ Run commit -m 'Describe the change' with staged paths. Use show HEAD to reopen.
 Only visible dialogue is copied. Tool activity and encrypted messages are pointers.
 """
 import argparse
+from contextlib import closing
 from datetime import datetime, timedelta
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import re
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -29,6 +31,15 @@ SENSITIVE = re.compile(
 def require(ok, reason):
     if not ok:
         raise ValueError(reason)
+
+
+def visible(text):
+    # Never archive a provider's inline handoff prompt: it can contain nested
+    # commands, tool results and private context. Read the original dialogue.
+    if (text and "Context handoff (" not in text and not SENSITIVE.search(text)
+            and not text.lstrip().startswith(("Delegated task node:", "[T3 Code:"))):
+        return {"text": text}
+    return {"omitted": "restricted or non-text"}
 
 
 def locate(thread):
@@ -106,10 +117,7 @@ def section(thread, lines, child=False):
                                                    "<environment_context>", "# AGENTS.md instructions")):
                 continue
             entry["role"] = p.get("phase") or role
-            if text and not SENSITIVE.search(text):
-                entry["text"] = text
-            else:
-                entry["omitted"] = "restricted or non-text"
+            entry.update(visible(text))
         elif kind == "agent_message":
             entry.update(role="agent", omitted="private exchange")
         elif kind in ("function_call", "custom_tool_call", "web_search_call"):
@@ -250,9 +258,14 @@ def pi_branch(path):
                     "Broken Pi session lineage")
             msg = row["message"] if row["type"] == "message" else {}
             body = msg.get("content") or []
-            # Keep only identifiers and fingerprints in the private index.
+            # Omit arguments, tool output, images, reasoning and server notices.
             calls = [b for b in body if b.get("type") == "toolCall"] if msg.get("role") == "assistant" else []
-            rows[key] = dict(item=key, parent=row["parentId"], role=msg.get("role"),
+            speech = {}
+            if msg.get("role") in {"user", "assistant"} and not msg.get("qqDelivery"):
+                text = body if isinstance(body, str) else "".join(b["text"] for b in body if b.get("type") == "text")
+                if text or not calls:
+                    speech = visible(text)
+            rows[key] = dict(item=key, parent=row["parentId"], role=msg.get("role"), speech=speech,
                              time=row["timestamp"], hash=sha256(line).hexdigest(),
                              payload=pi_payload(body) if msg.get("role") == "user" else None,
                              notice=msg.get("qqDelivery"),
@@ -275,7 +288,16 @@ def pi_branch(path):
     return header, branch[::-1], digest.hexdigest()
 
 
-def pi_worker(ref, owner, start, task, corrections=()):
+def pi_event(row):
+    event = {k: row[k] for k in ("role", "time", "item", "hash")}
+    if row["notice"]:
+        event["role"] = "delivery"
+    if row["calls"]:
+        event["tools"] = list(row["calls"].values())
+    return dict(event, **row["speech"])
+
+
+def pi_worker(ref, owner, start, task, corrections=(), detailed=False):
     path = Path(ref["workerFile"])
     require(path.parent == Path(ref["parentFile"]).parent / "execution", "Unexpected Pi work location")
     header, rows, digest = pi_branch(path)
@@ -304,11 +326,18 @@ def pi_worker(ref, owner, start, task, corrections=()):
             checked = row["error"] is False and (row["tool"] == "prepare_case" if start.get("inbox")
                                                  else row["tool"] in {"read", "grep", "ls", "find", "bash"})
     require(checked and not calls, "Missing final verification on Pi worker")
-    return dict(thread=header["id"], path=str(path), digest=digest, inherited=[owner["item"]],
-                call=ref["callEntry"], first=work[0]["item"], last=ref["last"], finished=True)
+    job = dict(thread=header["id"], path=str(path), digest=digest, inherited=[owner["item"]],
+               call=ref["callEntry"], first=work[0]["item"], last=ref["last"], finished=True)
+    if detailed and not start.get("inbox"):
+        # Only the checked suffix, never the inherited prefix or tool bodies.
+        job["events"] = [pi_event(r) for r in work if r["role"] in {"user", "assistant"}]
+        for key in ("request", "taskId", "childThreadId", "revision"):
+            if key in ref:
+                job[key] = ref[key]
+    return job
 
 
-def pi_capture(path, first=None):
+def pi_capture(path, first=None, detailed=False):
     require(str(path) == os.environ.get("QQ_PI_SESSION_FILE", str(path)), "Unexpected Pi session")
     header, rows, _ = pi_branch(path)
     require(not header.get("parentSession") and Path(header["cwd"]).resolve() == Path.cwd(),
@@ -349,7 +378,7 @@ def pi_capture(path, first=None):
         elif row["role"] == "user":
             owner = row
         if row["role"] in {"user", "assistant"}:
-            events.append({k: row[k] for k in ("role", "time", "item", "hash")})
+            events.append(pi_event(row) if detailed else {k: row[k] for k in ("role", "time", "item", "hash")})
         if row["link"]:
             latest = row["link"]
             if latest["status"] == "started":
@@ -377,7 +406,9 @@ def pi_capture(path, first=None):
                         "Mismatched Pi review or completion")
                 receipt = {k: v for k, v in ref.items() if k not in {"delivery", "acceptedOwner", "acceptedPayload"}}
                 jobs.append(pi_worker(receipt, seen[ref["owner"]], dispatch,
-                                      seen[ref["callEntry"]]["tasks"][ref["call"]], corrections))
+                                      seen[ref["callEntry"]]["tasks"][ref["call"]], corrections, detailed))
+                if detailed:
+                    jobs[-1].update(delivery=ref["delivery"], review=row["item"])
                 delivery, end, dispatch = row, len(events), None
         if row["tool"] in PI_DISPATCH and not row["error"]:
             ref = row["details"]
@@ -398,7 +429,7 @@ def pi_capture(path, first=None):
             require(call["parent"] == ref["checkpoint"] and call["role"] == "assistant" and
                     call["calls"].get(row["call"]) == row["tool"] and start["callEntry"] == call["item"],
                     "Missing Pi dispatch")
-            jobs.append(pi_worker(ref, owner, start, call["tasks"][row["call"]]))
+            jobs.append(pi_worker(ref, owner, start, call["tasks"][row["call"]], detailed=detailed))
             delivery = row
             end = len(events)
         seen[row["item"]] = row
@@ -407,6 +438,106 @@ def pi_capture(path, first=None):
             "No delivered checked Pi work after the current owner input")
     parent = dict(thread=header["id"], path=str(path), first=first, last=delivery["item"], events=events[:end])
     return dict(version=1, harness="pi", partial=False, design=parent, work=jobs)
+
+
+# These are source links, not approvals. Join on the actual native thread AND
+# the native turn of the assignment, not a title, a timestamp or the current
+# T3 provider (which may have changed again by the time a record is opened).
+def discussion(db, design, live):
+    pi = "path" in design
+    driver = "pi" if pi else "codex"
+    native = design["path"] if pi else design["thread"]
+    turn = design["first"] if pi else design["events"][0]["turn"]
+    matches = db.execute("""
+        SELECT t.thread_id, t.project_id, p.provider_thread_id, p.first_run_ordinal,
+               r.ordinal, r.run_id, json_extract(r.payload_json,'$.userMessageId')
+        FROM orchestration_v2_projection_provider_threads p
+        JOIN orchestration_v2_projection_threads t ON t.thread_id=p.thread_id
+        JOIN orchestration_v2_projection_runs r ON r.thread_id=t.thread_id
+            AND r.provider_thread_id=p.provider_thread_id
+        JOIN orchestration_v2_projection_provider_turns v ON v.thread_id=r.thread_id
+            AND v.provider_thread_id=p.provider_thread_id
+            AND v.run_attempt_id=json_extract(r.payload_json,'$.activeAttemptId')
+        WHERE p.driver=?
+          AND coalesce(json_extract(v.payload_json,'$.nativeThreadRef.nativeId'),
+                       json_extract(p.payload_json,'$.nativeThreadRef.nativeId'))=?
+          AND coalesce(json_extract(v.payload_json,'$.nativeThreadRef.strength'),
+                       json_extract(p.payload_json,'$.nativeThreadRef.strength'))='strong'
+          AND json_extract(v.payload_json,'$.nativeTurnRef.nativeId')=?
+          AND json_extract(v.payload_json,'$.nativeTurnRef.strength')='strong'
+          AND NOT coalesce(json_extract(v.payload_json,'$.promptDropped'),0)
+        LIMIT 2""", (driver, native, turn)).fetchall()
+    if len(matches) != 1:
+        return {"unavailable": "No unique strong T3 assignment anchor"}
+    thread, project, provider, first, end, run, message = matches[0]
+    if live:
+        require(os.getenv("T3CODE_THREAD_ID", thread) == thread and
+                os.getenv("QQ_PI_PROJECT_ID", project) == project, "Foreign T3 assignment")
+    result = dict(thread=thread, project=project, run=run, message=message, nativeTurn=turn)
+    # The most recent inbound transfer names its original source interval.
+    # Include the dialogue after it too: the assignment may be several turns
+    # later. It is conversation context, not a claim about topic boundaries.
+    incoming = db.execute("""
+        SELECT r.ordinal, r.run_id, h.context_handoff_id,
+               json_extract(h.payload_json,'$.coveredRunOrdinals.from'),
+               json_extract(h.payload_json,'$.coveredRunOrdinals.to')
+        FROM orchestration_v2_projection_runs r
+        LEFT JOIN orchestration_v2_projection_context_handoffs h
+          ON h.thread_id=r.thread_id AND h.target_run_id=r.run_id
+          AND h.to_provider_thread_id=r.provider_thread_id
+          AND h.context_handoff_id=json_extract(r.payload_json,'$.contextHandoffId')
+          AND json_extract(h.payload_json,'$.status')='ready'
+          AND json_extract(h.payload_json,'$.delivery.status') IN ('injected','inline')
+          AND json_extract(h.payload_json,'$.delivery.runId')=r.run_id
+          AND json_extract(h.payload_json,'$.delivery.nativeThreadId')=?
+        WHERE r.thread_id=? AND r.provider_thread_id=? AND r.ordinal<=?
+          AND json_extract(r.payload_json,'$.contextHandoffId') IS NOT NULL
+        ORDER BY r.ordinal DESC LIMIT 1""", (native, thread, provider, end)).fetchone()
+    if incoming:
+        start, target, key, first, last = incoming
+        if not key or not (0 < first <= last == start - 1):
+            return dict(result, unavailable="Unverified T3 handoff")
+        result["handoff"] = dict(id=key, target=target, covered={"from": first, "to": last})
+    elif first != 1:
+        return dict(result, unavailable="Missing prior T3 handoff")
+
+    # A long-lived conversation can span years. Never silently use a guessed
+    # last N turns, or pull an entire unbounded transcript into a Git control.
+    result["window"] = [first, end]
+    events = []
+    size = 0
+    # +m.thread_id keeps SQLite on the run index instead of scanning the
+    # whole conversation per run. Only owner and visible agent messages.
+    for ordinal, source, route, item, role, text in db.execute("""
+        SELECT r.ordinal, r.run_id, r.provider_instance_id, m.message_id, m.role, json_extract(m.payload_json,'$.text')
+        FROM orchestration_v2_projection_runs r
+        JOIN orchestration_v2_projection_messages m ON m.run_id=r.run_id AND +m.thread_id=r.thread_id
+        WHERE r.thread_id=? AND r.ordinal BETWEEN ? AND ? AND (r.ordinal<? OR m.message_id=?)
+          AND ((m.role='user' AND json_extract(m.payload_json,'$.createdBy')='user') OR
+               (m.role='assistant' AND json_extract(m.payload_json,'$.creationSource')='provider'))
+        ORDER BY r.ordinal, m.created_at, m.message_id LIMIT 1001""", (thread, first, end, end, message)):
+        size += len(text or "")
+        if len(events) >= 1000 or size > 2_000_000:
+            return dict(result, unavailable="T3 dialogue exceeds private archive limit")
+        events.append(dict(run=source, ordinal=ordinal, provider=route, message=item, role=role, **visible(text)))
+    if not events or events[-1]["role"] != "user" or events[-1]["message"] != message:
+        return dict(result, unavailable="Missing T3 owner message")
+    if incoming and not any(e["role"] == "user" and e["ordinal"] < start for e in events):
+        return dict(result, unavailable="No original owner dialogue in T3 handoff")
+    result["dialogue"] = events
+    return result
+
+
+def context(design, live=False):
+    path = Path(os.getenv("T3CODE_HOME") or Path.home() / ".t3") / "userdata/statev2.sqlite"
+    if not path.is_file():
+        return {"unavailable": "No T3 projection"}
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=2)) as db:
+            db.execute("BEGIN")
+            return discussion(db, design, live)
+    except (sqlite3.Error, KeyError, TypeError, json.JSONDecodeError):
+        return {"unavailable": "T3 projection incomplete"}
 
 
 def archive(record):
@@ -429,6 +560,7 @@ def archive(record):
 
 
 def read(ref):
+    title = None
     if not re.fullmatch("[0-9a-f]{64}", ref):
         commit = subprocess.check_output(["git", "rev-parse", "--verify", "--end-of-options",
                                           ref + "^{commit}"], text=True).strip()
@@ -443,12 +575,19 @@ def read(ref):
                 title, _, ref = hits.partition("\n")
         ref = ref.strip()
         require(re.fullmatch("[0-9a-f]{64}", ref), "Expected one Workflow-Record trailer. Try the recorded child commit")
-        print(title)
     file = STORE / (ref + ".json")
     require(not file.is_symlink(), "Unexpected record link")
     raw = file.read_bytes()
     require(sha256(raw).hexdigest() == ref, "Damaged record")
-    return json.loads(raw)
+    record = json.loads(raw)
+    if title:
+        if record["version"] == 2:
+            commit, subject = title.split(" ", 1)
+            tree = subprocess.check_output(["git", "rev-parse", commit + "^{tree}"], text=True).strip()
+            require(subject == record["description"] and tree == record["tree"],
+                    "Record does not match Git subject and tree")
+        print(title)
+    return record
 
 
 def check(ref, expected=None, pi_session=None):
@@ -460,23 +599,39 @@ def check(ref, expected=None, pi_session=None):
     if record.get("harness") == "pi":
         path = Path(saved["path"])
         require(not pi_session or path == pi_session, "Wrong Pi session")
-        require(record == pi_capture(path, saved["first"]), "Pi design or evidence changed")
-        return
+        # Context is historical evidence only. Rebuild the live native receipt
+        # exactly as before; never admit an archived T3 message as an owner.
+        current = pi_capture(path, saved["first"], detailed=record["version"] == 2)
+        require(current["design"] == saved and current["work"] == record["work"], "Pi design or evidence changed")
+        return record
     require(not pi_session, "Expected a Pi record")
+    if record["version"] == 2:
+        require(os.getenv("CODEX_THREAD_ID", saved["thread"]) == saved["thread"], "Wrong Codex session")
     live = design(saved["thread"], saved["events"][0]["turn"])
 
     def users(section):
         return [e for e in section["events"] if e["role"] == "user"]
 
     require(users(saved) == users(live), "Owner input changed. Reconcile before adoption")
+    return record
 
 
 def commit_change(record, digest, subject):
     require(subject.strip() and len(subject.splitlines()) == 1
             and not subject.lower().startswith(TRAILER.lower() + ":"),
             "Supply a one-line change description")
-    require(any(j.get("inherited") for j in record["work"]),
-            "No completed fork inherited the selected owner input. Review the work before committing")
+    parent = record["design"]
+    if record.get("harness") == "pi":
+        # A side question may be the newest message. pi_capture validates
+        # the reviewed delivery against that owner, not just the dispatch.
+        valid = bool(record["work"][-1].get("inherited"))
+    else:
+        latest = next(e for e in reversed(parent["events"]) if e["role"] == "user")
+        valid = any(j.get("finished") and j.get("inherited") and
+                    (latest["item"] in j["inherited"] or parent.get("reconciled") == latest["item"]) and
+                    next(iter(j["turns"].values()))["root"] == next(reversed(parent["turns"]))
+                    for j in record["work"])
+    require(valid, "No completed fork inherited the selected owner input. Review the work before committing")
     check(digest, expected=record)
     # Keep configured identities. A service checkout can lack both user keys.
     git = ["git"]
@@ -506,19 +661,37 @@ def main():
     verify.add_argument("check", nargs="?", default="HEAD", metavar="ref")
     args = parser.parse_args()
     if hasattr(args, "check"):
-        check(args.check, pi_session=args.pi_session)
+        record = check(args.check, pi_session=args.pi_session)
         print("Recorded owner messages match the local session")
+        history = record.get("history")
+        if not history:
+            print("Earlier T3 context not pinned (legacy record or capture)")
+        elif "unavailable" in history:
+            print("Earlier T3 context unavailable:", history["unavailable"])
+        else:
+            print("T3 context pinned for runs %d–%d; not a design completeness check" % tuple(history["window"]))
     elif hasattr(args, "ref"):
         record = read(args.ref)
+        # Never change the bytes or provenance of a legacy record. Recovered
+        # source dialogue is explicitly not vouched for by its old trailer.
+        if args.section != "work":
+            history = record.pop("history", None)
+            record["design"]["context"] = (dict(history, pinned="dialogue" in history) if history is not None
+                                             else dict(context(record["design"]), pinned=False))
         print(json.dumps(record[args.section] if args.section else record, ensure_ascii=False, indent=2))
     else:
         if args.pi_session:
             require(not (args.work or args.reconciled or getattr(args, "partial", False)),
                     "Pi takes only a complete, delivered execution from this branch")
-            record = pi_capture(args.pi_session, args.first)
+            record = pi_capture(args.pi_session, args.first, detailed=args.command == "commit")
         else:
             record = capture(os.environ["CODEX_THREAD_ID"], args.first, args.work,
                              getattr(args, "partial", False), args.reconciled)
+        if args.command == "commit":
+            args.subject = args.subject.strip()
+            require(not SENSITIVE.search(args.subject), "Remove sensitive text from the commit description")
+            record.update(version=2, description=args.subject, history=context(record["design"], live=True),
+                          tree=subprocess.check_output(["git", "write-tree"], text=True).strip())
         digest = archive(record)
         trailer = TRAILER + ": " + digest
         if args.command == "capture":

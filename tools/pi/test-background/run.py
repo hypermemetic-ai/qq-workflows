@@ -55,6 +55,11 @@ exec {src.parent}/pi-architect "$@" 2>>"$HOME/pi.log"
 script(home/'.local/bin/qq-job', '''
 [ -z "${T3_MCP_BEARER_TOKEN-}${T3_MCP_URL-}" ] || exit 5
 if [ "$1" = -- ] && [ "$2" = python3 ] && [ "$3" = -IB ]; then
+  if [ "$4" = tools/change_record.py ] && [ -d "$HOME/git-$T3CODE_THREAD_ID" ]; then
+    export GIT_DIR="$HOME/git-$T3CODE_THREAD_ID"
+    shift
+    exec "$@" 2>>"$HOME/pi.log"
+  fi
   if [ "$7" = check ] && [ "$8" = HEAD ]; then
     # Real failed verification: the disposable repository has no HEAD.
     echo check >> "$HOME/check-$T3CODE_THREAD_ID"
@@ -232,8 +237,16 @@ def case(mode):
         (home/'hold-receipt').touch()
     if mode == 'snapshot':
         (home/'damage-snapshot').touch()
-    parent = json.loads(run(binary,'thread','start','.','BEGIN-CANARY:'+mode,'--provider','piWorkflows',
-                            '--model','openai-codex/gpt-6.3-astra','--json'))['threadId']
+    initial = 'BEGIN-CANARY:'+mode
+    parent = json.loads(run(binary,'thread','start','.','SETUP' if mode=='history' else initial,
+                            '--provider','piWorkflows','--model','openai-codex/gpt-6.3-astra','--json'))['threadId']
+    prior = 0
+    if mode == 'history':
+        # `thread start` is an agent-created MCP message, not the owner.
+        for message in ('Discuss the fixture', initial):
+            prior += 1
+            wait(lambda: states(parent)==['completed']*prior)
+            run(node,src/'send.mjs',binary,str(port),parent,message)
     if mode.startswith('issue-'):
         wait(lambda: records(parent,'held'))
         register(parent if mode=='issue-self' else inbox)
@@ -263,7 +276,7 @@ def case(mode):
         assert not any(e.get('customType') in ('qq.goal','qq.continue','qq.finish') for e in entries)
         print('workers 0, failed HEAD checks 1, no auto-retry, runs',states(parent),flush=True)
         return parent,None,mode
-    wait(lambda: states(parent) == ['completed'] and (records(parent,'started') or records(parent,'route-refused')))
+    wait(lambda: states(parent) == ['completed']*(prior+1) and (records(parent,'started') or records(parent,'route-refused')))
     model = 'openai-codex/gpt-6.3-astra'
     assert records(parent,'discovery') == [[model,[model],0]]
     if mode.startswith('route-'):
@@ -290,7 +303,7 @@ def case(mode):
         run(node,src/'send.mjs',binary,str(port),parent,*message)
 
     send('SIDE')
-    wait(lambda: states(parent) == ['completed']*2)
+    wait(lambda: states(parent) == ['completed']*(prior+2))
     assert records(parent,'side') and states(child) == ['running']
 
     if mode.startswith('issue-'):
@@ -379,7 +392,14 @@ def case(mode):
     else:
         if mode == 'revoke':
             (folder/'grant').unlink()
-        if mode == 'steer':
+        if mode == 'history':
+            # Exercise the real in-process Git control with its own Git dir.
+            gitdir = home/('git-'+parent)
+            run('git','--git-dir',gitdir,'--work-tree',work,'init','-q')
+            run('git','--git-dir',gitdir,'--work-tree',work,'add','second')
+            (work/'tools').mkdir(exist_ok=True)
+            shutil.copy(src.parent.parent/'change_record.py',work/'tools')
+        if mode in ('steer','history'):
             send('STEER')
             wait(lambda: records(parent,'steered'))
         busy = mode in ('busy','tamper','missing','queued-stop','queue-reopen','late')
@@ -448,7 +468,7 @@ def case(mode):
             return parent,child,mode
         if mode == 'identity':
             assert not (work/'wrong-identity').exists() and not (folder/'result-0').exists()
-        if mode == 'steer':
+        if mode in ('steer','history'):
             assert records(child,'corrected') and not (work/'stale').exists()
         if mode in ('write','unchecked'):
             assert (work/('output-'+mode)).read_text() == 'worker-only'
@@ -459,14 +479,32 @@ def case(mode):
                 assert not (folder/'result-0').exists()
         else:
             assert len(records(parent,'returned')) == 1
-            if mode not in ('steer','write'):
+            if mode not in ('steer','history','write'):
                 assert records(child,'card') == [["printf '%s' 'a b'"]]
-            receipt = json.loads((folder/('result-1' if mode == 'steer' else 'result-0')).read_text().split('\n',1)[1])
+            receipt = json.loads((folder/('result-1' if mode in ('steer','history') else 'result-0')).read_text().split('\n',1)[1])
             assert receipt['receipt']['childThreadId'] == child
             parent_path = Path(receipt['receipt']['parentFile'])
             assert 'worker-only' not in parent_path.read_text() and 'FULL-TAIL' not in parent_path.read_text()
             assert 'qq.continue' not in parent_path.read_text()
             reader = ['python3','-IB',src.parent.parent/'change_record.py','--pi-session',parent_path]
+            if mode == 'history':
+                assert records(parent,'checked-head')
+                title,body = run('env','GIT_DIR='+str(gitdir),'T3CODE_HOME='+str(home/'offline'),
+                                 'python3','-IB','tools/change_record.py','show','HEAD').split('\n',1)
+                change = json.loads(body)
+                assert title.endswith(change['description']) and change['description']=='Use the second source'
+                design = change['design']
+                assert design['context']['pinned'] and design['context']['thread']==parent
+                assert [e['text'] for e in design['context']['dialogue']]==[
+                    'Ready','Discuss the fixture','Compare both sources','BEGIN-CANARY:history']
+                assert [e['text'] for e in design['events'] if e['role']=='user']==['BEGIN-CANARY:history','SIDE','STEER']
+                job, = change['work']
+                assert job['request']==request and job['revision']==1 and job['childThreadId']==child
+                assert [e['text'] for e in job['events'] if e['role']=='user']==[
+                    'Check the private fixture.', 'Correction 1: Use the second source.']
+                assert job['events'][-1]['text']=='CORRECTED-RESULT' and 'worker-only' not in body
+                print('Pi ordinary commit, check HEAD and offline history passed')
+                return parent,child,mode
             digest = run(*reader,'capture').strip().split()[-1]
             assert 'Recorded owner' in run(*reader,'check',digest)
             print('Verified history for',mode)
@@ -513,7 +551,7 @@ with (home/'server.log').open('wb') as log:
             'identity','queued-owner','duplicate','wake-stop','restart-wake','publication','overlap','no-retry','stop-before',
             'route-disabled','route-missing','route-wrong','route-effort',
             'issue-file','issue-self','issue-stop','issue-cancel','issue-prepared-stop','issue-steer','issue-quote','issue-index','issue-raw','issue-unchecked',
-            'issue-moved','issue-recurse','issue-write']]
+            'issue-moved','issue-recurse','issue-write','history']]
         for p,c,k in results:
             if c is None:
                 continue

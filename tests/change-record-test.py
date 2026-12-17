@@ -4,6 +4,7 @@ import io
 import json
 import os
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -152,6 +153,128 @@ class ChangeRecord(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "No completed fork"):
                     c.commit_change(doc, c.archive(doc), "Fresh context")
 
+    def handoff_fixture(self):
+        root = c.HOME.parent
+        projection = root / "t3/userdata"
+        projection.mkdir(parents=True)
+        with contextlib.closing(sqlite3.connect(projection / "statev2.sqlite")) as db:
+            db.executescript("""
+                CREATE TABLE orchestration_v2_projection_threads(thread_id, project_id);
+                INSERT INTO orchestration_v2_projection_threads VALUES ('chat', 'project');
+                CREATE TABLE orchestration_v2_projection_provider_threads(
+                    thread_id, provider_thread_id, driver, first_run_ordinal, payload_json);
+                CREATE TABLE orchestration_v2_projection_runs(
+                    thread_id, provider_thread_id, provider_instance_id, ordinal, run_id, payload_json);
+                CREATE TABLE orchestration_v2_projection_provider_turns(
+                    thread_id, provider_thread_id, run_attempt_id, payload_json);
+                CREATE TABLE orchestration_v2_projection_context_handoffs(
+                    thread_id, target_run_id, to_provider_thread_id, context_handoff_id, payload_json);
+                CREATE TABLE orchestration_v2_projection_messages(
+                    thread_id, run_id, message_id, role, created_at, payload_json);
+            """)
+            native = dict(strength="strong", nativeId=self.parent)
+            db.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES ('chat', 'to', 'codex', 3, ?)",
+                       (json.dumps(dict(nativeThreadRef=native)),))
+            db.execute("INSERT INTO orchestration_v2_projection_provider_turns VALUES ('chat', 'to', 'attempt', ?)",
+                       (json.dumps(dict(nativeTurnRef=dict(strength="strong", nativeId="second"))),))
+            for n in range(1, 5):
+                source = n < 3
+                app = dict(activeAttemptId="attempt" if n == 3 else "other", userMessageId="q" + str(n))
+                if n == 3:
+                    app["contextHandoffId"] = "switch"
+                db.execute("INSERT INTO orchestration_v2_projection_runs VALUES ('chat', ?, ?, ?, ?, ?)",
+                           ("from" if source else "to", "piWorkflows" if source else "codex", n, str(n), json.dumps(app)))
+            handoff = dict(status="ready", coveredRunOrdinals={"from": 1, "to": 2}, summaryText="omit summary",
+                           delivery=dict(status="injected", nativeThreadId=self.parent, runId="3"))
+            db.execute("INSERT INTO orchestration_v2_projection_context_handoffs VALUES ('chat', '3', 'to', 'switch', ?)",
+                       (json.dumps(handoff),))
+            for order, (run, key, role, text) in enumerate([
+                ('1', 'q1', 'user', 'Compare designs'), ('1', 'a1', 'assistant', 'Choose the second'),
+                ('1', 'private', 'assistant', 'token: omit private data'),
+                ('2', 'q2', 'user', 'Agreed'), ('2', 'a2', 'assistant', 'Switch for implementation'),
+                ('3', 'q3', 'user', '.'), ('4', 'q4', 'user', 'omit later topic')]):
+                body = dict(createdBy="user" if role == "user" else "agent",
+                            creationSource="mobile" if role == "user" else "provider", text=text)
+                db.execute("INSERT INTO orchestration_v2_projection_messages VALUES ('chat', ?, ?, ?, ?, ?)",
+                           (run, key, role, order, json.dumps(body)))
+            db.commit()
+        self.design.write_text(self.design.read_text().replace('Proceed.', '.'))
+        return projection / 'statev2.sqlite'
+
+    def test_no_guess_at_unproven_source(self):
+        with contextlib.closing(sqlite3.connect(self.handoff_fixture())) as db:
+            design = c.design(self.parent, None)
+            db.execute("DELETE FROM orchestration_v2_projection_messages WHERE run_id IN ('1', '2')")
+            self.assertIn('unavailable', c.discussion(db, design, False))
+            db.rollback()
+            db.execute("UPDATE orchestration_v2_projection_context_handoffs SET target_run_id='foreign'")
+            self.assertIn('unavailable', c.discussion(db, design, False))
+            db.execute("""UPDATE orchestration_v2_projection_provider_turns
+                          SET payload_json=json_set(payload_json, '$.nativeTurnRef.strength', 'weak')""")
+            self.assertNotIn('thread', c.discussion(db, design, False))
+
+    def test_handoff_commit_and_offline_archive(self):
+        self.handoff_fixture()
+        root = c.HOME.parent
+        repo = root / "checkout"
+        repo.mkdir()
+        env = dict(HOME=str(root), PATH=os.environ["PATH"], CODEX_HOME=str(c.HOME), CODEX_THREAD_ID=self.parent,
+                   XDG_DATA_HOME=str(root / "data"), T3CODE_HOME=str(root / "t3"), T3CODE_THREAD_ID="chat")
+
+        def run(*args):
+            return subprocess.check_output(args, cwd=repo, env=env, stderr=subprocess.PIPE, text=True)
+
+        def record(*args):
+            return run(sys.executable, "-IB", c.__file__, *args)
+
+        run("git", "init", "-q")
+        (repo / "note").write_text("change")
+        run("git", "add", "note")
+        env["T3CODE_THREAD_ID"] = "another"
+        with self.assertRaises(subprocess.CalledProcessError) as exc:
+            record("commit", "-m", "Foreign")
+        self.assertIn("Foreign T3 assignment", exc.exception.stderr)
+        env["T3CODE_THREAD_ID"] = "chat"
+        record("commit", "-m", "Checked change")
+        self.assertIn("T3 context pinned", record("check", "HEAD"))
+        env["CODEX_THREAD_ID"] = self.child
+        with self.assertRaises(subprocess.CalledProcessError) as exc:
+            record("check", "HEAD")
+        self.assertIn("Wrong Codex session", exc.exception.stderr)
+        title, body = record("show", "HEAD").split("\n", 1)
+        env["CODEX_THREAD_ID"] = self.parent
+        result = json.loads(body)
+        self.assertEqual(title, run("git", "rev-parse", "HEAD").strip() + " " + result["description"])
+        source = result["design"]["context"]
+        self.assertTrue(source["pinned"])
+        self.assertEqual(source["handoff"]["id"], "switch")
+        self.assertEqual([e["message"] for e in source["dialogue"]], ["q1", "a1", "private", "q2", "a2", "q3"])
+        self.assertIn("Choose the second", body)
+        self.assertNotIn("omit ", body)
+        self.assertEqual(result["work"][0]["thread"], self.child)
+        self.assertIn("Executed.", body)
+        log = run("git", "log", "-1", "--format=%B")
+        self.assertNotIn("Choose the second", log)
+        (repo / "note").write_text("different change")
+        run("git", "add", "note")
+        copied = run("git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+                     "commit-tree", run("git", "write-tree").strip(), "-m", log).strip()
+        with self.assertRaises(subprocess.CalledProcessError) as exc:
+            record("show", copied)
+        self.assertIn("does not match Git", exc.exception.stderr)
+        # Losing the live projection must neither change the archive nor
+        # re-authorize the change when the native conversation moves on.
+        (root / "t3").rename(root / "offline")
+        with self.design.open("a") as f:
+            f.write(row("event_msg", type="task_started", turn_id="third") + msg("user", "new", "Wait"))
+        with self.assertRaises(subprocess.CalledProcessError):
+            record("check", "HEAD")
+        with self.assertRaises(subprocess.CalledProcessError) as exc:
+            record("commit", "-m", "Use old approval", "--from", "second", "--reconciled", "new")
+        self.assertIn("No completed fork", exc.exception.stderr)
+        c.HOME.rename(root / "archived")
+        self.assertEqual(record("show", "HEAD"), title + "\n" + body)
+
     def test_merge_and_trailer(self):
         base = c.HOME.parent
         env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
@@ -177,6 +300,35 @@ class ChangeRecord(unittest.TestCase):
             for ref in (start, duplicate):
                 with self.assertRaises(ValueError):
                     c.read(ref)
+
+
+@unittest.skipUnless(os.getenv("WORKFLOWS_CHECK_502"), "local private T3 projection and archive required")
+class LegacyHandoff(unittest.TestCase):
+    def test_502_from_real_merge_read_only(self):
+        # No fixture copy of private messages or IDs in Git. Resolve the
+        # actual merge using the same reader as an ordinary inspection.
+        def show(**env):
+            command = [sys.executable, "-IB", c.__file__, "show", "7da2aa0"]
+            output = subprocess.check_output(command, text=True, env=dict(os.environ, **env))
+            title, body = output.split("\n", 1)
+            self.assertTrue(title.startswith("c29c3f8"))
+            return json.loads(body)
+
+        change = show()
+        source = change["design"]["context"]
+        self.assertFalse(source["pinned"])
+        self.assertEqual(source["window"], [1093, 1107])
+        self.assertEqual(source["handoff"]["target"], source["run"])
+        events = [e for e in source["dialogue"] if e["ordinal"] in (1105, 1106, 1107)]
+        self.assertEqual([(e["provider"], e["role"]) for e in events],
+                         [("piWorkflows", "user"), ("piWorkflows", "assistant")] * 2 + [("codex", "user")])
+        self.assertTrue(all(e.get("text") for e in events))
+        self.assertTrue("omittedModels" in events[1]["text"] and events[-1]["text"] == ".")
+        jobs = [w for w in change["work"] if w.get("inherited")]
+        self.assertEqual(len(jobs), 2)
+        self.assertTrue(all(w["finished"] and w["events"][-1].get("text") for w in jobs))
+        offline = show(T3CODE_HOME=os.devnull)
+        self.assertIn("unavailable", offline["design"]["context"])
 
 
 if __name__ == "__main__":
