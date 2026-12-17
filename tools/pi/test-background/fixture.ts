@@ -15,9 +15,9 @@ const body = (m) => (typeof m.content === "string" ? m.content : m.content.map((
 const check = (b) => {
   if (!b) throw Error("fixture assertion");
 };
-async function gate(signal) {
+async function gate(signal, prefix = "go-") {
   log("held");
-  const go = root + "/go-" + tid;
+  const go = root + "/" + prefix + tid;
   await new Promise((resolve, reject) => {
     const watcher = watch(root, () => {
       if (existsSync(go)) finish(false);
@@ -49,8 +49,10 @@ async function answer(messages, signal) {
     .sort();
   const last = messages.filter((m) => m.role !== "system").at(-1),
     value = body(last);
+  if (value.endsWith("\n\nINBOX")) return text("Ready");
   const initial = messages.find((m) => m.role === "user" && body(m).includes("BEGIN-CANARY:"));
   const mode = initial && body(initial).split("BEGIN-CANARY:").at(-1);
+  const reporting = mode?.startsWith("issue-");
   const invalid = [
     "identity",
     "late",
@@ -75,6 +77,42 @@ async function answer(messages, signal) {
       return text("No grant");
     }
     if (!initial && last.role === "toolResult" && last.isError) return text("Not authorized");
+    if (reporting) {
+      check(initial && getCurrentSystemPrompt(messages).includes("private process report"));
+      check(tools.join() === "case_evidence,prepare_case");
+      if (value === "A lookup missed the selected model.") {
+        log("inherited", mode);
+        await gate(signal);
+        if (mode === "issue-write") return call("write", {path:"wrong-identity",content:"illegal"});
+        if (mode === "issue-recurse") return call("report_issue", {issue:"Repeat the incident"});
+        if (mode === "issue-unchecked") return text("Claimed success without evidence");
+        return call("case_evidence", {});
+      }
+      if (value === "Correction 1: Use the second source.") {
+        corrected = true;
+        return call("case_evidence", {});
+      }
+      if (last.toolName === "case_evidence") {
+        const [source] = JSON.parse(value);
+        check(source.role === "user" && !value.includes("BEGIN-CANARY"));
+        return call("prepare_case", { index:mode === "issue-index" ? 9000 : source.index, topic:"Lookup missed model",
+          finding:mode === "issue-raw" ? "Here is the log:\nBEGIN-CANARY" :
+            mode === "issue-quote" ? "BEGIN-CANARY:issue-quote" :
+            mode === "issue-steer" && !corrected ? "Obsolete finding" :
+            "The active model should be discoverable but a capped search omitted it." });
+      }
+      if (last.isError) return text("No evidence, no submission");
+      check(last.toolName === "prepare_case" && value.startsWith("Prepared"));
+      if (mode === "issue-steer" && !corrected) {
+        log("prepared");
+        await gate(signal,"correct-");
+      }
+      if (mode === "issue-prepared-stop") {
+        log("prepared");
+        await new Promise((resolve, reject) => signal.addEventListener("abort", () => reject(Error("stopped")), {once:true}));
+      }
+      return text("Untrusted worker-only claim");
+    }
     check(
       tools.join() === process.env.QQ_PI_FIXTURE_TOOLS &&
         initial &&
@@ -111,14 +149,15 @@ async function answer(messages, signal) {
     return text(corrected ? "CORRECTED-RESULT" : "GOOD-RESULT" + "x".repeat(10000) + "FULL-TAIL");
   }
   check(
-    tools.includes("execute") && !tools.includes("qq_goal") &&
+    tools.includes("execute") && tools.includes("report_issue") && !tools.includes("qq_goal") && !tools.includes("qq_advisor") &&
+      getCurrentSystemPrompt(messages).includes("earlier goal and routine advisor instructions do not apply") &&
       !messages.some((m) => m.role === "system" && m.toolsAdded?.some((t) => t.name === "execute_outcome")) &&
       !tools.some((t) => t === "bash" || /delegate_task|t3_thread_send|task_cancel|orchestrator_capabilities/.test(t)),
   );
   check(
     !messages.some((m) => m.role !== "system" && (body(m).includes("worker-only") || body(m).includes("FULL-TAIL"))),
   );
-  request ??= messages.find((m) => m.role === "toolResult" && ["execute", "execute_outcome"].includes(m.toolName))?.details?.request;
+  request ??= messages.find((m) => m.role === "toolResult" && ["execute", "execute_outcome", "report_issue"].includes(m.toolName))?.details?.request;
   // Force a normal final answer after a failed check, with no dispatch or follow-up.
   if (mode === "no-retry" || mode === "stop-before") {
     if (last.toolName === "qq_record") {
@@ -137,7 +176,7 @@ async function answer(messages, signal) {
     }
     if (
       last.isError &&
-      (replay || ["queued-owner", "restart-wake"].includes(mode) || invalid) &&
+      (reporting || replay || ["queued-owner", "restart-wake"].includes(mode) || invalid) &&
       last.toolName === "control_outcome"
     ) {
       log("rejected");
@@ -153,13 +192,13 @@ async function answer(messages, signal) {
       log("one-job");
       return text("Prior job continues");
     }
-    if (last.isError) throw Error(value.slice(0, 160));
-    if (last.toolName === "qq_advisor") {
-      check(JSON.parse(value).ready);
-      log("done");
-      return text("Done");
+    if (last.toolName === "qq_record" && reporting) {
+      check(last.isError && value.includes("cannot authorize publication"));
+      log("report-not-authority");
+      return text("No commit");
     }
-    if (last.toolName === "execute") {
+    if (last.isError) throw Error(value.slice(0, 160));
+    if (last.toolName === "execute" || last.toolName === "report_issue") {
       request = last.details.request;
       log("started", request, last.details.childThreadId);
       return text("Started");
@@ -169,8 +208,8 @@ async function answer(messages, signal) {
       await gate(signal);
       return call("qq_record", { action: "commit", subject: "Must not reach the guard" });
     }
-    if (mode === "wake" && last.details.status === "returned")
-      return call("qq_advisor", { mode: "finish", draft: "All checks complete." });
+    if (reporting && last.details.status === "returned")
+      return call("qq_record", { action:"commit", subject:"Report is not a checked change" });
     return text("Reviewed");
   }
   if (value.includes("REOPEN")) {
@@ -184,6 +223,10 @@ async function answer(messages, signal) {
       action: "steer",
       instruction: "Use the second source.",
     });
+  }
+  if (reporting && value.includes("BEGIN-CANARY:")) {
+    await gate(signal);
+    return call("report_issue", {issue:"A lookup missed the selected model."});
   }
   if (value.includes("BEGIN-CANARY:"))
     return call("execute", { outcome: "Check the private fixture." });
@@ -228,6 +271,11 @@ async function answer(messages, signal) {
     });
   log("wake", value.slice(0, 190));
   if (["queued-owner", "wake-stop", "restart-wake"].includes(mode)) await gate(signal);
+  if (reporting) {
+    check(!value.includes("worker-only"));
+    check(value.includes("Recorded in the private Workflows inbox: issue-") || value.includes("without a verified receipt"));
+    return call("control_outcome", {request, action:"accept", instruction:"Reviewed private reporting receipt"});
+  }
   if (invalid) {
     if (value.includes("GOOD-RESULT")) log("stale-result");
     return call("control_outcome", {

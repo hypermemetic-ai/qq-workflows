@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { ExtensionAPI, ExtensionContext, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { ignoreRetiredReminders, legacyOperation, operation, priority, project } from "./execution.ts";
+import { ignoreRetiredReminders, legacyOperation, operation, priority, project, report } from "./execution.ts";
 import {
   Handoff,
   hash,
@@ -16,13 +16,14 @@ import {
   type Receipt,
   type Snapshot,
 } from "./handoff.ts";
+import { destination } from "./report.ts";
 
 const prefix = "mcp__t3-code__";
 export const internal = ["orchestrator_capabilities", "delegate_task", "task_cancel", "t3_thread_send"].map(
   (n) => prefix + n,
 );
 const control = "control_outcome";
-const isDispatch = (name: string) => name === operation || name === legacyOperation;
+const isDispatch = (name: string) => name === operation || name === legacyOperation || name === report;
 const isExecutionControl = (name: string) => isDispatch(name) || name === control;
 const text = (text: string) => ({ type: "text" as const, text });
 const reply = (body: string, details: unknown) => ({ content: [text(body)], details });
@@ -117,6 +118,7 @@ export function requireReviewed(ctx: ExtensionContext) {
     "No reviewed execution.",
   );
   const review = last.message.details as Receipt & { acceptedOwner: string; delivery: string };
+  requireOk(!review?.inbox, "A workflow report cannot authorize publication.");
   const latest = branch.findLast((e) => e.type === "message" && e.message.role === "user");
   if (isDispatch(last.message.toolName) && !review?.request) {
     // Synchronous SDK route only. No pre-migration result authorizes a new T3 publication.
@@ -133,7 +135,7 @@ export function requireReviewed(ctx: ExtensionContext) {
 }
 
 export default function background(pi: ExtensionAPI, primary: readonly string[]) {
-  const exposed = [operation, control, "qq_advisor", "qq_record", ...primary];
+  const exposed = [operation, report, control, "qq_record", ...primary];
   const nested = new Map<string, string>();
   let discovered = false,
     launching = false;
@@ -147,7 +149,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
   pi.on("tool_call", (e, ctx) => {
     if ([prefix + "pull_request_create", prefix + "pull_request_merge"].includes(e.toolName)) requireReviewed(ctx);
     const ok = e.parentToolCallId ? nested.get(e.parentToolCallId) === e.toolName : exposed.includes(e.toolName);
-    if (!ok) return { block: true, reason: "Use execute or control_outcome." };
+    if (!ok) return { block: true, reason: "Use execute, report_issue or control_outcome." };
   });
   async function invoke(
     ctx: ExtensionToolContext,
@@ -202,7 +204,8 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
       );
       delivery = { ...delivery, status: "failed" };
       const status = state.childStatus === "cancelled" ? "interrupted" : state.status;
-      note = `Execution ${grant.request} ${status} without a verified receipt. This is an automatic notice, not owner input. Reconcile side effects and cancel before retrying.`;
+      note = (grant.inbox ? `Private case issue-${hash(grant.request)}: ` : "") +
+        `Execution ${grant.request} ${status} without a verified receipt. This is an automatic notice, not owner input. Reconcile side effects and cancel before retrying.`;
       const { receipt, result } = completed(ctx, grant);
       delivery = {
         ...delivery,
@@ -237,89 +240,106 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
     description:
       "Investigate or implement one checked outcome in the background with this conversation. Include the comparison and limits. T3 delivers the result. Do not poll or wait. End the turn if nothing else needs doing.",
     parameters: Type.Object({ outcome: Type.String({ minLength: 1 }) }),
-    prepareLoadout: () => ({ hiddenDeclarations: [legacyOperation] }),
+    prepareLoadout: () => ({ hiddenDeclarations: [legacyOperation, "qq_advisor"] }),
     async execute(call, { outcome }, signal, _update, ctx) {
-      const selected = stable(ctx, signal);
-      requireOk(!launching && !pending(ctx), "Review or cancel the outstanding execution first.");
-      const { refs, history } = project(ctx, call);
-      launching = true;
-      const store = new Handoff(undefined, true);
-      try {
-        if (!discovered) {
-          // T3 caps matching models per provider, even when the inherited one would be omitted.
-          const cap = await invoke(ctx, call, "orchestrator_capabilities", { search: model }, signal);
-          const provider = cap.providers?.find((p: any) => p.providerInstanceId === instance);
-          requireOk(
-            cap.parentThreadId === thread() &&
-              cap.inheritedProviderInstanceId === instance &&
-              cap.inheritedModel === model &&
-              cap.runtimeMode === "full-access" &&
-              cap.features?.cancellation &&
-              cap.features.appOwnedSubagents &&
-              provider?.driverKind === "pi" &&
-              provider.canRunChildTask &&
-              provider.models.some(
-                (m: any) =>
-                  m.id === model &&
-                  m.options?.some((o: any) => o.id === "thinking" && o.values.includes(selected.effort)),
-              ),
-            "Selected Pi route unavailable for delegation.",
-          );
-          discovered = true;
-        }
-        requireOk(!signal?.aborted && isDeepStrictEqual(route(ctx), selected));
-        const request = store.id;
-        const tag = store.save("snapshot", {
-          ...selected,
-          thread: thread(),
-          refs,
-          history,
-          outcome,
-          request,
-          system: ctx.getSystemPrompt(),
-        } satisfies Snapshot);
-        const prompt = `QQ-EXEC:${request}:${tag}`;
-        const task = await invoke(
-          ctx,
-          call,
-          "delegate_task",
-          {
-            task: prompt,
-            clientRequestId: request,
-            title: "Check outcome",
-            mode: "async",
-            target: { providerInstanceId: instance, model, options: { thinking: selected.effort } },
-          },
-          signal,
-        );
-        const grant: Grant = {
-          ...refs,
-          status: "dispatched",
-          effort: selected.effort,
-          thread: thread(),
-          request,
-          prompt,
-          taskId: task.taskId,
-          childThreadId: task.childThreadId,
-        };
-        requireOk(
-          task.providerInstanceId === instance &&
-            task.model === model &&
-            task.childNodeId === grant.taskId &&
-            task.options?.some((v: any) => v.id === "thinking" && v.value === selected.effort) &&
-            projection(grant).open &&
-            !signal?.aborted &&
-            isDeepStrictEqual(route(ctx), selected),
-        );
-        store.save("grant", grant);
-        return reply(`Started ${request}. ${task.next}`, grant);
-      } catch (error) {
-        discovered = false;
-        store.revoke();
-        throw error;
-      }
+      return dispatch(operation, call, outcome, signal, ctx);
     },
   });
+  pi.registerTool({
+    name: report,
+    label: "Report workflow issue",
+    exposure: "model-only",
+    executionMode: "sequential",
+    description: "Start an inherited background fork to document one observed process failure in the private Workflows inbox. Give a one-sentence description. No repair or publication. T3 delivers the receipt.",
+    parameters: Type.Object({ issue: Type.String({ minLength: 1, maxLength: 500 }) }),
+    async execute(call, { issue }, signal, _update, ctx) {
+      return dispatch(report, call, issue, signal, ctx);
+    },
+  });
+  async function dispatch(name: string, call: string, outcome: string, signal: AbortSignal | undefined, ctx: ExtensionToolContext) {
+    const selected = stable(ctx, signal);
+    requireOk(!launching && !pending(ctx), "Review or cancel the outstanding execution first.");
+    const { refs, history } = project(ctx, call, name);
+    const purpose = name === report ? { inbox: destination(selected.project) } : {};
+    launching = true;
+    const store = new Handoff(undefined, true);
+    try {
+      if (!discovered) {
+        // T3 caps matching models per provider, even when the inherited one would be omitted.
+        const cap = await invoke(ctx, call, "orchestrator_capabilities", { search: model }, signal);
+        const provider = cap.providers?.find((p: any) => p.providerInstanceId === instance);
+        requireOk(
+          cap.parentThreadId === thread() &&
+            cap.inheritedProviderInstanceId === instance &&
+            cap.inheritedModel === model &&
+            cap.runtimeMode === "full-access" &&
+            cap.features?.cancellation &&
+            cap.features.appOwnedSubagents &&
+            provider?.driverKind === "pi" &&
+            provider.canRunChildTask &&
+            provider.models.some(
+              (m: any) =>
+                m.id === model &&
+                m.options?.some((o: any) => o.id === "thinking" && o.values.includes(selected.effort)),
+            ),
+          "Selected Pi route unavailable for delegation.",
+        );
+        discovered = true;
+      }
+      requireOk(!signal?.aborted && isDeepStrictEqual(route(ctx), selected));
+      const request = store.id;
+      const tag = store.save("snapshot", {
+        ...selected,
+        ...purpose,
+        thread: thread(),
+        refs,
+        history,
+        outcome,
+        request,
+        system: ctx.getSystemPrompt(),
+      } satisfies Snapshot);
+      const prompt = `QQ-EXEC:${request}:${tag}`;
+      const task = await invoke(
+        ctx,
+        call,
+        "delegate_task",
+        {
+          task: prompt,
+          clientRequestId: request,
+          title: name === report ? "Report workflow issue" : "Check outcome",
+          mode: "async",
+          target: { providerInstanceId: instance, model, options: { thinking: selected.effort } },
+        },
+        signal,
+      );
+      const grant: Grant = {
+        ...refs,
+        ...purpose,
+        status: "dispatched",
+        effort: selected.effort,
+        thread: thread(),
+        request,
+        prompt,
+        taskId: task.taskId,
+        childThreadId: task.childThreadId,
+      };
+      requireOk(
+        task.providerInstanceId === instance &&
+          task.model === model &&
+          task.childNodeId === grant.taskId &&
+          task.options?.some((v: any) => v.id === "thinking" && v.value === selected.effort) &&
+          projection(grant).open &&
+          !signal?.aborted &&
+          isDeepStrictEqual(route(ctx), selected),
+      );
+      store.save("grant", grant);
+      return reply(`Started ${request}. ${task.next}`, grant);
+    } catch (error) {
+      discovered = false;
+      store.revoke();
+      throw error;
+    }
+  }
   pi.registerTool({
     name: control,
     label: "Review work",

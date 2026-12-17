@@ -1,7 +1,10 @@
 """Run with python3 -IB under qq-job. Only the T3/Pi binaries come from the real HOME."""
+from contextlib import closing
+import hashlib
 import json
 import os
 from pathlib import Path
+import runpy
 import re
 import shutil
 import signal
@@ -59,11 +62,6 @@ if [ "$1" = -- ] && [ "$2" = python3 ] && [ "$3" = -IB ]; then
   fi
   touch "$HOME/commit-attempt"
   exit 7
-fi
-if [ "$1" = -- ] && [ "$2" = python3 ] && [ "$6" = --finish ]; then
-  cat >/dev/null
-  printf '{"ready":true}'
-  exit 0
 fi
 [ "$#" = 2 ] && [ "$1" = --shell-command ] || exit 4
 if [ "$2" = hold ]; then
@@ -152,6 +150,82 @@ def restart():
     launch()
 
 
+# Reuse the private intake reader and schema, never the live timer or T3 client.
+scripts = src.parents[2] / 'skills/t3-openspec-architect/scripts'
+reports = runpy.run_path(str(scripts/'advisor_reports.py'))
+support = reports['sibling']('workflow_support')
+intake = home/'.t3/workflow-support'
+intake.mkdir()
+
+
+def register(thread):
+    env_id = (data/'environment-id').read_text().strip()
+    cfg = dict(environmentId=env_id, inbox=dict(threadId=thread, environmentId=env_id))
+    (intake/'registry.json').write_text(json.dumps(cfg))
+    return cfg
+
+
+def report_case(mode, parent, child, folder, go, send):
+    grant = json.loads((folder/'grant').read_text().split('\n',1)[1])
+    cfg = support.registry(home/'.t3')
+    assert grant['inbox'] == cfg['inbox']
+    if mode in ('issue-stop','issue-prepared-stop'):
+        if mode == 'issue-prepared-stop':
+            go.touch()
+            wait(lambda: records(child,'prepared'))
+        send()
+        wait(lambda: states(child)==['interrupted'])
+    elif mode == 'issue-cancel':
+        send('CANCEL')
+        wait(lambda: records(parent,'cancelled') and states(child)==['interrupted'])
+    else:
+        if mode == 'issue-steer':
+            go.touch()
+            wait(lambda: records(child,'prepared'))
+            go = home/("correct-"+child)
+            send('STEER')
+            wait(lambda: records(parent,'steered'))
+        if mode == 'issue-moved':
+            register(parent)
+        go.touch()
+        wait(lambda: records(parent,'wake') and states(parent)==['completed']*(4 if mode=='issue-steer' else 3))
+    saved = mode in ('issue-file','issue-self','issue-steer')
+    key = 'issue-'+hashlib.sha256(grant['request'].encode()).hexdigest()
+    if saved:
+        assert records(parent,'returned') and records(parent,'report-not-authority')
+        assert not (home/'commit-attempt').exists()
+        assert not (work/'wrong-identity').exists()
+        # A report cannot be used to construct the Git receipt either.
+        reader = ['python3','-IB',src.parent.parent/'change_record.py','--pi-session',grant['parentFile'],'capture']
+        err = subprocess.run(reader,env=env,cwd=work,capture_output=True,text=True)
+        assert err.returncode and 'No delivered checked Pi work' in err.stderr, err.stderr[-500:]
+        send('REPLAY')
+        wait(lambda: records(parent,'rejected') and states(parent)==['completed']*(5 if mode=='issue-steer' else 4))
+        assert len(records(parent,'returned'))==1
+        receipt = json.loads((folder/('result-1' if mode=='issue-steer' else 'result-0')).read_text().split('\n',1)[1])
+        assert key in receipt['result'] and 'worker-only' not in receipt['result']
+    else:
+        assert not records(parent,'returned') and not (folder/'result-0').exists()
+        assert not (work/'wrong-identity').exists()
+        if mode not in ('issue-stop','issue-cancel','issue-prepared-stop'):
+            assert records(parent,'rejected')
+    with closing(support.dispositions(home/'.t3')) as journal:
+        rows = journal.execute('SELECT inbox,report,notice FROM advisor_inbox WHERE id=?',(key,)).fetchall()
+    if saved:
+        [(dest,body,notice)] = rows
+        assert dest == cfg['inbox']['threadId'] and bool(notice)==(dest==parent)
+        assert parent in body and 'capped search' in body and 'inherited index' in body
+        assert 'BEGIN-CANARY' not in body and 'worker-only' not in body and 'A lookup missed' not in body
+        cases = support.open_cases(home/'.t3',cfg,db)
+        [case] = [c for c in cases if c['id']==key]
+        assert case['thread']==parent and case['topic']=='Lookup missed model'
+        assert case['environment']==cfg['environmentId']
+    else:
+        assert not rows
+    print('Private cases',len(rows),'self',parent==cfg['inbox']['threadId'],'checks',states(parent),flush=True)
+    return parent,child,mode
+
+
 def case(mode):
     print('Case:',mode,flush=True)
     if mode == 'server-result':
@@ -160,6 +234,10 @@ def case(mode):
         (home/'damage-snapshot').touch()
     parent = json.loads(run(binary,'thread','start','.','BEGIN-CANARY:'+mode,'--provider','piWorkflows',
                             '--model','openai-codex/gpt-6.3-astra','--json'))['threadId']
+    if mode.startswith('issue-'):
+        wait(lambda: records(parent,'held'))
+        register(parent if mode=='issue-self' else inbox)
+        (home/('go-'+parent)).touch()
     if mode in ('no-retry','stop-before'):
         if mode == 'stop-before':
             wait(lambda: records(parent,'held'))
@@ -214,6 +292,9 @@ def case(mode):
     send('SIDE')
     wait(lambda: states(parent) == ['completed']*2)
     assert records(parent,'side') and states(child) == ['running']
+
+    if mode.startswith('issue-'):
+        return report_case(mode,parent,child,folder,go,send)
 
     def settled():
         return all(status in ('interrupted','cancelled','failed','completed') for status in states(parent))
@@ -369,8 +450,6 @@ def case(mode):
             assert not (work/'wrong-identity').exists() and not (folder/'result-0').exists()
         if mode == 'steer':
             assert records(child,'corrected') and not (work/'stale').exists()
-        if mode == 'wake':
-            assert records(parent,'done')
         if mode in ('write','unchecked'):
             assert (work/('output-'+mode)).read_text() == 'worker-only'
         if mode in ('identity','queued-owner','restart-wake','late','server','server-result','server-tool',
@@ -419,16 +498,28 @@ with (home/'server.log').open('wb') as log:
         print('T3',info['serverVersion'],'Pi',run(pi,'--version').strip(),'high/standard' if standard else 'xhigh/priority')
         (home/'id').write_text(re.search(r'Added project ([a-f0-9-]+)',run(binary,'project','add','.'))[1])
         db = sqlite3.connect((data/'statev2.sqlite').as_uri()+'?mode=ro',uri=True)
+        if not sys.argv[1:] or any(x.startswith('issue-') for x in sys.argv[1:]):
+            inbox = json.loads(run(binary,'thread','start','.','INBOX','--provider','piWorkflows',
+                                   '--model','openai-codex/gpt-6.3-astra','--json'))['threadId']
+            wait(lambda: states(inbox)==['completed'])
+            cfg = register(inbox)
+            # Initialize the same receiving journal the deployed timer uses.
+            env_id = cfg['environmentId']
+            packet = dict(id=reports['identity'](env_id,'fixture','test'), thread='fixture',
+                          environment=env_id, topic='test', run=None, draft='fixture', finding='example')
+            reports['receive'](home/'.t3',support,cfg['inbox'],env_id,[packet])
         results = [case(k) for k in sys.argv[1:] or ['stop','tool','cancel','wake','steer','fail','busy','tamper','missing','queued-stop','revoke','snapshot','write','unchecked',
             'repeat','late','stop-reopen','queue-reopen','parent-death','legacy-parent','death','death-tool','server','server-result','server-tool',
             'identity','queued-owner','duplicate','wake-stop','restart-wake','publication','overlap','no-retry','stop-before',
-            'route-disabled','route-missing','route-wrong','route-effort']]
+            'route-disabled','route-missing','route-wrong','route-effort',
+            'issue-file','issue-self','issue-stop','issue-cancel','issue-prepared-stop','issue-steer','issue-quote','issue-index','issue-raw','issue-unchecked',
+            'issue-moved','issue-recurse','issue-write']]
         for p,c,k in results:
             if c is None:
                 continue
-            stopped = k in ('stop','tool','cancel','queued-stop','stop-reopen','queue-reopen')
-            assert len(records(p,'wake')) == int(not stopped)
-            if stopped and k not in ('queued-stop','queue-reopen'):
+            stopped = k in ('stop','tool','cancel','queued-stop','stop-reopen','queue-reopen','issue-stop','issue-cancel','issue-prepared-stop')
+            assert len(records(p,'wake')) == int(not stopped), k
+            if stopped and k not in ('queued-stop','queue-reopen','issue-prepared-stop'):
                 assert not records(c,'released')
         print('PASS')
     except Exception:

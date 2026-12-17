@@ -41,16 +41,19 @@ export function route(ctx: ExtensionContext) {
   };
 }
 
+export type Inbox = { environmentId: string; threadId: string };
 export type Snapshot = ReturnType<typeof project> &
   ReturnType<typeof route> & {
     thread: string;
     request: string;
+    inbox?: Inbox;
     outcome: string;
     system: string;
   };
 export type Grant = Snapshot["refs"] & {
   request: string;
   thread: string;
+  inbox?: Inbox;
   taskId: string;
   childThreadId: string;
   prompt: string;
@@ -238,6 +241,7 @@ export function projection(grant: Grant, notification?: string) {
     // An automatic restart continuation can mark the task completed even
     // when the run that wrote the receipt was cancelled. It never inherits it.
     return {
+      runId: String(row.runId),
       status: task.status as string,
       stopped,
       queued: !!row.queued,
