@@ -28,11 +28,20 @@ for flag in ('--high', '--standard'):
     if flag in sys.argv:
         effort = 'high'
         sys.argv.remove(flag)
+compact = sys.argv[1:] == ['--compact']
+topic = 'Discuss the fixture'
+if compact:
+    # Reuse the signed return, steering, real Git and offline archive checks.
+    sys.argv[1:] = ['history']
+    topic += '\nPARENT-BEGIN ' + ('design ' * 4000) + 'PARENT-END'
+    (base/'routed').mkdir(parents=True)
+    (base/'routed/settings.json').write_text(json.dumps({
+        'compaction': {'enabled':True,'reserveTokens':118000,'keepRecentTokens':640}}))
 for path in (work, data, home/'bin', home/'projects/qq-agents'):
     path.mkdir(parents=True)
 (home/'bin/node').symlink_to(node)
 (home/'projects/qq-agents/AGENTS.md').write_text('Test standing instructions')
-(work/'second').write_text('worker-only')
+(work/'second').write_text('worker-only' + (' evidence' * 1250 if compact else ''))
 
 
 def script(path, body):
@@ -109,6 +118,8 @@ if shutil.which('rg', path=env['PATH']):
 if any(shutil.which(name, path=env['PATH']) for name in ('fd', 'fdfind')):
     expected.append('find')
 env['QQ_PI_FIXTURE_TOOLS'] = ','.join(sorted(expected))
+if compact:
+    env['QQ_PI_TEST_COMPACT'] = '1'
 with socket.socket() as sock:
     sock.bind(('127.0.0.1',0))
     port = sock.getsockname()[1]
@@ -140,6 +151,26 @@ def states(thread):
 
 def records(thread, kind):
     return [r[2:] for r in events() if r[:2] == [thread,kind]]
+
+
+def verify_compaction(child, folder, receipt, job):
+    snapshot = json.loads((folder/'snapshot').read_text().split('\n',1)[1])
+    history = json.dumps(snapshot['history'], ensure_ascii=False, separators=(',',':')).encode()
+    assert records(child,'inherited-hash') == [[hashlib.sha256(history).hexdigest()]]
+    cuts, prompts, summaries = (records(child,k) for k in ('compact','prompt','summary'))
+    print('Native compaction events:',cuts)
+    print('Worker prompts (cuts, bytes):',prompts)
+    print('Summaries (cuts, parent, prior checkpoint):',summaries)
+    assert cuts == [['cancelled'],['saved',1],['saved',2]]
+    assert [count for count, raw, _ in summaries if raw] == [0]
+    assert [count for count, _, prior in summaries if prior] == [1]
+    assert all(sum(c == i for c, _ in prompts) >= 2 for i in range(3))
+    # The real worker journal holds both cuts. The parent and the signed
+    # execution trace retain the full records for independent inspection.
+    for key, expected in [('parentFile',0),('childSessionFile',2),('workerFile',0)]:
+        rows = Path(receipt[key]).read_text().splitlines()
+        assert sum(json.loads(row)['type'] == 'compaction' for row in rows) == expected, key
+    assert job['digest'] == receipt['digest'] == hashlib.sha256(Path(receipt['workerFile']).read_bytes()).hexdigest()
 
 
 def launch():
@@ -255,7 +286,7 @@ def case(mode):
     prior = 0
     if mode == 'history':
         # `thread start` is an agent-created MCP message, not the owner.
-        for message in ('Discuss the fixture', initial):
+        for message in (topic, initial):
             prior += 1
             wait(lambda: states(parent)==['completed']*prior)
             run(node,src/'send.mjs',binary,str(port),parent,message)
@@ -508,13 +539,15 @@ def case(mode):
                 design = change['design']
                 assert design['context']['pinned'] and design['context']['thread']==parent
                 assert [e['text'] for e in design['context']['dialogue']]==[
-                    'Ready','Discuss the fixture','Compare both sources','BEGIN-CANARY:history']
+                    'Ready',topic,'Compare both sources','BEGIN-CANARY:history']
                 assert [e['text'] for e in design['events'] if e['role']=='user']==['BEGIN-CANARY:history','SIDE','STEER']
                 job, = change['work']
                 assert job['request']==request and job['revision']==1 and job['childThreadId']==child
                 assert [e['text'] for e in job['events'] if e['role']=='user']==[
                     'Check the private fixture.', 'Correction 1: Use the second source.']
                 assert job['events'][-1]['text']=='CORRECTED-RESULT' and 'worker-only' not in body
+                if compact:
+                    verify_compaction(child, folder, receipt['receipt'], job)
                 print('Pi ordinary commit, check HEAD and offline history passed')
                 return parent,child,mode
             digest = run(*reader,'capture').strip().split()[-1]

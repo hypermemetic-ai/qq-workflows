@@ -63,6 +63,20 @@ will obey TERM. These checks prevent accidental misuse, **not** a process
 running as the same user. A full-access shell can still publish directly;
 there is no OS sandbox.
 
+Until the first successful worker compaction, every request starts with the
+same inherited messages. Pi 1.10 chooses its cut from the child's local
+entries. The worker adds the inherited messages to that first native summary
+request, leaving the local cut and recent tool pairs intact. A failed or
+cancelled attempt keeps the old prefix. Once Pi saves a summary, that
+checkpoint starts the next prefix. The worker restores the exact assignment
+and applied corrections that left the retained tail. The signed snapshot
+and full trace stay available for audit.
+
+This trades a fresh summary request and cache rebuild at the cut for a
+stable, smaller prefix afterwards. Cache hits depend on the provider.
+Pi still needs enough local work to choose a cut. This cannot rescue an
+oversized initial request or guarantee that a summary fits.
+
 Answer side questions normally. Use `control_outcome` with the returned ID:
 
 * `steer`: send a correction to the bound thread. This invalidates the old
@@ -114,6 +128,7 @@ stop and reconcile; a missing grant is not permission to start again.
 ```sh
 ~/.local/bin/qq-job -- tools/pi/test-execution.sh
 ~/.local/bin/qq-job -- python3 -IB tools/pi/test-background/run.py
+~/.local/bin/qq-job -- python3 -IB tools/pi/test-background/run.py --compact
 ```
 
 The second test uses installed T3 0.1.16-qq.1 and Pi 1.10.0, the actual
@@ -126,5 +141,11 @@ SDK suite covers the restricted path, projected history and existing records.
 It also kills disposable Pi and T3 processes during execution, after a
 receipt and mid-review, then reopens the same database and sessions.
 The reporting fixtures use a disposable inbox and exercise storage, replay,
-failed submissions and cancellation. Neither test verifies live inference,
+failed submissions and cancellation.
+
+`--compact` reruns the history case with a long inherited conversation and
+a synthetic token meter. The fixture cancels the first cut, then lets Pi
+save two native summaries. It checks the provider prefix between cuts,
+the exact assignment and correction, and the signed return and Git archive.
+These tests cannot measure live cache hits or verify live inference,
 sign-in, the production guard or recovery after host failure.
