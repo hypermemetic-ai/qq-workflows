@@ -78,7 +78,8 @@ globalThis.forge=api=>{
     if(name==='pull_request_create'){
       assert.deepEqual(args,{head:topic,base:'main',title:'Fix',body:'Checked.'});
       assert.equal(remote('rev-parse',topic),head);assert.equal(git('rev-parse','@{u}'),head);
-      creates++;return outcome({...identity(),headBranch:topic,created:true},details);
+      const created=mode!=='lost' || creates===0;
+      creates++;return outcome({...identity(),headBranch:topic,created},details);
     }
     if(name==='pull_request_read'){
       assert.deepEqual(args,{repository,number});
@@ -106,6 +107,10 @@ async function register(){
 }
 let {tools,hooks,api}=await register();
 hooks.session_start({},ctx);
+async function reopen(){
+  env.QQ_PI_SEAT=guidance;lead=SessionManager.open(lead.getSessionFile());ctx.sessionManager=lead;
+  ({tools,hooks,api}=await register());hooks.session_start({},ctx);
+}
 append({role:'user',content:'Deliver the checked change.'});
 append({role:'assistant',content:[{type:'text',text:'Checking.'}]});
 
@@ -217,8 +222,7 @@ if(mode==='host'){
     await assert.rejects(call(merge,land),/checked merge v1 unavailable/);
     assert.equal(merges,0);assert.equal(remote('rev-parse','main'),base);
     assert.equal(typeof lead.getBranch().at(-1).message.details.waitingForHost,'string');
-    support=next;env.QQ_PI_SEAT=guidance;lead=SessionManager.open(lead.getSessionFile());ctx.sessionManager=lead;
-    ({tools,hooks,api}=await register());hooks.session_start({},ctx);
+    support=next;await reopen();
     await denied(merge,land,/Read the current PR/);
     await call(read,{number});
   }
@@ -228,12 +232,22 @@ if(mode==='host'){
   db.close();process.exit(0);
 }
 if(mode==='lost'){
-  const prior=lead.getLeafId();
   await assert.rejects(call(merge,land),/Lost response/);
-  await call(read,{number});await assert.rejects(call(merge,land));
-  lead.branch(prior); // Even a missing result after a crash must not allow replay.
-  await call(read,{number});await assert.rejects(call(merge,land));
-  assert.equal(merges,1);console.error('Lost response: no second submission.');
+  const failed=lead.getBranch().at(-1);
+  assert.ok(failed.message.isError);assert.equal(merges,1);
+  for(const crash of [false,true]){
+    // Keep the real error first. Also resume at the submitted tool call as
+    // if the process died before recording any result.
+    if(crash)lead.branch(failed.parentId);
+    await call(read,{number});await reopen();
+    assert.equal(lead.getBranch().some(e=>e.id===failed.id),!crash);
+    await denied(merge,land);
+    const existing=await call(create,open);
+    assert.deepEqual(JSON.parse(existing.content[0].text),{...identity(),headBranch:topic,created:false});
+    await call(read,{number});await assert.rejects(call(merge,land),/Merge previously reserved/);
+    assert.equal(merges,1);
+  }
+  console.error('Lost response and missing result: reopening the existing PR never resubmitted the merge.');
   db.close();process.exit(0);
 }
 if(mode==='ordinary'){

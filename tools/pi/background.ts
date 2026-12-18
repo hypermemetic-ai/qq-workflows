@@ -895,9 +895,9 @@ export default function background(pi: ExtensionAPI, primary: readonly string[],
         requireOk(!signal?.aborted && isDeepStrictEqual(reviewedMerge(ctx,signingSeat,call,args),pin));
         args = {...target,expectedHeadSha:pin.head,...(args.method ? {method:args.method} : {}),
           ...(topicRepository ? {expectedBaseBranch:pin.base,expectedHeadBranch:pin.branch} : {})};
-        // A lost response (or crash without a journal result) must not
-        // permit another submission for the same signed PR creation.
-        if (topicRepository) requireOk(new Handoff(pin.writer).publish("merge-attempt-" + hash(pin.call),call),
+        // Each writer has one signed commit. Creating the PR again can return
+        // the same PR under a new call ID, even after a lost merge response.
+        if (topicRepository) requireOk(new Handoff(pin.writer).publish("merge-attempt",{head:pin.head,create:pin.call,call}),
           "Merge previously reserved. Reconcile; do not repeat it.");
       }
       requireOk(submit && (!topicRepository || pin));
