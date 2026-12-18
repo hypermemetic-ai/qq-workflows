@@ -241,6 +241,32 @@ arming the signal. This is not a rollback or a guarantee that a command
 will obey TERM. These checks prevent accidental misuse. A full-access shell
 can still publish directly. An investigation restricts local writes only.
 
+### Private WAV (Workflows only)
+
+An ordinary worker with `wav` in its Bash schema may opt in once per
+revision. Set `wav: true` and write `$QQ_JOB_TMP/audio.wav` (canonical WAV,
+44-byte header, 24 kHz mono PCM16, up to 10 s). This call runs inside the
+investigation namespace. Its stdout and stderr are discarded, even on
+failure. A collector outside the producer transfers the verified file by
+private pipe after exit zero and before scratch cleanup. Nothing samples
+media automatically. A parent without `audio: "wav-v1"` in its signed
+snapshot gets text only; an older worker ignores this field.
+
+Only the worker's next matching foreground request gets the audio. The
+signed result binds a private `media-<revision>` by size, format and SHA-256;
+the receipt, journal and summaries carry no audio. On checked delivery the
+lead can request it with `manage_execution` action `listen` and the pending
+request ID. This is not acceptance. Reopening requires a new explicit call.
+Changed authority or missing bytes fail closed. Cancellation, supersession
+and acceptance retire the blob. Terminal jobs without a result are cleaned
+on reconciliation, not by a background service.
+
+Run `bash tools/pi/test-audio.sh pipe` inside a regular guard for transport;
+`bash tools/pi/test-audio.sh mixed` checks the offline SDK, replay, records
+and both version directions using the pre-audio worker from Git.
+
+### Worker compaction
+
 Until the first successful worker compaction, every request starts with the
 same inherited messages. Pi 1.10 chooses its cut from the child's local
 entries. The worker adds the inherited messages to that first native summary

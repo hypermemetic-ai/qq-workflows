@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import type { ExtensionAPI, ExtensionContext, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { assignment, displayLine, executeInput, filterRetired, control, currentName, currentOwner, gitTool, operation, project, projectName, report, familyPayload, type Task } from "./execution.ts";
+import { assignment, displayLine, executeInput, filterRetired, control, currentName, currentOwner, gitTool, operation, project, projectName, report, type Task } from "./execution.ts";
 import {
   Handoff,
   hash,
@@ -24,6 +24,7 @@ import {
   type Snapshot,
 } from "./handoff.ts";
 import { destination } from "./report.ts";
+import { audioAllowed, foregroundPayload, readAudio, type CheckedResult } from "./audio.ts";
 import { readerWave } from "./checkpoint.ts";
 
 const prefix = "mcp__t3-code__";
@@ -115,7 +116,15 @@ function bound(ctx: ExtensionContext, grant: Grant) {
 // sends an abort to the parent Pi process. Reconcile on the next turn.
 function revokeIfStopped(ctx: ExtensionContext, grant: Grant) {
   try {
-    if (projection(grant).stopped) bound(ctx, grant).revoke();
+    const task = projection(grant);
+    if (task.stopped) bound(ctx, grant).revoke();
+    else if (audioAllowed(grant) && ["completed", "failed", "cancelled", "interrupted"].includes(task.status)) {
+      // A crash can leave the private file between creation and publication.
+      // Never sweep live requests, or infer a grant from a leftover file.
+      const store = bound(ctx, grant), revision = store.revision();
+      if (task.status !== "completed" || task.childStatus !== "completed" ||
+          !store.hasResult(revision)) store.retireMedia(revision);
+    }
   } catch {
     // Missing authority is a hold, never a reason to restart a job.
   }
@@ -127,7 +136,8 @@ function completed(ctx: ExtensionContext, grant: Grant, adopting = false) {
   requireOk(task.open && task.status === "completed" && task.childStatus === "completed");
   if (adopting) requireOk(!task.queued, "Reconcile queued T3 input before adoption.");
   const revision = store.revision();
-  const { receipt, result } = store.read<{ receipt: Receipt; result: string }>("result-" + revision);
+  const record = store.read<CheckedResult>("result-" + revision);
+  const { receipt, result } = record;
   requireOk(
     isDeepStrictEqual({ ...receipt, ...grant, status: "returned" }, receipt) &&
       receipt.status === "returned" &&
@@ -136,7 +146,28 @@ function completed(ctx: ExtensionContext, grant: Grant, adopting = false) {
       receipt.digest === traceHash(receipt.workerFile) &&
       result.length <= 2400,
   );
-  return { receipt, result };
+  return record;
+}
+
+function verifiedDelivery(ctx: ExtensionContext, grant: Grant) {
+  const branch = ctx.sessionManager.getBranch(), owner = currentOwner(branch), request = grant.request;
+  requireOk(owner);
+  const record = completed(ctx, grant, true);
+  const {receipt} = record;
+  // Other wakes do not supersede this delivery. New owner input does.
+  const delivery = branch.slice(branch.indexOf(owner) + 1).findLast(e =>
+    e.type === "message" && e.message.role === "user" &&
+    deliveries(e.message).some(d => d.request === request));
+  const marker = delivery?.type === "message" && deliveries(delivery.message).find(d => d.request === request);
+  requireOk(
+    delivery && marker && marker.status === "returned" &&
+      marker.childThreadId === grant.childThreadId &&
+      marker.digest === receipt.digest &&
+      marker.revision === receipt.revision &&
+      marker.taskId === grant.taskId,
+    "No current checked delivery. Reconcile first.",
+  );
+  return {record, delivery};
 }
 
 // Revalidate before completion or publication, including after a restart.
@@ -213,7 +244,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
     started.clear();
     controlled.clear();
   });
-  pi.on("before_provider_request", (e, ctx) => familyPayload(e.payload, ctx.model, thread()));
+  const attach = foregroundPayload(pi, thread);
   pi.on("tool_call", (e, ctx) => {
     if ([prefix + "pull_request_create", prefix + "pull_request_merge"].includes(e.toolName)) requireReviewed(ctx);
     const ok = e.parentToolCallId ? nested.get(e.parentToolCallId) === e.toolName : exposed.includes(e.toolName);
@@ -282,7 +313,22 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
     const body =
       typeof m.content === "string" ? m.content : m.content.map((c) => (c.type === "text" ? c.text : "")).join("");
     if (!body.startsWith("Delegated task node:delegated-task:")) {
-      if (owner) return;
+      if (owner) {
+        // A new genuine input supersedes already delivered reviews, not
+        // still-running workers. Never retire a blob on a mere peer/CLI note.
+        if (!projectName) {
+          for (const job of pending(ctx).values()) {
+            if (!audioAllowed(job)) continue;
+            const returned = ctx.sessionManager.getBranch().some(entry => entry.type === "message" &&
+              deliveries(entry.message).some(d => d.request === job.request && d.status === "returned"));
+            if (returned) try {
+              const store = bound(ctx, job);
+              store.retireMedia(store.revision());
+            } catch { /* Authority checks still reject the old delivery. */ }
+          }
+        }
+        return;
+      }
       return { message: { ...m, qqOwnerHold: true } };
     }
     // T3's wake is the only delivery path. Never use its free text or an
@@ -302,11 +348,13 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
       markers.push(marker);
       if (!state.open || seen.has(request)) continue;
       try {
-        const { receipt, result } = completed(ctx, grant);
+        const record = completed(ctx, grant);
+        const { receipt, result, media } = record;
+        if (media) readAudio(new Handoff(request), record);
         marker.status = "returned";
         marker.digest = receipt.digest;
         marker.revision = receipt.revision;
-        notes.push(`Checked execution ${request}: receipt verified, not the conclusion. Not owner input. Review against newer input, accept or cancel, then continue open work.\n${result}`);
+        notes.push(`Checked execution ${request}: receipt verified, not the conclusion. Not owner input. Review against newer input, accept or cancel, then continue open work.${media ? " WAV available: listen before acceptance." : ""}\n${result}`);
       } catch {
         marker.status = "failed";
         const status = state.childStatus === "cancelled" ? "interrupted" : state.status;
@@ -413,6 +461,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
       const tag = store.save("snapshot", {
         ...selected,
         cleanBase: projectName && !inspection ? projectIndex() : undefined,
+        audio: !projectName && !inspection && !reporting ? "wav-v1" : undefined,
         ...purpose,
         thread: thread(),
         refs,
@@ -476,10 +525,11 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
     exposure: "model-only",
     executionMode: "sequential",
     description:
-      "Use instruction to steer a correction or accept after reviewing delivery and newer input. Cancel on stop or conflict.",
+      "Use instruction to steer a correction or accept after reviewing delivery and newer input. Cancel on stop or conflict." +
+      (projectName ? "" : " Listen requests a pending WAV before acceptance; use alone."),
     parameters: Type.Object({
       request: Type.String(),
-      action: Type.String({ enum: ["steer", "cancel", "accept"] }),
+      action: Type.String({ enum: ["steer", "cancel", "accept", ...(projectName ? [] : ["listen"])] }),
       instruction: Type.Optional(Type.String({ minLength: 1, maxLength: 4000 })),
       summary: Type.Optional(Type.String({ minLength: 1, maxLength: 180,
         description: "Public correction for steer only. Omit for private work." })),
@@ -504,6 +554,22 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
       store.current();
       const branch = ctx.sessionManager.getBranch();
       const owner = currentOwner(branch);
+      if (action === "listen") {
+        requireOk(audioAllowed(grant) && !instruction && !summary);
+        stable(ctx, signal);
+        const {record, delivery} = verifiedDelivery(ctx, grant);
+        requireOk(record.media, "No pending WAV.");
+        readAudio(store, record);
+        const text = "Pending WAV requested; only assess sound if attached. Not acceptance.";
+        attach(ctx, call, text, live => {
+          stable(live, signal);
+          requireOk(isDeepStrictEqual(pending(live).get(request), grant));
+          const current = verifiedDelivery(live, grant);
+          requireOk(current.delivery.id === delivery.id && isDeepStrictEqual(record, current.record));
+          return readAudio(store, current.record);
+        });
+        return reply(text, {status:"listening", request});
+      }
       if (action === "steer") {
         try {
           stable(ctx, signal);
@@ -514,6 +580,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
             : displayLine(summary ?? "", instruction) ?? "Apply the revised instructions and check the result again.";
           const message = grant.presentation && `Correction ${revision}: ${detail}`;
           const tag = store.save("steer-" + revision, { revision, instruction, owner: owner.id, message } satisfies Correction);
+          if (audioAllowed(grant)) store.retireMedia(revision - 1);
           // An already-running old worker still expects its original envelope.
           const sent = await invoke(
             ctx,
@@ -540,20 +607,12 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
       }
       stable(ctx, signal);
       requireOk(action === "accept" && owner?.type === "message" && owner.message.role === "user" && instruction?.trim());
-      const { receipt } = completed(ctx, grant, true);
-      // Other wakes do not supersede this delivery. New owner input does.
-      const delivery = branch.slice(branch.indexOf(owner) + 1).findLast(e =>
-        e.type === "message" && e.message.role === "user" &&
-        deliveries(e.message).some(d => d.request === request));
-      const marker = delivery?.type === "message" && deliveries(delivery.message).find(d => d.request === request);
-      requireOk(
-        delivery && marker && marker.status === "returned" &&
-          marker.childThreadId === grant.childThreadId &&
-          marker.digest === receipt.digest &&
-          marker.revision === receipt.revision &&
-          marker.taskId === grant.taskId,
-        "No current checked delivery. Reconcile first.",
-      );
+      const {record, delivery} = verifiedDelivery(ctx, grant);
+      const {receipt,media} = record;
+      if (media) {
+        readAudio(store,record);
+        store.retireMedia(receipt.revision);
+      }
       const ref = {
         ...receipt,
         acceptedOwner: owner.id,

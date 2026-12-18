@@ -10,6 +10,7 @@ import {
   readSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   unlinkSync,
   writeFileSync,
@@ -51,6 +52,7 @@ export type Snapshot = Pick<ReturnType<typeof project>, "refs" | "history"> &
     inbox?: Inbox;
     outcome: string;
     system: string;
+    audio?: "wav-v1"; // Parent understands, verifies and retires private audio.
     cleanBase?: { base: string; authorization: string };
   };
 export type Grant = Snapshot["refs"] & {
@@ -181,8 +183,18 @@ export class Handoff {
   read<T>(name: string): T {
     return this.readSigned<T>(name).value;
   }
+  hasResult(revision: number) { return existsSync(join(this.dir, "result-" + revision)); }
+  retireMedia(revision: number) {
+    requireOk(Number.isSafeInteger(revision) && revision >= 0);
+    const base = `media-${revision}`;
+    for (const name of readdirSync(this.dir).filter(n => n === base || n.startsWith(base + "-"))) {
+      try { unlinkSync(join(this.dir, name)); }
+      catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
+    }
+  }
   revoke() {
     if (!existsSync(join(this.dir, "revoked"))) this.once("revoked", "");
+    if (!projectName) this.retireMedia(this.revision());
   }
   current() {
     requireOk(!existsSync(join(this.dir, "revoked")));
