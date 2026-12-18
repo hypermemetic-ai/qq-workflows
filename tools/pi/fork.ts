@@ -3,7 +3,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { getCurrentSystemPrompt, getCurrentTools, type SystemMessage, type Tool } from "@earendil-works/pi-ai";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { createCodingTools, createReadOnlyTools, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { createCodingTools, createReadOnlyTools, estimateTokens, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { control, currentRules, gitTool, historyTool, mailTool, operation, ordinary, report } from "./execution.ts";
 import { audioParameters } from "./audio.ts";
 import { hash, requireOk, route, type Grant, type Snapshot } from "./handoff.ts";
@@ -25,7 +25,17 @@ const role = (who: string, tools: string[], recap: boolean) =>
 export type Prefix = {
   v: 1; seat: string; digest: string; messages: number; recap: boolean;
   tools: {name: string; type: string; parameters: object}[];
+  first?: {end: number; fixed: number; prior: number; total: number; wire: string; opening: number | null};
 };
+
+// At the final payload hook, compare only the already-signed head and
+// request envelope. Do not expose the private suffix to the other role.
+export function measureHead(input: unknown[], end: number, observe: (tag: string) => void) {
+  try { Object.defineProperty(input, Symbol.for("qq.pi.codex.head"), {value:{end, observe}}); }
+  catch { /* An unavailable observation must not change the chosen route. */ }
+}
+const launched = (m: AgentMessage) => m.role === "assistant" && m.content.some(c =>
+  c.type === "toolCall" && (c.name === operation || c.name === report));
 
 function foreground(p: any, ctx: ExtensionContext) {
   const {effort} = route(ctx);
@@ -60,9 +70,10 @@ function checkCatalog(tools: Prefix["tools"]) {
 // active projection, never from an earlier witness on disk.
 export function architectFork(pi: ExtensionAPI, seat: Seat, allowed: string[], policy: () => string | undefined) {
   let start: number | undefined, opener = false, toolsAdded: Tool[] | undefined;
-  let prepared: Pick<Prefix, "messages" | "recap" | "seat"> | undefined;
+  let prepared: (Pick<Prefix, "messages" | "recap" | "seat"> & {depth?: [number, number]}) | undefined;
   let sent: { proof: Prefix; signal: AbortSignal; calls: string[] } | undefined;
-  function reset() { toolsAdded = start = prepared = sent = undefined; opener = false; }
+  let opening: {digest: string; read: number | null} | undefined;
+  function reset() { toolsAdded = start = prepared = sent = opening = undefined; opener = false; }
   pi.on("session_start", reset);
   pi.on("session_compact", reset);
   pi.on("session_shutdown", reset);
@@ -87,7 +98,11 @@ export function architectFork(pi: ExtensionAPI, seat: Seat, allowed: string[], p
       requireOk(tail[0]?.role === "user" && !tail.some(m => m.role === "compactionSummary" || m.role === "branchSummary" ||
         (m.role === "system" && (m.toolsAdded?.length || m.toolsRemoved?.length))));
       const dialogue: AgentMessage[] = [], notes: AgentMessage[] = [];
-      let recap = false, chars = 0;
+      // A restart alone isn't a fresh dialogue: a previous worker may have
+      // seen all the way through its own dispatch commentary. Only measure
+      // the first single dispatch with retained dialogue beyond that point.
+      let recap = false, chars = 0, prior = 0, tokens = 0;
+      const candidate = !tail.some(launched);
       for (const m of past) {
         // A legacy summary can contain operational material. Keep it once,
         // as local prehistory, not a member of the reusable transcript.
@@ -95,12 +110,21 @@ export function architectFork(pi: ExtensionAPI, seat: Seat, allowed: string[], p
           requireOk(!recap && !dialogue.length && !notes.length);
           recap = true; notes.push(m);
         } else if (m.role === "user") {
-          if ("qqDelivery" in m || "qqOwnerHold" in m) { notes.push(m); continue; }
+          if ("qqDelivery" in m || "qqOwnerHold" in m) {
+            if ("qqDelivery" in m) prior = tokens;
+            notes.push(m); continue;
+          }
           dialogue.push(m);
+          if (candidate) tokens += estimateTokens(m);
           chars += typeof m.content === "string" ? m.content.length : m.content.reduce((n,c) => n+(c.type === "text" ? c.text.length : 0),0);
         } else if (m.role === "assistant") {
           const content = m.content.filter(c => c.type === "text");
-          if (content.length) dialogue.push({...m, content});
+          if (content.length) {
+            const visible = {...m, content};
+            dialogue.push(visible);
+            if (candidate) tokens += estimateTokens(visible);
+          }
+          if (candidate && launched(m)) prior = tokens;
           for (const c of content) chars += c.text.length;
         } else requireOk(m.role === "system" || m.role === "toolResult");
       }
@@ -108,7 +132,7 @@ export function architectFork(pi: ExtensionAPI, seat: Seat, allowed: string[], p
       toolsAdded ??= declarations(pi,ctx.cwd);
       const host = tools.filter(t => !controls.includes(t.name));
       start = at;
-      prepared = {seat:me, messages:dialogue.length, recap};
+      prepared = {seat:me, messages:dialogue.length, recap, depth:tokens > prior ? [prior, tokens] : undefined};
       return {messages:[{...system(common(base)), toolsAdded}, ...dialogue,
         {...system(prompt.slice(base.length).trim()+"\n\n"+role("architect",active,recap)), toolsAdded:host}, ...notes, ...tail]};
     } catch { reset(); } // incompatible, unregistered, stale: ordinary Pi
@@ -123,12 +147,29 @@ export function architectFork(pi: ExtensionAPI, seat: Seat, allowed: string[], p
       checkCatalog(tools);
       const end = p.input.findIndex((item:any, i:number) => i>1 && item.role === "developer");
       if (end < 3 || !p.input.slice(2,end).every((m:any) => m.role === "user" || m.role === "assistant")) return;
-      sent = {signal:ctx.signal!, calls:[], proof:{v:1,...plan,tools,digest:digest(p.input.slice(0,end))}};
+      const {depth, ...base} = plan;
+      const proof: Prefix = {v:1,...base,tools,digest:digest(p.input.slice(0,end))};
+      sent = {signal:ctx.signal!, calls:[], proof};
+      if (depth) {
+        const fixed = estimateTokens(system(JSON.stringify(p.input.slice(0,2))));
+        measureHead(p.input,end,wire => {
+          proof.first = {end, fixed, prior:fixed+depth[0], total:fixed+depth[1], wire, opening:null};
+        });
+      }
     } catch { /* no proof */ }
   });
   pi.on("message_end", ({message:m}, ctx) => {
-    if (sent && sent.signal === ctx.signal && m.role === "assistant" && m.stopReason === "toolUse")
-      sent.calls = m.content.flatMap(c => c.type === "toolCall" && c.name === operation ? [c.id] : []);
+    if (!sent || sent.signal !== ctx.signal || m.role !== "assistant") return;
+    // How much was already hot before this parent began using the head?
+    // Pi collapses omitted counts to zero. Never treat a later turn as first.
+    const read = m.usage?.cacheRead;
+    opening ??= {digest:sent.proof.digest, read:sent.proof.first && (m.stopReason === "stop" || m.stopReason === "toolUse") &&
+      Number.isSafeInteger(read) && read > 0 ? read : null};
+    if (m.stopReason !== "toolUse") return;
+    sent.calls = m.content.flatMap(c => c.type === "toolCall" && c.name === operation ? [c.id] : []);
+    if (sent.calls.length !== 1 || m.content.some(c => c.type === "toolCall" && c.name === report) ||
+        opening.digest !== sent.proof.digest) delete sent.proof.first;
+    else if (sent.proof.first) sent.proof.first.opening = opening.read;
   });
   pi.on("tool_call", (_e,ctx) => {
     if (!sent) return;

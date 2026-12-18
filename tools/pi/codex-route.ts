@@ -51,7 +51,25 @@ function lookup(mode: "check" | "request" | "peek", signal?: AbortSignal, reject
 }
 
 type Fork = { request: string; parent: string; session: string; observe?: (cached: number | null) => void };
-type Route = { hint?: string; fork?: Fork & { metadata: string } };
+type Route = { hint?: string; fork?: Fork & { metadata: string }; measure?: (headers: Headers) => void };
+
+// Non-serializable observer for one first-fork comparison. Bind the last
+// SDK payload and the actual SSE routing headers; never retain a prompt,
+// authentication material, request body or headers in an observation.
+function measure(route: Route, body: Record<string, unknown>) {
+  try {
+    // Only the child's independently verified per-thread identity differs.
+    const {input, client_metadata, ...envelope} = body;
+    if (!Array.isArray(input) || (!route.fork && client_metadata != null)) return;
+    const marker = Object.getOwnPropertyDescriptor(input, Symbol.for("qq.pi.codex.head"))?.value;
+    if (!marker || !Number.isSafeInteger(marker.end) || marker.end < 3 || marker.end >= input.length) return;
+    const shape = createHash("sha256").update(JSON.stringify([envelope,input.slice(0,marker.end)])).digest("hex");
+    route.measure = headers => {
+      const affinity = headers.get("session-id"), hint = headers.get("x-codex-routing-hint");
+      marker.observe(createHash("sha256").update(JSON.stringify([shape,affinity,hint])).digest("hex"));
+    };
+  } catch { /* Never change transmission for an optional measurement. */ }
+}
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 const forkConflict = "Codex fork identity mismatch. Stopped before sending.";
 
@@ -74,7 +92,10 @@ function requestHooks(route: Route, options?: StreamOptions): Pick<StreamOptions
       // No inferred affinity from a changed key or caller-supplied metadata.
       const fork: Fork | undefined = Array.isArray(body?.input)
         ? Object.getOwnPropertyDescriptor(body.input, Symbol.for("qq.pi.codex.fork"))?.value : undefined;
-      if (!fork) return changed;
+      if (!fork) {
+        measure(route, body);
+        return changed;
+      }
       const {session, parent, request} = fork;
       if (!thread || process.env.QQ_PI_WORKSPACE !== "1" || process.env.T3_PI_RUNTIME_MODE !== "full-access" ||
           !request || request !== process.env.QQ_PI_REQUEST || !uuid.test(request) ||
@@ -85,7 +106,9 @@ function requestHooks(route: Route, options?: StreamOptions): Pick<StreamOptions
       const identity = {session_id:session, thread_id:session};
       const metadata = JSON.stringify({...identity, forked_from_thread_id:parent});
       route.fork = {...fork, metadata};
-      return {...body, prompt_cache_key:parent, client_metadata:{...identity, "x-codex-turn-metadata":metadata}};
+      const outgoing = {...body, prompt_cache_key:parent, client_metadata:{...identity, "x-codex-turn-metadata":metadata}};
+      measure(route, outgoing);
+      return outgoing;
     },
     onProviderStreamEvent(data, model) {
       const event = data as { type?: string; response?: { service_tier?: unknown;
@@ -138,6 +161,7 @@ async function routed<T extends StreamOptions>(baseUrl: string, options?: T, pee
         headers.set("thread-id", session);
         headers.set("x-codex-turn-metadata", metadata);
       }
+      try { route.measure?.(headers); } catch { /* observations only */ }
       return globalThis.fetch(url, { ...init, headers, redirect: "error" });
     };
     const response = await send(access);

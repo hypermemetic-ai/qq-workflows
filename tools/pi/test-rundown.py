@@ -107,7 +107,7 @@ class Rundown(unittest.TestCase):
             if shared:
                 sign('prefix',dict(v=1,session=session))
             if affinity:
-                sign('affinity',dict(v=1,session=session,**affinity))
+                sign('affinity',{'v':1,'session':session,**affinity})
             self.db.execute('''INSERT INTO orchestration_v2_projection_provider_threads VALUES
                 (?,'sub','pi','piWorkflows',NULL,?)''',(key,json.dumps(dict(
                     nativeThreadRef=dict(nativeId=journal,strength='strong')))))
@@ -339,6 +339,28 @@ class Rundown(unittest.TestCase):
                 self.assertIsNone(rd.affinity_sample(None,'other',samples))
                 self.assertIsNone(rd.affinity_sample(None,'worker',['failed/retry',*samples]))
 
+    def test_first_fork(self):
+        sample = dict(v=2, session='worker', cached=24000, match=True, items=113, opening=16500,
+                      fixed=10000, prior=18000, total=25000)
+        def observe(m, read=24000):
+            detail = {}
+            with patch.object(rd, 'signed', return_value=m):
+                status = rd.affinity_sample(Path('ref'), 'worker', [('first',read,60000)], detail)
+            return status, list(detail.values())
+        status, detail = observe(sample)
+        self.assertEqual(status, 'positive')
+        self.assertEqual(detail, ['First fork candidate · 113 items · parent opening read 16500 · '
+                                  'final prefix/settings and routing match · read 24000 tokens · '
+                                  'estimates: static 10000, through prior dispatch 18000, shared 25000.'])
+        for bad in [dict(total=18000), dict(fixed=True), dict(prior=9000), dict(session='other'),
+                    dict(match=1), dict(cached=0), dict(opening=False), dict(items=2), dict(secret='PRIVATE')]:
+            self.assertEqual(observe({**sample, **bad}), (None, []))
+        for match, state in [(False, 'mismatch'), (None, 'unavailable')]:
+            status, detail = observe(dict(sample, match=match, cached=None), 0)
+            self.assertEqual(status, 'unknown')
+            self.assertIn(f'routing {state} · read unreported', detail[0])
+        self.assertEqual(observe(dict(sample, cached=0), 0)[0], 'zero')
+
     def test_cache_report(self):
         root = rd.PI/'agent/sessions/fixture'
         root.mkdir(parents=True)
@@ -361,6 +383,7 @@ class Rundown(unittest.TestCase):
         for n,child in enumerate((first,failed,invalid,first),1):
             self.turn(n)
             job = self.job(n,n,parent=parent,parent_file=path,raw_child=child,shared=n == 4,affinity=dict(cached=0))
+        self.turn(5)
         self.db.execute('''UPDATE orchestration_v2_projection_provider_turns
             SET payload_json=json_set(payload_json,'$.nativeThreadRef.nativeId',?)''',(path,))
         self.assertNotIn('Cache ·',rd.report(self.db))  # another actor
@@ -374,6 +397,15 @@ class Rundown(unittest.TestCase):
             self.assertIn('later: 1/1 · median read 90 · 90/100',detail)
             self.assertIn('Shared prefix prepared: 1. Not proof of cache reuse.',detail)
             self.assertIn('Fork affinity sent · first cached tokens: 0 positive, 1 explicit zero, 0 unreported.',detail)
+            self.assertIn('No isolated first-fork measurement.',detail)
+            hot = self.job(5,5,parent=parent,parent_file=path,raw_child=journal(response(14500)),shared=True,
+                           affinity=dict(v=2,cached=14500,match=True,items=110,opening=None,fixed=9500,prior=10000,total=15000))
+            self.assertIn('First fork candidates (open for depth estimates): ' + hot['request'][:12], rd.report(self.db))
+            observed = rd.report(self.db,hot['request'])
+            self.assertIn('routing match · read 14500 tokens · estimates: static 9500, through prior dispatch 10000, shared 15000.',observed)
+            self.assertNotIn('No isolated first-fork',observed)
+            (rd.PI/'requests'/hot['request']/'affinity').write_bytes(b'changed')
+            self.assertNotIn('First fork candidate', rd.report(self.db,hot['request']))
             (rd.PI/'requests'/job['request']/'affinity').write_bytes(b'forged')
             self.assertNotIn('Fork affinity sent',rd.report(self.db,job['request']))
             (rd.PI/'requests'/job['request']/'prefix').write_bytes(b'forged')
@@ -390,7 +422,7 @@ class Rundown(unittest.TestCase):
             self.assertNotIn('first:',rd.report(self.db))
             for claim in (rd.PI/'requests').glob('*/claim'):
                 claim.write_text('forged')
-            self.assertIn('unavailable 4',rd.report(self.db))
+            self.assertIn('unavailable 5',rd.report(self.db))
             alias = root/f'alias_{first[0]}.jsonl'
             alias.symlink_to(first[1])
             with self.assertRaises(ValueError):

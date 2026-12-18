@@ -43,7 +43,10 @@ bind(actor,lead);
 const jobs=[],bridge='mcp__t3-code__',calls=[];
 writeFileSync(ext,`export default function(pi){
   // T3 may shallow-copy the top-level request when projecting a tier.
-  pi.on('before_provider_request',({payload})=>({...payload}));
+  pi.on('before_provider_request',({payload})=>{
+    if(globalThis.drift)payload.input[1].content+=' Late drift.';
+    return {...payload};
+  });
   pi.on('before_agent_start',e=>{
     if(e.systemPromptOptions.forceSystemPrompt!==undefined)return {systemPrompt:e.systemPrompt+' BRIDGE'};
     e.systemPromptOptions.sections.t3_code_orchestration='BRIDGE';
@@ -135,6 +138,7 @@ globalThis.fetch=async(url,init)=>{
   if(typeof action==='function')action=await action();
   const output=[action].flat(),rid='resp_'+randomUUID();
   const usage={input_tokens:action.forceCut?120000:20,output_tokens:5,total_tokens:action.forceCut?120005:25};
+  if(manager===lead && !summary && !jobs.length)usage.input_tokens_details={cached_tokens:packets.length===1?3:16};
   if(fork && packets.length===1 && !jobs[2])usage.input_tokens_details={cached_tokens:manager===jobs[0].manager?4:0};
   const events=[{type:'response.created',response:{id:rid}},...output.map((item,output_index)=>({type:'response.output_item.done',output_index,item})),
     {type:'response.completed',response:{status:'completed',id:rid,output,usage}}];
@@ -162,14 +166,15 @@ lead.appendMessage({role:'user',content:'Old user',timestamp:0});
 lead.appendCompaction('Earlier summary before retained work',null,1000);
 const prior=new Handoff(undefined,true),delivery={status:'returned',request:prior.id,digest:'fixture',taskId:'earlier',childThreadId:'earlier',revision:0};
 prior.save('result-0',{receipt:{...delivery,thread:actor,parent:lead.getSessionId(),parentFile:lead.getSessionFile()},result:'Negative check: not reproduced.'});
+lead.appendMessage({role:'user',content:'Already seen before the earlier worker returned.',timestamp:1});
 lead.appendMessage({role:'user',qqDelivery:delivery,content:'PRIVATE_notice: Negative check: not reproduced.',timestamp:1});
+lead.appendMessage({role:'user',qqDelivery:{request:'unverified',status:'ignored'},content:'PRIVATE_envelope',timestamp:1});
 lead.appendMessage({role:'user',content:long,timestamp:2});
 const old={role:'assistant',provider,api:'openai-codex-responses',model:id,usage:{input:1,output:1,cacheRead:0,cacheWrite:0,totalTokens:2},timestamp:3};
 lead.appendMessage({...old,stopReason:'toolUse',content:[{type:'thinking',thinking:'PRIVATE_reasoning',thinkingSignature:json({type:'reasoning',encrypted_content:'PRIVATE_encrypted'})},
   {type:'text',text:'Do not deploy.',textSignature:'msg_prev'},{type:'toolCall',name:bridge+'pull_request_read',arguments:{hidden:'PRIVATE_args'},id:'old'}]});
 lead.appendMessage({role:'toolResult',toolName:bridge+'pull_request_read',toolCallId:'old',isError:false,content:[{type:'text',text:'PRIVATE_result'.repeat(4000)}],timestamp:4});
 lead.appendMessage({role:'user',qqOwnerHold:true,content:'PRIVATE_restart',timestamp:4});
-lead.appendMessage({role:'user',qqDelivery:{request:'unverified',status:'ignored'},content:'PRIVATE_envelope',timestamp:4});
 lead.appendMessage({...old,stopReason:'stop',content:[{type:'text',text:'Not yet tested.',textSignature:'msg_answer'}]});
 let parent=await open(lead);
 async function ask(body,...answers){
@@ -231,7 +236,18 @@ for(const [i,origin] of [one[1],two[0]].entries()){
   assert.deepEqual(readFileSync(job.store.dir+'/snapshot'),original);
   assert.match(json(result.at(-1)),/real read result/);stable(result);
   assert.ok(job.store.read('result-'+i).receipt.digest);assert.equal(job.store.read('prefix').session,job.manager.getSessionId());
-  assert.deepEqual(job.store.read('affinity'),{v:1,session:job.manager.getSessionId(),cached:i?0:4});
+  const proof=job.store.read('snapshot').fork;
+  assert.equal(hash(json(front)),proof.digest,'signed dispatch vs both final HTTP requests');
+  const sample=job.store.read('affinity');
+  if(!i){
+    const {fixed,prior,total,wire,end}=proof.first;
+    assert.equal(end,n);assert.match(wire,/^[a-f0-9]{64}$/);
+    assert.ok(fixed>0&&prior>fixed&&total-prior>=long.length/4);
+    assert.deepEqual(sample,{v:2,session:job.manager.getSessionId(),cached:4,match:true,opening:3,items:n,fixed,prior,total});
+  }else{
+    assert.equal(proof.first,undefined,'previous worker could already have warmed this head');
+    assert.deepEqual(sample,{v:1,session:job.manager.getSessionId(),cached:0});
+  }
   console.log(`Shared initial ${n} complete input items, ${Buffer.byteLength(json(first.input.slice(0,n)))} serialized bytes; first difference: ${first.input[n].role}.`);
 }
 assert.ok(retry);
@@ -279,6 +295,21 @@ const [resumed]=await ask('Resume',text('Back.'));
 assert.ok(json(resumed).includes(long));assert.doesNotMatch(json(resumed.input.slice(0,5)),/PRIVATE_|HOST_ONLY/);
 assert.ok(resumed.input[0].tools.some(t=>t.name==='read'));
 assert.equal(json(resumed).split('Earlier summary before').length,2);
+// A natural reload can extend an old head. Count the material exposed to a
+// previous child separately. Detect drift *after* the child prefix check.
+db.exec(`UPDATE ${table}subagents SET payload_json=json_set(payload_json,'$.status','cancelled')`);
+await ask('Check after reload', ...jobs.slice(0,2).map(j=>call('manage_execution',{
+  action:'cancel',request:j.store.id,instruction:'Reconcile terminated job.'})),dispatch('read-only'),text('Started.'));
+assert.equal(jobs.length,7);
+const fresh=jobs.at(-1), proof=fresh.store.read('snapshot').fork;
+assert.ok(proof.first.prior>long.length/4 && proof.first.total>proof.first.prior);
+globalThis.drift=true;
+const changed=await child(fresh,[read(),text('Verified despite drift.')]);
+delete globalThis.drift;
+assert.notEqual(hash(json(changed[0].input.slice(0,proof.first.end))),proof.digest);
+assert.equal(fresh.store.read('affinity').match,false);
+assert.equal(fresh.store.read('affinity').opening,null);
+assert.ok(fresh.store.read('result-0').receipt.digest);
 const priorCalls=calls.length;
 const providerState=db.prepare(`UPDATE ${table}threads SET provider_instance_id=? WHERE thread_id=?`);
 const switched=await ask('Switch mid-request',()=>{providerState.run('withdrawn',actor);return call(bridge+'pull_request_read');},text('Held.'));
