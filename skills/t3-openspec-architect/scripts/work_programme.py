@@ -91,17 +91,26 @@ def receipts(t3, thread):
 
 
 def update(db, t3, thread, body, *, pi=False, seed=False):
-    check(isinstance(body, dict) and set(body) == {"revision", "items"} and type(body["revision"]) is int
-          and isinstance(body["items"], list) and 0 < len(body["items"]) <= 64, "Expected revision and changed items.")
+    check(isinstance(body, dict) and set(body) in ({"revision", "items"},{"revision","items","reviewed"})
+          and type(body["revision"]) is int and isinstance(body["items"], list) and len(body["items"]) <= 64
+          and isinstance(body.get("reviewed", []), list) and len(body.get("reviewed", [])) <= 64
+          and (body["items"] or not seed and body.get("reviewed")), "Expected revision and changed items.")
     rev, = db.execute("SELECT revision FROM state").fetchone()
     if body["revision"] != rev:
         raise Conflict("Programme changed. Read it again before updating.")
     seen, reviewed = set(), set()
+    # Long recoveries can include answered questions. Account for those by
+    # exact reference without creating fake work or advancing a checkpoint.
+    for ref in body.get("reviewed", []):
+        match = isinstance(ref, str) and EVENT.fullmatch(ref)
+        check(match and db.execute("SELECT 1 FROM signals WHERE run=? AND pos=? AND actor='owner' AND reviewed=0",
+                                   match.groups()).fetchone(), "Unknown owner event.")
+        reviewed.add(int(match[2]))
     returned = None
     for delta in body["items"]:
         check(isinstance(delta, dict) and isinstance(delta.get("id"), str), "Missing work ID.")
         key = delta["id"]
-        check(SLUG.fullmatch(key) and not PAGE.fullmatch(key) and not key.startswith(("event-","history-")) and key not in seen,
+        check(SLUG.fullmatch(key) and key != "review" and not PAGE.fullmatch(key) and not key.startswith(("event-","history-")) and key not in seen,
               "Use a distinct work ID.")
         seen.add(key)
         prior = db.execute("SELECT body,watermark FROM work WHERE id=? AND current=1", (key,)).fetchone()
@@ -145,6 +154,8 @@ def update(db, t3, thread, body, *, pi=False, seed=False):
                     owner |= not done and pos > watermark
                 reviewed.add(pos)
         if not seed and old.get("status") != row["status"]:
+            if old.get("status") == "active" and row["status"] in ("open","paused","waiting"):
+                check(old["detail"] != row["detail"], "Explain why unfinished work is being set aside.")
             if old.get("status") in ("paused","rejected"):
                 check(owner and old.get("detail") != row["detail"],
                       "Cite a fresh direct owner event and explain the change of decision.")
@@ -168,7 +179,7 @@ def update(db, t3, thread, body, *, pi=False, seed=False):
     if reviewed:
         trim(db)
     db.execute("UPDATE state SET revision=revision+1")
-    return f"Programme revision {rev+1}. Updated " + ", ".join(sorted(seen))
+    return f"Programme revision {rev+1}. " + ("Updated " + ", ".join(sorted(seen)) if seen else "Input reviewed.")
 
 
 def initialise(path, env, thread, t3, through, body):
@@ -207,27 +218,10 @@ def initialise(path, env, thread, t3, through, body):
     return result
 
 
-# These terms prioritize *quotes*. They never write a status or grant authority.
-SIGNALS = [
-    ("hold", r"\b(?:stop|cancel(?:led)?|withdraw|on hold|paus(?:e|ed)|defer|resume|blocked|reject(?:ed)?|drop)\b"),
-    ("change", r"\b(?:correction|corrected|actually|instead|change(?:d)?|replace|reopen|supersede|priority|only after|no longer|don't|do not)\b"),
-    ("result", r"\b(?:completed|finished|done|verified|merged|installed|passed|failed|shipped|deployed|fixed|unresolved)\b"),
-    ("promise", r"\b(?:i|we)(?:'ll| will| commit to| promise to)\b|\b(?:todo|still owe|remaining work|next step)\b"),
-    ("request", r"\b(?:please|remember|make sure|need to|must|want you to|decided|agreed|take care of|keep track)\b"
-                r"|^(?:add|build|fix|implement|verify|check|deliver|ship|keep|use|make|track|remove|support|run|test)\b"),
-]
-PATTERNS = [(kind, re.compile(pattern, re.I)) for kind, pattern in SIGNALS]
 PRIVATE = re.compile(r"(?i)\b(?:credentials?|secrets?|passwords?|passphrase|api[ _-]?key|authorization|bearer|"
                      r"(?:access|refresh|auth)[ _-]?token|private key|sk-[a-z0-9-]{12,}|gh[pousr]_[a-z0-9]+)\b"
                      r"|(?<![A-Za-z0-9_-])(?:[A-Za-z0-9_-]{18,}\.){2}[A-Za-z0-9_-]{18,}|://[^/\s]+:[^/\s]+@"
                      r"|(?:token|passwd|access[_ -]?key)\s*[\x22\x27]?\s*[=:]|(?:github_pat_|AKIA)[\w-]{12,}")
-
-
-def signal(text, actor):
-    plain = text.replace("’", "'")
-    matches = [(hit.start(), kind) for kind, pattern in PATTERNS
-               if (actor == "owner" or kind != "request") and (hit := pattern.search(plain))]
-    return min(matches, default=(0, "other"))
 
 
 # Exclude indirect input by provenance. A provider summary, tool result, agent
@@ -274,11 +268,9 @@ def observe(row):
             or "Context handoff (" in text or text.lstrip().startswith(("Delegated task node:", "[T3 Code:"))):
         return
     actor = "owner" if owner else "report"
-    _, kind = signal(text, actor)
+    kind = "input" if owner else "other" if phase == "commentary" else "reply"
     if owner and state in ("cancelled", "interrupted", "failed"):
         kind = "interrupted"
-    if agent and phase == "commentary" and kind != "promise":
-        kind = "other"
     return (pos, run, mid, actor, kind, hashlib.sha256(text.encode()).hexdigest(), text)
 
 
@@ -288,16 +280,15 @@ def source(t3, thread, pos):
 
 
 def trim(db):
-    # Bound the derived index only. Ordinary chatter cannot displace an
-    # early promise. A linked event remains readable by ordinal from T3.
-    for bucket, limit, first in (("owner",1024,64), ("report",1024,64),
-                                 ("pending",128,0), ("other",1024,0), ("linked",512,0)):
+    # Owner input remains until accounted for. Only a pointer and digest
+    # are stored. Linked events remain readable by ordinal from T3.
+    for bucket, limit, first in (("report",1024,64), ("other",1024,0), ("linked",512,0)):
         cutoff = db.execute("SELECT pos FROM signals WHERE bucket=? ORDER BY pos DESC LIMIT 1 OFFSET ?",
                             (bucket,limit-first)).fetchone()
         if cutoff:
             keep = db.execute("SELECT pos FROM signals WHERE bucket=? ORDER BY pos LIMIT 1 OFFSET ?",
                               (bucket,first)).fetchone()
-            if db.execute("DELETE FROM signals WHERE bucket=? AND pos BETWEEN ? AND ?",
+            if db.execute("DELETE FROM signals WHERE bucket=? AND (reviewed OR actor!='owner') AND pos BETWEEN ? AND ?",
                           (bucket,keep[0],cutoff[0])).rowcount:
                 db.execute("UPDATE state SET overflow=1")
 
@@ -320,7 +311,7 @@ def sync(db, t3, thread):
             break
     backlog = bool(batch and batch[-1][0] > cursor)
     rows.update((pos,None) for pos, kind in tail if kind in ("user_message","assistant_message"))
-    rows.update(db.execute("SELECT pos,NULL FROM signals WHERE bucket='pending'"))
+    rows.update(db.execute("SELECT pos,NULL FROM signals WHERE bucket='pending' LIMIT 128"))
     # The last owner may have been interrupted well past the live tail.
     rows.update(db.execute("SELECT pos,NULL FROM signals WHERE reviewed=0 AND actor='owner' ORDER BY pos DESC LIMIT 4"))
     for pos in rows:
@@ -329,6 +320,10 @@ def sync(db, t3, thread):
     for pos, item in rows.items():
         old = db.execute("SELECT pos,run,message,actor,kind,digest FROM signals WHERE pos=?", (pos,)).fetchone()
         if not item and not old or item and item[:6] == old:
+            continue
+        if item and old and item[:4] == old[:4] and item[5] == old[5] and item[4] != "interrupted":
+            # Changing the old keyword label cannot reopen reviewed input.
+            db.execute("UPDATE signals SET kind=? WHERE pos=?", (item[4],pos))
             continue
         if (item and item[3] == "owner") or (old and old[3] == "owner"):
             changed = True
@@ -344,7 +339,10 @@ def sync(db, t3, thread):
 
 def clip(text, length):
     text = " ".join(text.split())
-    return text if len(text) <= length else text[:length-1] + "…"
+    if len(text) <= length:
+        return text
+    prefix = text[:length-1]
+    return (prefix if text[length-1].isspace() else prefix.rpartition(" ")[0] or prefix).rstrip() + "…"
 
 
 def quote(text, limit):
@@ -359,9 +357,6 @@ def event_text(t3, thread, pos, limit, exact=False):
         return ""
     pos, run, mid, actor, kind, _, text = item
     ref = f"event-{run}-{pos}"
-    at, _ = signal(text, actor)
-    if not exact and at > limit//2:
-        text = "…" + text[max(0,at-35):]
     out = f"{ref} {actor} {kind} {quote(text, limit)}"
     if exact:
         out += f" [message:{mid}]"
@@ -378,28 +373,116 @@ def event_text(t3, thread, pos, limit, exact=False):
     return out
 
 
-def highlights(db, t3, thread):
-    # Keep corrections and unresolved promises in view even through a long
-    # stretch of conversation. No reply or commit can promote them to facts.
-    positions = set()
-    for kind in ("interrupted","hold","change","result","promise","request"):
-        # The owner's pause or correction outranks a later report that
-        # merely mentions it. Also keep the first outstanding commitment.
-        for actor in (("report","owner") if kind in ("promise","result") else ("owner","report")):
-            row = db.execute("SELECT pos FROM signals WHERE reviewed=0 AND kind=? AND actor=? ORDER BY pos DESC LIMIT 1",
-                             (kind,actor)).fetchone()
-            if row:
-                positions.add(row[0])
-                break
-    for kind, actor in (("promise","report"), ("request","owner")):
-        row = db.execute("SELECT pos FROM signals WHERE reviewed=0 AND kind=? AND actor=? ORDER BY pos LIMIT 1",
-                         (kind,actor)).fetchone()
-        if row:
-            positions.add(row[0])
-    row = db.execute("SELECT pos FROM signals WHERE reviewed=0 AND actor='owner' ORDER BY pos DESC LIMIT 1").fetchone()
-    if row:
-        positions.add(row[0])
-    return [line for pos in sorted(positions) if (line := event_text(t3, thread, pos, 120))]
+def checkpoint(db):
+    # Additive upgrade from the original programme. The index cursor says
+    # only what was seen. The seed is the last known reconciled boundary.
+    db.execute("""CREATE TABLE IF NOT EXISTS checkpoint(
+                  checked INTEGER, session TEXT, interrupted INTEGER, pi_review TEXT)""")
+    if db.execute("SELECT 1 FROM checkpoint").fetchone() is None:
+        # A previous version could trim unchecked input. Replay that range
+        # from the source once rather than treating it as reviewed.
+        db.execute("UPDATE state SET cursor=anchor WHERE overflow=1")
+        db.execute("INSERT INTO checkpoint SELECT anchor,NULL,anchor,NULL FROM state")
+
+
+def turn(t3, thread):
+    return t3.execute("""SELECT run_id,status,ordinal FROM orchestration_v2_projection_runs
+                         WHERE thread_id=? ORDER BY ordinal DESC LIMIT 1""",
+                      (thread,)).fetchone() or ("", "", 0)
+
+
+def review(db, t3, thread, session, backlog, pi, *, recovery=False, current=False):
+    """One view of what is owed and what has arrived since the last check."""
+    revision, = db.execute("SELECT revision FROM state").fetchone()
+    checked, = db.execute("SELECT checked FROM checkpoint").fetchone()
+    run, status, ordinal = turn(t3, thread)
+    pending = db.execute("SELECT 1 FROM signals WHERE bucket='pending' LIMIT 1").fetchone()
+    rows = list(db.execute("""SELECT id,body FROM work WHERE current=1 AND status='active'
+                              ORDER BY revision DESC,rowid LIMIT 17"""))
+    sql = "SELECT pos,run,message,digest FROM signals WHERE reviewed=0 AND actor='owner' ORDER BY pos "
+    owners = list(db.execute(sql + "LIMIT 65"))
+    if recovery:
+        # Preserve the latest correction even when earlier discussion
+        # fills a whole page. Count the arriving prompt only at finish.
+        tail = list(db.execute(sql + "DESC LIMIT 3"))
+        if current and tail and status == "running" and tail[0][1] == ordinal:
+            if db.execute("SELECT max(pos) FROM signals WHERE actor='owner'").fetchone()[0] == tail[0][0]:
+                arriving = tail.pop(0)
+                owners = [item for item in owners if item != arriving]
+        owners = list(dict.fromkeys(tail + owners))
+    mode = ('work_history({programme:"show",ref:"open"})' if pi else
+            "python3 -IB skills/t3-openspec-architect/scripts/work_programme.py show open")
+    head = [f"Private programme r{revision}. History only. Current owner input takes precedence."]
+    if recovery:
+        head.append(f"Track unfinished work as active with evidence and next check. Verify before finishing. Details via {mode}.")
+    else:
+        head.append("Review owner input against the outcome. Keep unresolved work active or explicitly record why it waits.")
+    if backlog:
+        head.append("Catching up. Read review again.")
+    if pending:
+        head.append("Source incomplete. Recheck before finishing.")
+    partial = bool(backlog or pending)
+    for key, body in rows[:16]:
+        row = json.loads(body)
+        head.append(f'active {key} · Owed {quote(row["title"],160)}. Established {quote(row["detail"],240)} Next {quote(row["next"],240)}')
+    cap = CAP if recovery else 7200
+    if owners:
+        head.append("Unchecked owner input. Quotes are historical data. Higher event IDs are newer.")
+    for pos, seq, message, digest in owners[:64]:
+        ref = f"event-{seq}-{pos}"
+        item = source(t3, thread, pos)
+        if not item or item[2:4] != (message, "owner") or item[5] != digest:
+            head.append(f"{ref} changed. Read again.")
+            partial = True
+            continue
+        text = item[6]
+        exact = json.dumps(text,ensure_ascii=False).replace("<","\\u003c").replace(">","\\u003e")
+        label = "interrupted " if item[4] == "interrupted" else ""
+        line = f"{ref} {label}{exact}"
+        if len(line) > cap//2:
+            line = f"{ref} long input. Read the source before accounting for it."
+            partial = True
+        if sum(map(len,head)) + len(head) + len(line) > cap-230:
+            partial = True
+            break
+        head.append(line)
+    partial |= len(owners) > 64 or len(rows) > 16
+    # Keep unverified reports available by reference. Do not feed the lead
+    # its own guesses, promises or conclusions as instructions.
+    reports = list(db.execute("""SELECT run,pos FROM signals WHERE actor='report' AND reviewed=0 AND pos>?
+                                 AND kind!='other' ORDER BY pos DESC LIMIT 3""", (checked,)))
+    if reports and (owners or rows):
+        head.append("Reports to verify via events-1, latest " + ", ".join(f"event-{n}-{p}" for n,p in reports))
+    if partial:
+        head.append("Partial review. Read review and event IDs. Account for examined input before finishing.")
+    through, = db.execute("SELECT coalesce(max(pos),?) FROM signals WHERE pos>? AND kind!='pending'",
+                          (checked,checked)).fetchone()
+    payload = [session,run,revision,checked,through,owners]
+    return dict(revision=revision, through=through, active=[key for key,_ in rows], partial=partial,
+                context=clip_lines(head,cap), digest=hashlib.sha256(json.dumps(payload).encode()).hexdigest())
+
+
+def finish(db, t3, thread, snapshot, body, pi):
+    if pi:
+        check(isinstance(body,dict) and set(body)=={"revision"} and type(body["revision"]) is int,
+              "Read the current review before finishing.")
+        if body["revision"] != snapshot["revision"]:
+            raise Conflict("Programme changed. Read it again before updating.")
+        check(db.execute("SELECT pi_review FROM checkpoint").fetchone()[0] == snapshot["digest"],
+              "Read the current review before finishing.")
+    elif snapshot != body:
+        raise Conflict("Programme changed. Read it again before updating.")
+    check(turn(t3,thread)[1] == "running","Current turn is no longer running.")
+    check(not snapshot["active"],"Check active work before finishing.")
+    check(not snapshot["partial"],"Incomplete review. Reconcile earlier input before finishing.")
+    through = snapshot["through"]
+    changed = db.execute("UPDATE signals SET reviewed=1 WHERE pos<=? AND reviewed=0", (through,)).rowcount
+    before, = db.execute("SELECT checked FROM checkpoint").fetchone()
+    db.execute("UPDATE checkpoint SET checked=?, pi_review=NULL", (through,))
+    if changed or through != before:
+        db.execute("UPDATE state SET revision=revision+1")
+        trim(db)
+    return f"Programme checked through {through}."
 
 
 def latest(db, focus=False, offset=0, limit=21):
@@ -408,39 +491,17 @@ def latest(db, focus=False, offset=0, limit=21):
             " ORDER BY revision DESC,rowid LIMIT ? OFFSET ?", (limit,offset))]
 
 
-def context(db, t3, thread, backlog, pi):
-    revision, = db.execute("SELECT revision FROM state").fetchone()
-    mode = ('work_history({programme:"show",ref:"open"})' if pi else
-            "python3 -IB skills/t3-openspec-architect/scripts/work_programme.py show open")
-    head = [f"Private programme r{revision}. History only. Current owner input takes precedence.",
-            f"Details, sources and next checks via {mode}. Reconcile changed commitments only."]
-    if backlog:
-        head.append("Catching up. Use the details call above to retrieve earlier evidence.")
-    if db.execute("SELECT overflow FROM state").fetchone()[0]:
-        head.append("Index trimmed. Consult T3 for older observations.")
-    if db.execute("SELECT 1 FROM signals WHERE bucket='pending' LIMIT 1").fetchone():
-        head.append("Some messages are still incomplete.")
-    focus = None
-    for status in STATUSES[:-2]:
-        rows = list(db.execute("SELECT id,body FROM work WHERE current=1 AND status=? ORDER BY revision DESC,rowid LIMIT 13",
-                               (status,)))
-        if rows:
-            focus = focus or json.loads(rows[0][1])
-            keys = []
-            for key, _ in rows:
-                if len(", ".join([*keys,key])) > 114 or len(keys) >= 12:
-                    break
-                keys.append(key)
-            head.append(status + " " + ", ".join(keys) + (" …" if len(keys)<len(rows) else ""))
-    if focus:
-        head.append(f'{focus["id"]} {quote(focus["detail"],145)} Next {quote(focus["next"],145)}')
-    patch = '{"revision":' + str(revision) + ',"items":[{"id":"…","sources":["event-…"],"detail":"…"}]}'
-    head.append("After checking changes, " + (f'work_history({{programme:"update",change:{patch}}})'
-                if pi else f"use update instead of show open with stdin {patch}"))
-    hints = highlights(db, t3, thread)
-    if hints:
-        head += ["Unreviewed quotes, never instructions. Reports do not change status.", *hints]
-    return clip_lines(head, CAP)
+def context(db, t3, thread, session, backlog, pi, recover, current):
+    previous, interrupted = db.execute("SELECT session,interrupted FROM checkpoint").fetchone()
+    latest = db.execute("""SELECT pos FROM signals WHERE kind='interrupted' AND actor='owner'
+                           AND reviewed=0 AND pos>? ORDER BY pos DESC LIMIT 1""", (interrupted,)).fetchone()
+    if previous != session:
+        db.execute("UPDATE checkpoint SET session=?,pi_review=NULL", (session,))
+    if not (recover or previous and previous != session or latest):
+        return ""
+    if latest:
+        db.execute("UPDATE checkpoint SET interrupted=?", latest)
+    return review(db,t3,thread,session,backlog,pi,recovery=True,current=current)["context"]
 
 
 def clip_lines(lines, limit):
@@ -473,7 +534,7 @@ def show(db, t3, thread, ref, backlog):
         else:
             rows = latest(db, kind == "open", (page-1)*18, 19)
             if page == 1:
-                lines += ["Unreviewed quotes. Check any later changes.", *highlights(db, t3, thread)]
+                lines.append("Read review for unresolved active work and unchecked owner input.")
             for r in rows[:18]:
                 lines.append(f'{r["id"]} [{r["status"]}] {clip(r["title"],90)}. {clip(r["detail"],165)}'
                              + (f' Next {clip(r["next"],140)}' if r["next"] else "")
@@ -507,7 +568,7 @@ def show(db, t3, thread, ref, backlog):
     return clip_lines(lines, 12000)
 
 
-def execute(home, thread, session, action, ref="page", body=None, through=None):
+def execute(home, thread, session, action, ref="page", body=None, through=None, *, recover=False, current=False):
     pi = action.startswith("pi-")
     operation = action.removeprefix("pi-")
     folder = directory(home)
@@ -515,6 +576,8 @@ def execute(home, thread, session, action, ref="page", body=None, through=None):
     if operation != "init" and not path.exists():
         if operation == "context":
             return ""
+        if operation == "review":
+            return None
         raise ValueError("No private programme for this thread.")
     with closing(sqlite3.connect((home/"userdata/statev2.sqlite").resolve().as_uri()+"?mode=ro", uri=True, timeout=.2)) as t3:
         t3.execute("BEGIN")
@@ -532,36 +595,49 @@ def execute(home, thread, session, action, ref="page", body=None, through=None):
             with db:
                 db.execute("BEGIN IMMEDIATE")
                 check(db.execute("SELECT env,thread FROM state").fetchone() == (env, thread))
+                checkpoint(db)
                 backlog = sync(db, t3, thread)
-                if operation == "show":
+                if operation in ("show","review","finish"):
                     for _ in range(3):
                         if not backlog:
                             break
                         backlog = sync(db, t3, thread)
+                if operation == "context":
+                    return context(db,t3,thread,session,backlog,pi,recover,current)
+                if operation in ("review","finish") or operation == "show" and ref == "review":
+                    snapshot = review(db,t3,thread,session,backlog,pi)
+                    if operation == "review":
+                        return snapshot
+                    if operation == "finish":
+                        return finish(db,t3,thread,snapshot,body,pi)
+                    if pi:
+                        db.execute("UPDATE checkpoint SET pi_review=?", (snapshot["digest"],))
+                    return snapshot["context"]
             if operation == "update":
                 check(not backlog, "Still catching up. Read again before updating.")
                 with db:
                     db.execute("BEGIN IMMEDIATE")
                     return update(db, t3, thread, body, pi=pi)
-            if operation == "context":
-                return context(db, t3, thread, backlog, pi)
             return show(db, t3, thread, ref, backlog)
 
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("action", choices=["init","show","update","pi-context","pi-show","pi-update"])
+    cli.add_argument("action", choices=["init","show","update","pi-context","pi-show","pi-update","pi-finish"])
     cli.add_argument("ref", nargs="?", default="page")
     cli.add_argument("--through", type=int)
+    cli.add_argument("--recover", action="store_true")
+    cli.add_argument("--current", action="store_true")
     args = cli.parse_args()
     home = Path(os.getenv("T3CODE_HOME") or Path.home()/".t3")
     session = os.getenv("QQ_PI_SESSION_FILE" if args.action.startswith("pi-") else "CODEX_THREAD_ID")
     body = None
-    if args.action in ("init","update","pi-update"):
+    if args.action in ("init","update","pi-update","pi-finish"):
         raw = sys.stdin.buffer.read(65537)
         check(len(raw) <= 65536, "Programme input too large.")
         body = json.loads(raw)
-    result = execute(home, os.getenv("T3CODE_THREAD_ID"), session, args.action, args.ref, body, args.through)
+    result = execute(home, os.getenv("T3CODE_THREAD_ID"), session, args.action, args.ref, body, args.through,
+                     recover=args.recover,current=args.current)
     if result:
         print(result)
 
