@@ -65,6 +65,15 @@ The hook checks on every turn, without changing sign-in or effort. It does
 not rewrite requests in flight or native summaries outside the turn hook.
 Processes loaded before this hook need a natural release and resume.
 
+For completed Fast requests only, the route keeps `last-architect.json` and
+`last-worker.json` in the same private `pi-fast/` directory (0600, one latest
+observation per role). Match `at` and `actor` to the run: hash the project ID,
+a NUL and the **actual** T3 thread ID, including the child's own ID for a worker.
+`requested` comes from the final payload; `reported` is the raw `response.completed`
+tier (`priority`, `default`, or `unknown`), not Pi's pricing interpretation.
+Standard requests do not update these files. A stale or missing observation
+cannot establish the current service tier.
+
 ## Launch boundary
 
 [pi-architect](pi-architect) is the T3 binary for the named Workflows

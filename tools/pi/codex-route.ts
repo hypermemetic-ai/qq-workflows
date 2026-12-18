@@ -2,7 +2,8 @@
 // Only the transport sees an access token. Neither Pi's model registry nor
 // its tools, session, credential store or children receive credentials.
 import { spawn } from "node:child_process";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { lazyStream, type ProviderStreams, type StreamOptions } from "@earendil-works/pi-ai";
@@ -48,6 +49,42 @@ function lookup(mode: "check" | "request", signal?: AbortSignal, rejected?: Acce
   });
 }
 
+// Match final payload and raw completion in the same stream. Pi can substitute
+// the requested tier for a reported default when pricing; that's not a receipt.
+function fastObservation(options?: StreamOptions): Pick<StreamOptions, "onPayload" | "onProviderStreamEvent"> {
+  const { QQ_PI_PROJECT_ID: project, T3CODE_THREAD_ID: thread } = process.env;
+  const onPayload = options?.onPayload;
+  if (!project || !thread || process.env.QQ_PI_PROJECT_NAME || !onPayload) return {};
+  let priority = false;
+  return {
+    async onPayload(payload, model) {
+      const changed = await onPayload(payload, model);
+      const body = (changed === undefined ? payload : changed) as { service_tier?: string };
+      priority = body?.service_tier === "priority";
+      return changed;
+    },
+    onProviderStreamEvent(data, model) {
+      const event = data as { type?: string; response?: { service_tier?: unknown } };
+      if (priority && event?.type === "response.completed") {
+        const value = event.response?.service_tier;
+        const reported = value === "priority" || value === "default" ? value : "unknown";
+        const actor = createHash("sha256").update(`${project}\0${thread}`).digest("hex");
+        const role = process.env.QQ_PI_REQUEST ? "worker" : "architect";
+        const file = join(homedir(), ".local/state/codex-route/pi-fast", `last-${role}.json`);
+        const tmp = `${file}.${randomUUID()}`;
+        try {
+          const record = { at: new Date().toISOString(), actor, requested: "priority", reported };
+          writeFileSync(tmp, JSON.stringify(record) + "\n", { mode: 0o600, flag: "wx" });
+          renameSync(tmp, file);
+        } catch {
+          try { unlinkSync(tmp); } catch { /* Observations must not fail inference. */ }
+        }
+      }
+      return options?.onProviderStreamEvent?.(data, model);
+    },
+  };
+}
+
 async function routed<T extends StreamOptions>(baseUrl: string, options?: T) {
   if (baseUrl !== endpoint) throw new Error(unavailable);
   const access = (await lookup("request", options?.signal))!;
@@ -70,7 +107,7 @@ async function routed<T extends StreamOptions>(baseUrl: string, options?: T) {
   };
   // A pooled websocket can outlive the identity used to open it. Use one
   // authenticated HTTP request per inference, including on restored sessions.
-  return { ...options, apiKey: access.token, transport: "sse" as const, maxRetries: 0, fetch };
+  return { ...options, ...fastObservation(options), apiKey: access.token, transport: "sse" as const, maxRetries: 0, fetch };
 }
 
 export default function codexRoute(pi: ExtensionAPI) {
