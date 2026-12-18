@@ -118,6 +118,7 @@ def update(db, t3, thread, body, *, pi=False, seed=False):
         # Explicit outcomes only. A link to a PR or a model report alone
         # cannot discharge an outstanding test. Do not open caller files.
         proof = owner = False
+        last_owner = 0
         for ref in delta["sources"]:
             if isinstance(ref,str) and ref.startswith("receipt:"):
                 if returned is None:
@@ -131,15 +132,18 @@ def update(db, t3, thread, body, *, pi=False, seed=False):
             if not pi and not seed and ref.startswith(("/", "~/")):
                 proof |= Path(ref).expanduser().is_file()
             if match := EVENT.fullmatch(ref):
-                found = db.execute("SELECT actor,reviewed FROM signals WHERE run=? AND pos=? AND kind!='pending'",
-                                   match.groups()).fetchone()
-                check(found, "Unknown event.")
-                owner |= found == ("owner", 0) and int(match[2]) > watermark
-                reviewed.add(int(match[2]))
+                events = db.execute("SELECT pos,actor,reviewed FROM signals WHERE run=? AND pos=? AND kind!='pending'",
+                                    match.groups()).fetchall()
+                check(events, "Unknown event.")
             elif ref.startswith("message:"):
-                for pos, actor, done in db.execute("SELECT pos,actor,reviewed FROM signals WHERE message=?", (ref[8:],)):
-                    owner |= actor == "owner" and not done and pos > watermark
-                    reviewed.add(pos)
+                events = db.execute("SELECT pos,actor,reviewed FROM signals WHERE message=?", (ref[8:],))
+            else:
+                continue
+            for pos, actor, done in events:
+                if actor == "owner":
+                    last_owner = max(last_owner, pos)
+                    owner |= not done and pos > watermark
+                reviewed.add(pos)
         if not seed and old.get("status") != row["status"]:
             if old.get("status") in ("paused","rejected"):
                 check(owner and old.get("detail") != row["detail"],
@@ -151,8 +155,12 @@ def update(db, t3, thread, body, *, pi=False, seed=False):
                 check(old.get("detail") != row["detail"], "Explain the rejection.")
         # A new version never erases the earlier evidence or rejected alternatives.
         db.execute("UPDATE work SET current=0 WHERE id=? AND current=1", (key,))
-        if row["status"] in ("paused","rejected") and old.get("status") != row["status"]:
-            watermark, = db.execute("SELECT cursor FROM state").fetchone()
+        if row["status"] in ("paused","rejected"):
+            # A reaffirmation supersedes earlier authority. A later release
+            # may already be visible in the same catch-up.
+            if not last_owner and old.get("status") != row["status"]:
+                last_owner, = db.execute("SELECT cursor FROM state").fetchone()
+            watermark = max(watermark, last_owner)
         db.execute("INSERT INTO work(id,revision,status,body,watermark) VALUES(?,?,?,?,?)",
                    (key, rev+1, row["status"], json.dumps(row, ensure_ascii=False), watermark))
     # One owner decision can legitimately change several items together.

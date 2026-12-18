@@ -231,6 +231,24 @@ class Programme(unittest.TestCase):
         self.view()
         change("active","message:u4",4)
 
+    def test_reaffirmation_preserves_only_later_authority_in_same_catch_up(self):
+        self.seed(row("voice","paused"),row("other","rejected"))
+        self.pair(2,"Proceed with both trials.","Yes.")
+        self.pair(3,"Pause voice and reject the other trial again.","Yes.")
+        self.pair(4,"Resume both trials.","Yes.")
+        self.view()
+        def change(rev, *items):
+            self.view(action="update",body=dict(revision=rev,items=list(items)))
+        def release(key, ref):
+            return dict(id=key,status="active",detail="Owner resumed both trials.",sources=[ref])
+        change(2,dict(id="voice",status="paused",detail="Pause reaffirmed.",sources=["event-3-30"]),
+                 dict(id="other",status="rejected",detail="Rejection reaffirmed.",sources=["message:u3"]))
+        for key in ("voice","other"):
+            for ref in ("message:u2","event-2-20"):
+                with self.assertRaises(ValueError):
+                    change(3,release(key,ref))
+        change(3,release("voice","message:u4"),release("other","event-4-40"))
+
     def test_exact_returned_pi_receipt(self):
         # Reuse the offline signed handoff builder and actual rundown verifier.
         fixture = runpy.run_path(str(SCRIPTS.parents[2]/"tools/pi/test-rundown.py"))
