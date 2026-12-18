@@ -1,9 +1,11 @@
 // Stock Pi 1.10 extension. Keep the conversation on the selected branch.
 // Only Pi can execute a workspace tool, including validation and permission hooks.
 import { createHash } from "node:crypto";
-import { createReadStream, lstatSync, mkdirSync, realpathSync, statSync } from "node:fs";
+import { createReadStream, lstatSync, mkdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { homedir } from "node:os";
+import { isDeepStrictEqual } from "node:util";
 import { Agent, type AgentMessage, type AgentTool } from "@earendil-works/pi-agent-core";
 import { convertToLlm, createBashTool, SessionManager, type ExtensionAPI, type ExtensionToolContext, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import { type Static, Type } from "typebox";
@@ -88,11 +90,69 @@ export const projectName = process.env.QQ_PI_PROJECT_NAME;
 const base = join(homedir(), ".local/share/qq-workflows/pi");
 export const profileDir = projectName ? join(base, "projects",
   createHash("sha256").update(process.env.QQ_PI_PROJECT_ID ?? "").digest("hex")) : base;
+// Match workflow_support.pi_checkout_pin. Git verified the physical top,
+// common directory and reciprocal links at launch; recheck their identities
+// against the registered pin without running a subprocess per tool or peer.
+export function projectCheckout(name: string, project: string, effort: unknown, seat: string, worktree: unknown, expected?: string) {
+  try {
+    // Same project-only registration as workflow_support.pi_project_env.
+    // A still-running process and its pin do not survive a withdrawn override.
+    const settings = JSON.parse(readFileSync(join(homedir(), ".t3/userdata/settings.json"), "utf8").replace(/^\uFEFF/, ""));
+    const key = "piProject-" + name, provider = settings.providerInstances[key];
+    const switches = Object.entries(settings.projectSettingsOverrides ?? {}).flatMap(([id, entry]) => {
+      const instances = (entry as {providerInstances?:Record<string,unknown>}).providerInstances ?? {};
+      return Object.hasOwn(instances,key) ? [[id,instances[key]]] : [];
+    });
+    const env = Object.fromEntries(provider.environment.map(({name,value}: {name:string;value:string}) => [name,value]));
+    const pin = env.QQ_PI_PROJECT_PIN, root = join(homedir(), "projects", name);
+    if (provider.driver !== "pi" || provider.enabled !== false || !isDeepStrictEqual(switches, [[project,{enabled:true}]]) ||
+        !isDeepStrictEqual(provider.config, {binaryPath:join(homedir(),"projects/qq-workflows/tools/pi/pi-architect"),launchArgs:""}) ||
+        provider.environment.length !== 5 || env.QQ_PI_PROJECT_NAME !== name || env.QQ_PI_PROJECT_ID !== project ||
+        env.QQ_PI_WORKSPACE !== "1" || env.QQ_PI_EFFORT !== effort || (effort !== "high" && effort !== "xhigh") ||
+        typeof pin !== "string" || (expected !== undefined && expected !== pin)) return;
+    if (worktree === null) return /^[a-f0-9]{64}$/.test(pin) && realpathSync(root) === root &&
+      lstatSync(join(root, ".git")).isDirectory() ? root : undefined;
+    if (typeof worktree !== "string" || !/^[a-f0-9]{64}\.[a-f0-9]{64}$/.test(pin) ||
+        realpathSync(worktree) !== worktree) return;
+    const marker = join(worktree, ".git"), info = lstatSync(marker, {bigint:true});
+    if (!info.isFile() || info.size > 4096n) return;
+    const admin = /^gitdir: (.+)\n$/.exec(readFileSync(marker, "utf8"))?.[1];
+    if (!admin || dirname(admin) !== join(root, ".git/worktrees") || realpathSync(admin) !== admin) return;
+    const parts = [pin.slice(0,64), seat, worktree, admin];
+    for (const dir of [worktree, admin]) {
+      const stat = statSync(dir, {bigint:true});
+      parts.push(String(stat.dev), String(stat.ino));
+    }
+    for (const stat of [info, lstatSync(join(admin,"gitdir"), {bigint:true}), lstatSync(join(admin,"commondir"), {bigint:true})]) {
+      if (!stat.isFile()) return;
+      parts.push(String(stat.dev), String(stat.ino), String(stat.ctimeNs));
+    }
+    if (createHash("sha256").update(parts.join("\0")).digest("hex") === pin.slice(65)) return worktree;
+  } catch { /* Missing registration or displaced worktree. */ }
+}
+
+function activeCheckout(name: string, cwd: string) {
+  if (!process.env.QQ_PI_PROJECT_PIN || cwd !== process.cwd()) return false;
+  const db = new DatabaseSync(join(homedir(), ".t3/userdata/statev2.sqlite"), {readOnly:true});
+  try {
+    const row = db.prepare(`SELECT json_extract(t.payload_json,'$.worktreePath') AS worktree,
+        json_extract(t.payload_json,'$.lineage.parentThreadId') AS parent
+      FROM orchestration_v2_projection_threads t JOIN projection_projects p ON p.project_id=t.project_id
+      WHERE t.thread_id=? AND t.project_id=? AND p.workspace_root=? AND t.provider_instance_id=?
+        AND t.runtime_mode='full-access' AND json_extract(t.payload_json,'$.settledAt') IS NULL
+        AND t.deleted_at IS NULL AND t.archived_at IS NULL AND p.deleted_at IS NULL AND p.archived_at IS NULL`)
+      .get(process.env.T3CODE_THREAD_ID!, process.env.QQ_PI_PROJECT_ID!, join(homedir(),"projects",name), "piProject-"+name);
+    const seat = process.env.QQ_PI_REQUEST ? row?.parent : process.env.T3CODE_THREAD_ID;
+    return !!row && typeof seat === "string" && !(row.worktree !== null && process.env.QQ_PI_MAIN) &&
+      projectCheckout(name,process.env.QQ_PI_PROJECT_ID!,process.env.QQ_PI_EFFORT,seat,row.worktree,process.env.QQ_PI_PROJECT_PIN) === cwd;
+  } finally { db.close(); }
+}
+
 export function trustedWorkspace(cwd: string) {
   const root = relative(homedir(), realpathSync(cwd));
   const authorized = projectName
-    ? root === `projects/${projectName}` && projectName !== "qq-workflows" &&
-      Boolean(process.env.QQ_PI_PROJECT_ID) && process.env.PI_CODING_AGENT_DIR === join(profileDir, "routed")
+    ? projectName !== "qq-workflows" && Boolean(process.env.QQ_PI_PROJECT_ID) &&
+      process.env.PI_CODING_AGENT_DIR === join(profileDir, "routed") && activeCheckout(projectName, cwd)
     : root === "projects/qq-workflows" || /^\.t3\/worktrees\/qq-workflows\/[^/]+$/.test(root);
   return process.env.QQ_PI_WORKSPACE === "1" && authorized &&
     Boolean(process.env.T3CODE_THREAD_ID) &&

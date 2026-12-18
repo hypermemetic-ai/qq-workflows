@@ -9,7 +9,7 @@ import { Type } from "typebox";
 import controls, { workHistory } from "./controls.ts";
 import background, { internal } from "./background.ts";
 import worker from "./worker.ts";
-import { mailTool, projectName, reviewTool, threadRead, trustedWorkspace } from "./execution.ts";
+import { mailTool, projectCheckout, projectName, reviewTool, threadRead, trustedWorkspace } from "./execution.ts";
 import { hash, instance, model, requireOk, route, thread } from "./handoff.ts";
 import { mailbox, type Directory } from "./mail.ts";
 
@@ -133,7 +133,8 @@ function projectContext(pi: ExtensionAPI, guidance: string) {
   pi.registerTool({
     name: "skill", label: "skill", exposure: "model-only", description: "Read a listed skill by name.",
     parameters: Type.Object({name: Type.String()}, {additionalProperties: false}),
-    async execute(_id, {name}) {
+    async execute(_id, {name}, _signal, _update, ctx) {
+      requireOk(trustedWorkspace(ctx.cwd));
       const skill = skills.find(s => s.name === name);
       if (!skill) throw Error("Unknown skill.");
       return {content: [{type: "text", text: readFileSync(skill.filePath, "utf8")}], details: {}};
@@ -144,9 +145,9 @@ function projectContext(pi: ExtensionAPI, guidance: string) {
 // Registry identities are durable. The active Pi session is authority to
 // use an address, never part of the address itself. No titles or run history.
 const workflows = "f222c9ae-9138-4e9e-aed8-ac655b6ee144";
-export function bindMail(ctx?: ExtensionContext): Directory {
+export function bindMail(ctx: ExtensionContext): Directory {
   const home = join(homedir(), ".t3"), project = process.env.QQ_PI_PROJECT_ID, actor = thread();
-  requireOk(!process.env.QQ_PI_REQUEST && trustedWorkspace(process.cwd()) && project &&
+  requireOk(!process.env.QQ_PI_REQUEST && ctx.cwd === process.cwd() && project &&
     (process.env.T3CODE_HOME || home) === home && (!projectName || process.env.QQ_PI_REVIEW === "1"));
   const path = join(home, "workflow-support/registry.json"), stat = statSync(path);
   requireOk(realpathSync(path) === path && stat.isFile() && stat.uid === process.getuid?.() &&
@@ -154,12 +155,9 @@ export function bindMail(ctx?: ExtensionContext): Directory {
   const { environmentId, inbox, seats, architectProfile: profile } = JSON.parse(readFileSync(path, "utf8").replace(/^\uFEFF/, ""));
   const local = readFileSync(join(home, "userdata/environment-id"), "utf8").trim();
   requireOk(local && environmentId === local);
-  const file = ctx?.sessionManager.getSessionFile();
-  if (ctx) {
-    const header = ctx.sessionManager.getHeader();
-    requireOk(ctx.mode === "rpc" && route(ctx).project === project && header && !header.parentSession &&
-      header.cwd === ctx.cwd && header.id === ctx.sessionManager.getSessionId() && file?.endsWith(`_${header.id}.jsonl`));
-  }
+  const file = ctx.sessionManager.getSessionFile(), header = ctx.sessionManager.getHeader();
+  requireOk(ctx.mode === "rpc" && route(ctx).project === project && header && !header.parentSession &&
+    header.cwd === ctx.cwd && header.id === ctx.sessionManager.getSessionId() && file?.endsWith(`_${header.id}.jsonl`));
   const db = new DatabaseSync(join(home, "userdata/statev2.sqlite"), { readOnly: true });
   try {
     const primary = db.prepare(`SELECT json_extract(p.payload_json,'$.nativeThreadRef.nativeId') AS file,
@@ -194,14 +192,15 @@ export function bindMail(ctx?: ExtensionContext): Directory {
       if (typeof journal !== "string" || !journal.endsWith(".jsonl")) return;
       if (pid === workflows) {
         if (worktree !== null && (typeof worktree !== "string" || dirname(worktree) !== join(home, "worktrees/qq-workflows"))) return;
-      } else if (worktree !== null || (effort !== "high" && effort !== "xhigh") ||
-          dirname(journal) !== join(homedir(), ".local/share/qq-workflows/pi/projects", hash(pid), "sessions", hash(id))) return;
+      } else if (dirname(journal) !== join(homedir(), ".local/share/qq-workflows/pi/projects", hash(pid), "sessions", hash(id)) ||
+          (worktree !== null && (profile.piProjects[id].directMain || profile.piProjects[id].mainOrigin)) ||
+          !projectCheckout(name, pid, effort, id, worktree)) return;
       requireOk(!journals.has(journal));
       journals.add(journal);
       const address = "pi1:" + hash(JSON.stringify([local, pid, id]));
       if (id === actor) {
         requireOk(!me && pid === project && provider === instance && (worktree ?? root) === process.cwd() &&
-          (!projectName || effort === process.env.QQ_PI_EFFORT) && (!ctx || journal === file));
+          (!projectName || effort === process.env.QQ_PI_EFFORT) && journal === file);
         me = address;
       } else peers.push({ name, address });
     }
@@ -235,12 +234,11 @@ export default async function primary(pi: ExtensionAPI) {
   if (projectName && guidance === undefined) throw Error("Missing project guidance.");
   if (request) worker(pi, request, guidance);
   else {
-    const mail = mailbox(bindMail);
     const tools = guidance === undefined ? [...names, ...workHistory(pi)] :
       ["skill", threadRead, ...(process.env.QQ_PI_REVIEW ? [reviewTool] : [])];
-    background(pi, mail ? [...tools, mailTool] : tools);
+    background(pi, [...tools, mailTool]);
     if (guidance !== undefined) projectContext(pi, guidance);
-    mail?.(pi);
+    mailbox(pi, bindMail);
     controls(pi);
   }
   // No configurable MCP servers here. Use T3's public names only. When the

@@ -86,10 +86,8 @@ class Probe:
             assert n == 5 and 'GUARDED-COMPARISON' in out, (n,out[:150])
             return 'Second sample checked.'
 
-        # A fresh handoff can precede a strong Pi binding. test-mail.sh checks
-        # the exact registered catalog and rejects unbound mail access.
-        lead = ['execute','git','manage_execution',self.read,'review','skill']
-        assert names in (lead, sorted([*lead, 'message'])), names
+        # T3 publishes the native journal before the first prompt, not at extension load.
+        assert names == ['execute','git','manage_execution',self.read,'message','review','skill'], names
         assert 'RESULTS-LEAD' in packet and 'DESIGN-LEAD' in packet
         assert 'openspec-explore' in packet and 'owner-approval' in packet
         if n <= 6:
@@ -441,6 +439,7 @@ exec /usr/bin/git "$@"
             (support/'registry.json').write_text(json.dumps(registry))
         self.authorize = authorize
         authorize(False)
+        (support/'registry.json').chmod(0o600)
         launch = h.work/'tools/pi/pi-architect'
         def send(*args):
             h.run(h.node,h.src/'send.mjs',h.binary,str(h.port),tid,*args)

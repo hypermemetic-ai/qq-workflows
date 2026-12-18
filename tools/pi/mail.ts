@@ -12,7 +12,7 @@ const dir = join(homedir(), ".local/share/qq-workflows/pi/mail");
 const dbPath = join(dir, "inbox.sqlite");
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
 export type Directory = { me: string; peers: { name: string; address: string }[] };
-type Bind = (ctx?: ExtensionContext) => Directory;
+type Bind = (ctx: ExtensionContext) => Directory;
 function check(ok: unknown, reason = "Private message unavailable."): asserts ok {
   if (!ok) throw Error(reason);
 }
@@ -124,12 +124,23 @@ function intake(db: DatabaseSync, me: string, call: string, view?: View) {
   return batch.length ? batch : undefined;
 }
 
-// Pin the registered identity at load; recheck it and the destination on commit.
-export function mailbox(bind: Bind) {
-  try {
-    const { me } = bind();
-    return (pi: ExtensionAPI) => mail(pi, bind, me);
-  } catch { return undefined; }
+// A fresh host may only know this journal after loading Pi. Bind at the
+// prompt boundary, never to a provisional identity. Pin the first verified
+// address, then recheck it on each turn and again at use and commit.
+export function mailbox(pi: ExtensionAPI, bind: Bind) {
+  let me: string | undefined;
+  pi.on("before_agent_start", (_, ctx) => {
+    let current: string | undefined;
+    try { current = bind(ctx).me; } catch { /* No current journal: withhold. */ }
+    if (!me) {
+      me = current;
+      if (me) mail(pi, bind, me);
+      return;
+    }
+    const tools = pi.getActiveTools();
+    if (tools.includes(name) !== (current === me))
+      pi.setActiveTools(current === me ? [...tools, name] : tools.filter(t => t !== name));
+  });
 }
 
 function mail(pi: ExtensionAPI, bind: Bind, me: string) {

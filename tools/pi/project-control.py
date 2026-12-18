@@ -32,11 +32,19 @@ def live():
     require(not env.get('QQ_PI_REQUEST') and env.get('QQ_PI_REVIEW') == '1'
             and env.get('T3_PI_RUNTIME_MODE') == 'full-access'
             and env.get('QQ_PI_WORKSPACE') == '1' and env.get('QQ_PI_PROJECT_ID') == seat['projectId']
-            and env.get('QQ_PI_PROJECT_NAME') == seat['name'] and Path.cwd() == root
+            and env.get('QQ_PI_PROJECT_NAME') == seat['name']
             and Path(env.get('T3CODE_HOME') or HOME) == HOME and (root / '.git').is_dir()
             and (root / '.git').resolve() == root / '.git', 'Wrong project lead')
     with support.database(HOME) as db:
         db.execute('BEGIN')
+        current = db.execute('''SELECT json_extract(payload_json,'$.worktreePath')
+            FROM orchestration_v2_projection_threads WHERE thread_id=?''', (THREAD,)).fetchone()
+        require(current and str(Path.cwd()) == (str(root) if current[0] is None else current[0])
+                and (current[0] is None or not env.get('QQ_PI_MAIN')), 'Wrong project lead')
+        if current[0] is not None:
+            settings = json.loads((HOME/'userdata/settings.json').read_text(encoding='utf-8-sig'))
+            binding = support.pi_project_env(HOME, settings, seat['name'], seat['projectId'])
+            require(binding and binding['QQ_PI_PROJECT_PIN'] == env.get('QQ_PI_PROJECT_PIN'), 'Wrong project lead')
         role, passages = support.architect_binding(HOME, db, THREAD, source, profile)
         require(role == 'advice' and passages, 'No registered project lead')
         runs = db.execute('''SELECT r.run_id, a.attempt_id FROM orchestration_v2_projection_runs r
@@ -106,6 +114,7 @@ def remote():
 
 def publish(data, current):
     seat, run = current
+    require(Path.cwd() == Path.home() / 'projects' / seat['name'], 'Direct main delivery not authorized')
     pin = data['staged']
     base = pin['base']
     source = Path(os.environ['QQ_PI_SESSION_FILE'])
