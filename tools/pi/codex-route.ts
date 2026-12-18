@@ -50,24 +50,51 @@ function lookup(mode: "check" | "request" | "peek", signal?: AbortSignal, reject
   });
 }
 
+type Fork = { request: string; parent: string; session: string; observe?: (cached: number | null) => void };
+type Route = { hint?: string; fork?: Fork & { metadata: string } };
+const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/;
+const forkConflict = "Codex fork identity mismatch. Stopped before sending.";
+
 // Match final payload and raw completion in the same stream. Pi can substitute
 // the requested tier for a reported default when pricing; that's not a receipt.
-function fastObservation(route: { hint?: string }, options?: StreamOptions): Pick<StreamOptions, "onPayload" | "onProviderStreamEvent"> {
+function requestHooks(route: Route, options?: StreamOptions): Pick<StreamOptions, "onPayload" | "onProviderStreamEvent"> {
   const { QQ_PI_PROJECT_ID: project, T3CODE_THREAD_ID: thread } = process.env;
   const onPayload = options?.onPayload;
   if (!project || process.env.QQ_PI_PROJECT_NAME || !onPayload) return {};
   return {
     async onPayload(payload, model) {
       const changed = await onPayload(payload, model);
-      const body = (changed === undefined ? payload : changed) as { model?: string; service_tier?: string };
+      const body = (changed === undefined ? payload : changed) as Record<string, unknown>;
       // Match Codex's HTTP routing hint to this payload, including on retry.
       // Don't reread the family switch between serialization and transport.
       route.hint = body?.model === "gpt-6.3-astra" && body.service_tier === "priority"
         ? `model=${body.model};tier=priority` : undefined;
-      return changed;
+      // Codex rust-v0.177.1 core/tests/suite/prompt_cache_key.rs:
+      // ephemeral_fork_shares_cache_routing_but_keeps_session_identity.
+      // No inferred affinity from a changed key or caller-supplied metadata.
+      const fork: Fork | undefined = Array.isArray(body?.input)
+        ? Object.getOwnPropertyDescriptor(body.input, Symbol.for("qq.pi.codex.fork"))?.value : undefined;
+      if (!fork) return changed;
+      const {session, parent, request} = fork;
+      if (!thread || process.env.QQ_PI_WORKSPACE !== "1" || process.env.T3_PI_RUNTIME_MODE !== "full-access" ||
+          !request || request !== process.env.QQ_PI_REQUEST || !uuid.test(request) ||
+          !uuid.test(session) || !uuid.test(parent) || session === parent || session !== options.sessionId ||
+          options.cacheRetention === "none" || body.prompt_cache_key !== session || body.model !== "gpt-6.3-astra" ||
+          body.store !== false || body.stream !== true || body.previous_response_id != null ||
+          body.conversation != null || body.client_metadata != null) throw new Error(forkConflict);
+      const identity = {session_id:session, thread_id:session};
+      const metadata = JSON.stringify({...identity, forked_from_thread_id:parent});
+      route.fork = {...fork, metadata};
+      return {...body, prompt_cache_key:parent, client_metadata:{...identity, "x-codex-turn-metadata":metadata}};
     },
     onProviderStreamEvent(data, model) {
-      const event = data as { type?: string; response?: { service_tier?: unknown } };
+      const event = data as { type?: string; response?: { service_tier?: unknown;
+        usage?: { input_tokens_details?: { cached_tokens?: unknown } } } };
+      if (route.fork?.observe && event?.type === "response.completed") {
+        const n = event.response?.usage?.input_tokens_details?.cached_tokens;
+        try { route.fork.observe(typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : null); }
+        catch { /* No optional measurement may interrupt the stream. */ }
+      }
       if (thread && route.hint && event?.type === "response.completed") {
         const value = event.response?.service_tier;
         const reported = value === "priority" || value === "default" ? value : "unknown";
@@ -91,7 +118,7 @@ function fastObservation(route: { hint?: string }, options?: StreamOptions): Pic
 async function routed<T extends StreamOptions>(baseUrl: string, options?: T, peek = false) {
   if (baseUrl !== endpoint) throw new Error(unavailable);
   const access = (await lookup(peek ? "peek" : "request", options?.signal))!;
-  const route: { hint?: string } = {};
+  const route: Route = {};
   const fetch: typeof globalThis.fetch = async (url, init) => {
     if (url !== endpoint + "/codex/responses" || init?.method !== "POST") throw new Error(unavailable);
     const send = (auth: Access) => {
@@ -99,6 +126,18 @@ async function routed<T extends StreamOptions>(baseUrl: string, options?: T, pee
       headers.set("authorization", "Bearer " + auth.token);
       headers.set("chatgpt-account-id", auth.account);
       if (route.hint) headers.set("x-codex-routing-hint", route.hint);
+      if (route.fork) {
+        // Pi generates these headers from its native session *after* onPayload.
+        // ChatGPT keys affinity on session-id, not just prompt_cache_key.
+        const {session, parent, metadata} = route.fork;
+        if (headers.get("session-id") !== session || headers.get("x-client-request-id") !== session ||
+            ["session_id", "thread-id", "thread_id", "conversation-id", "conversation_id",
+             "x-codex-parent-thread-id", "x-codex-turn-metadata", "x-codex-turn-state"].some(k => headers.has(k)))
+          throw new Error(forkConflict);
+        headers.set("session-id", parent);
+        headers.set("thread-id", session);
+        headers.set("x-codex-turn-metadata", metadata);
+      }
       return globalThis.fetch(url, { ...init, headers, redirect: "error" });
     };
     const response = await send(access);
@@ -113,7 +152,7 @@ async function routed<T extends StreamOptions>(baseUrl: string, options?: T, pee
   };
   // A pooled websocket can outlive the identity used to open it. Use one
   // authenticated HTTP request per inference, including on restored sessions.
-  return { ...options, ...(!peek && fastObservation(route, options)), apiKey: access.token, transport: "sse" as const, maxRetries: 0, fetch };
+  return { ...options, ...(!peek && requestHooks(route, options)), apiKey: access.token, transport: "sse" as const, maxRetries: 0, fetch };
 }
 
 export default function codexRoute(pi: ExtensionAPI) {

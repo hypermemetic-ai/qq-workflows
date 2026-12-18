@@ -177,5 +177,7 @@ export function workerFork(p: any, ctx: ExtensionContext, snapshot: Snapshot, so
   requireOk(count === f.messages && digest(head) === f.digest);
   const guidance = input[1].content.slice(base.length).trim() + "\n\n" +
     role(snapshot.refs.inspection ?? "worker",active,f.recap) + (snapshot.refs.inspection === "investigate" ? " No audio; never set wav to true." : "");
-  return {...p,prompt_cache_key:snapshot.refs.parent,input:[...head,{...input[1],content:guidance},...notes,...input.slice(at)]};
+  // Leave Pi's native key intact here. Only the transport can set both
+  // halves of Codex fork affinity, after all payload hooks have run.
+  return {...p,input:[...head,{...input[1],content:guidance},...notes,...input.slice(at)]};
 }

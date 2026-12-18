@@ -9,6 +9,8 @@ cp "$(dirname "$0")"/{t3-controls.ts,mail.ts,test-t3-controls.mjs,background.ts,
 mods=$(realpath "$base/node_modules")
 ln -s "$mods" "$area/node_modules"
 cp "$(dirname "$0")"/{test-fork,test-handoff}.mjs "$area"
+mkdir "$area/fork"
+cp "$(dirname "$0")"/{codex-route,precompute}.ts "$area/fork"
 cd "$area"
 if [[ ${1:-} == offline || ${1:-} == fork ]]; then
   mkdir -p fork/projects/qq-workflows/.git fork/.git

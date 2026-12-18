@@ -237,15 +237,25 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
   });
   pi.on("session_compact", () => { sources = undefined; });
   if (seat) pi.on("before_provider_request", ({payload},ctx) => {
-    if (!sources || !trace || denied || pending.size || !(payload as any)?.prompt_cache_key) return;
+    if (!(payload as any)?.prompt_cache_key) return;
+    const initial = first;
+    first = false;
+    if (!sources || !trace || denied || pending.size) return;
     try {
       authorized(ctx);
       requireOk(isDeepStrictEqual(new Set(pi.getActiveTools()), tools));
       const shaped = workerFork(payload, ctx, snapshot, sources, [...tools]);
-      if (first) {
-        first = false;
-        try { store.save("prefix", {v:1,session:ctx.sessionManager.getSessionId()}); } catch { /* optional observation */ }
+      const session = ctx.sessionManager.getSessionId();
+      if (initial) {
+        try { store.save("prefix", {v:1,session}); } catch { /* optional observation */ }
       }
+      // Pi loads the route and worker separately. Bind only this input array:
+      // T3 can shallow-copy the outer payload to set a tier. Never serialize
+      // the marker or depend on global state or the order of other requests.
+      Object.defineProperty(shaped.input, Symbol.for("qq.pi.codex.fork"), {value:{
+        request, parent:grant.parent, session,
+        observe:initial ? (cached:number | null) => store.save("affinity", {v:1,session,cached}) : undefined,
+      }});
       return shaped;
     } catch { sources = undefined; }
   });
