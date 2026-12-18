@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { copyFileSync, chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, chmodSync, mkdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 import { zstdDecompressSync } from "node:zlib";
 import { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager, VERSION } from "@earendil-works/pi-coding-agent";
@@ -49,12 +49,16 @@ const adapter = readFileSync("codex-route.ts","utf8")
   .replace(/function lookup\([\s\S]*?\n}/, "const lookup = (...args) => globalThis.fixtureLookup(...args);")
   .replace("const observe = dir ? precompute(pi, dir) : undefined;", "globalThis.recordPilot = precompute; const observe = signal => globalThis.fixtureObserve(signal);");
 writeFileSync("probe.ts",adapter);
-const loader = new DefaultResourceLoader({cwd:process.cwd(),agentDir:process.env.PI_CODING_AGENT_DIR,
-  noExtensions:true,noSkills:true,noPromptTemplates:true,noThemes:true,noContextFiles:true,
-  additionalExtensionPaths:[`${process.cwd()}/probe.ts`]});
-await loader.reload();
-const extensions = loader.getExtensions();
-assert.deepEqual(extensions.errors,[]);
+async function loadRouter(file) {
+  const loader = new DefaultResourceLoader({cwd:process.cwd(),agentDir:process.env.PI_CODING_AGENT_DIR,
+    noExtensions:true,noSkills:true,noPromptTemplates:true,noThemes:true,noContextFiles:true,
+    additionalExtensionPaths:[`${process.cwd()}/${file}`]});
+  await loader.reload();
+  const extensions = loader.getExtensions();
+  assert.deepEqual(extensions.errors,[]);
+  return extensions;
+}
+const extensions = await loadRouter("probe.ts");
 const adapterProvider = extensions.runtime.pendingNativeProviderRegistrations.find(r=>r.provider.id===provider).provider;
 const lookups = [], requests = [];
 let status = 200;
@@ -104,7 +108,8 @@ async function replay(kind, previous) {
   if (previous) copyFileSync(previous, dir+"/resume.jsonl");
   const manager = previous ? SessionManager.open(dir+"/resume.jsonl") : SessionManager.create(process.cwd(),dir+"/sessions",{id:"fixture"});
   const original = seed(manager, !!previous, kind === "owner");
-  const expectStart = !["off","unsafe","native","cold","manual"].includes(kind);
+  const optOut = kind === "measure-before-launch" || kind === "remove-before-launch";
+  const expectStart = !optOut && !["off","unsafe","native","cold","manual"].includes(kind);
   const runtime = await ModelRuntime.create({modelsPath:null, refreshOnCreate:false});
   const foreground = [], wire = [], summaries = [], errors = [], ready = Promise.withResolvers(), release = Promise.withResolvers();
   let observe, session, mark, count=0, cut, before, nativeKept, branchAtCut, interrupt;
@@ -144,7 +149,7 @@ async function replay(kind, previous) {
               assert.equal(out.stopReason,"stop",out.errorMessage);
               wire.push(requests.at(-1).body);
             }
-            if (count === 2 && ["native","ready"].includes(kind)) {
+            if (count === 2 && (optOut || ["native","ready"].includes(kind))) {
               await delay(150); // same work in both cases, never wait for the summary
             } else if (count === 2 && expectStart) {
               await Promise.race([ready.promise,delay(1500,undefined,{ref:false}).then(()=>{throw Error("no candidate")})]);
@@ -187,6 +192,12 @@ async function replay(kind, previous) {
         if (event === kind) interrupt = handler;
         return pi.on(event,handler);
       }},dir,kind === "cold" ? undefined : ()=>true);
+      // The preceding handler has scheduled preparation, not yet started a stream.
+      if (optOut) pi.on("turn_start", ({turnIndex}) => {
+        if (turnIndex !== 1) return;
+        if (kind === "remove-before-launch") unlinkSync(dir+"/mode");
+        else writeFileSync(dir+"/mode","measure");
+      });
       if (kind === "owner") pi.on("message_end", e => e.message.role === "user" ? {message:{...e.message,qqDelivery:{}}} : undefined);
       pi.on("session_before_compact", e => {
         before = e.preparation.tokensBefore;
@@ -255,7 +266,7 @@ async function replay(kind, previous) {
     assert.doesNotMatch(visible,/Preserve blue/);
     assert.equal(dispatch.history[0].content,"Preserve blue");
   } else assert.equal(dispatch.refs.owner,reopened.getBranch().findLast(e=>e.message?.role === "user").id);
-  if (["off","unsafe","session_shutdown","session_before_fork","session_before_switch"].includes(kind)) {
+  if (["off","unsafe","remove-before-launch","session_shutdown","session_before_fork","session_before_switch"].includes(kind)) {
     assert.throws(()=>statSync(dir+"/cuts.json"),{code:"ENOENT"});
     return;
   }
@@ -267,6 +278,7 @@ async function replay(kind, previous) {
   assert.equal(timing.hit,Number(hit));
   assert.equal(timing.streams,kind === "large" ? 2 : Number(!hit));
   if (kind === "native") assert.ok(timing.nativeMs >= 35);
+  if (optOut) assert.equal(timing.started,0);
   if (kind === "final" || interrupt) assert.equal(timing.replyMs,-1);
   else assert.ok(timing.replyMs >= timing.cutMs);
   if (kind === "ready") assert.ok(timing.ready === 1 && timing.waste === 0);
@@ -279,11 +291,30 @@ assert.deepEqual(ready.foreground.slice(0,2),baseline.foreground.slice(0,2));
 assert.equal(ready.wire.length,2);
 assert.deepEqual(ready.wire,baseline.wire);
 for (const r of [baseline,ready]) console.log("Scripted ms:", {postBoundary:r.elapsed,total:r.total,...r.timing});
-for (const kind of ["late","steer","correct","failed","idle","edit","settings","large","stop","final","off","unsafe","owner","cold"]) await replay(kind);
+for (const kind of ["measure-before-launch","remove-before-launch","late","steer","correct","failed","idle","edit","settings","large","stop","final","off","unsafe","owner","cold"]) await replay(kind);
 for (const event of ["session_before_tree","session_before_fork","session_before_switch","session_shutdown","model_select","thinking_level_select"]) await replay(event);
 await replay("off",ready.path);
 await replay("native",ready.path);
 await replay("ready",ready.path);
 await replay("manual",ready.path);
 await replay("overflow",ready.path);
-console.log("SDK: matched wire, adoption, owner, misses, steering, Stop, lifecycle hooks; restart to prepared/native/manual/overflow passed.");
+console.log("SDK: matched wire, adoption, owner, opt-out before launch, misses, steering, Stop, lifecycle hooks; restart to prepared/native/manual/overflow passed.");
+
+// Exercise the unmodified extension in the disposable home. Don't publish the
+// private thread ID or issue any request through this production registration.
+const thread = process.argv[2];
+if (thread) {
+  Object.assign(process.env, {QQ_PI_PROJECT_ID:"f222c9ae-9138-4e9e-aed8-ac655b6ee144",
+    QQ_PI_WORKSPACE:"1", T3_PI_RUNTIME_MODE:"full-access"});
+  const dir = `${process.cwd()}/.local/state/qq-workflows/pi-precompute`;
+  mkdirSync(dir,{recursive:true,mode:0o700});
+  writeFileSync(dir+"/mode","measure",{mode:0o600});
+  for (const [id,request,expected] of [[thread,"",true],["sibling","",false],[thread,"child",false]]) {
+    process.env.T3CODE_THREAD_ID = id;
+    process.env.QQ_PI_REQUEST = request;
+    assert.equal(pilotDirectory(),expected ? dir : undefined);
+    const loaded = await loadRouter("codex-route.ts");
+    assert.equal(loaded.extensions[0].handlers.has("turn_start"),expected);
+  }
+  console.log("Unmodified router: measurement registered for the Workflows root only, not sibling or worker.");
+}

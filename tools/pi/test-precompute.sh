@@ -1,5 +1,6 @@
 #!/bin/bash
 # No launcher, server or credential store. Deny network independently of fetch.
+# Optionally pass the private Workflows thread ID to check the production gate.
 set -euo pipefail
 : "${QQ_JOB_TMP:?run this test under qq-job}"
 area=$(mktemp -d "$QQ_JOB_TMP/precompute.XXXXXXXX")
@@ -35,4 +36,4 @@ assert request(router,None)['account'] == identity and refreshed == [True]
 print('Synthetic helper: expired/near-expiry/retry refused before lock; foreground refresh unchanged.')
 PY
 exec env -i HOME="$area" PATH="$PATH" TMPDIR="$area" PI_OFFLINE=1 PI_CODING_AGENT_DIR="$area/agent" \
-  node --permission --allow-fs-read="$area" --allow-fs-read="$mods" --allow-fs-write="$area" test-precompute.mjs
+  node --permission --allow-fs-read="$area" --allow-fs-read="$mods" --allow-fs-write="$area" test-precompute.mjs "${1:-}"

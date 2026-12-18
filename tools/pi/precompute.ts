@@ -201,12 +201,14 @@ export function precompute(pi: ExtensionAPI, dir: string, trigger = forecast) {
     const remaining = model.contextWindow - c.settings.reserveTokens - p.tokensBefore;
     const tail = tailSize(branch, p.firstKeptEntryId);
     if (remaining <= 0 || remaining + tail > 2 * c.settings.keepRecentTokens) return;
-    stats.started++;
     const then = performance.now();
     let ok = false;
     const input = {...p, messagesToSummarize: p.messagesToSummarize.map(currentCall)};
     const result = await compact(input, model, undefined, undefined, undefined, c.signal, ctx.thinkingLevel,
       (m, context, options) => {
+        // Preparation can outlive the opt-in. Stop before even a credential lookup.
+        if (!active || slot !== c || c.signal.aborted || mode(dir) !== "pilot") throw new Error("Preparation cancelled");
+        stats.started++;
         const stream = ctx.modelRegistry.streamSimple({...m, baseUrl: "qq-no-refresh:" + m.baseUrl}, context, options);
         void stream.result().then(r => {
           ok = r.stopReason === "stop" && r.content.some(b => b.type === "text" && b.text.trim());
