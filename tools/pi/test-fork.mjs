@@ -189,7 +189,7 @@ lead.appendMessage({...old,stopReason:'stop',content:[{type:'text',text:'Not yet
 let parent=await open(lead);
 let position=0;
 function begin(body,source={createdBy:'user',creationSource:'mobile'}){
-  db.exec(`UPDATE ${table}runs SET status='completed' WHERE thread_id='${actor}'`);
+  db.exec(`UPDATE ${table}runs SET status='completed' WHERE thread_id='${actor}' AND status='running'`);
   run=randomUUID();add('runs',actor,run,actor,'running',programme?++position:1,instance,{userMessageId:run,rootNodeId:run,activeAttemptId:run});
   add('messages',actor,run,'user',run,run,{...source,text:body});
   if(programme){
@@ -214,7 +214,7 @@ if(programme){
     CREATE TABLE ${table}provider_turns(thread_id,run_attempt_id,provider_thread_id,payload_json);
     CREATE TABLE ${table}run_attempts(thread_id,run_id,attempt_id,provider_thread_id,status,provider_instance_id,payload_json);
     CREATE TABLE ${table}turn_items(thread_id,run_id,ordinal,type,status,payload_json)`);
-  const withheld=/retained-private|updated-private|case-private|mail-private|Programme revision/;
+  const withheld=/retained-private|updated-private|case-private|mail-private|Programme revision|Programme checked through/;
   const cold=await ask('Not enrolled yet',call('message',{action:'list'}),text('No notes.'));
   assert.doesNotMatch(json(cold),/Private programme r/);
   const folder=host+'/workflow-support/programme',file=folder+'/'+hash(actor)+'.sqlite';
@@ -236,20 +236,28 @@ init(Path(sys.argv[1]),"fixture",sys.argv[2],None,0,json.load(sys.stdin))
   const first=await ask('Context handoff\n\nResume now.',text('Resumed.'));
   assert.equal(first.length,1);
   assert.match(json(first),/retained-private/);assert.match(json(first),/mail-private/);
+  assert.equal(json(first).split('Resume now.').length,2);
   assert.ok(mailbox.prepare('SELECT boundary FROM mail WHERE id=?').get(ref).boundary);mailbox.close();
   assert.doesNotMatch(json(first[0].input.filter(m=>m.role==='developer')),withheld);
   const show=ref=>call('work_history',{programme:'show',ref});
+  const finish=revision=>call('work_history',{programme:'finish',change:{revision}});
   const update=revision=>call('work_history',{programme:'update',change:{revision,items:[
     {id:'case-private',detail:'updated-private',sources:['pr:539']}]}});
   const revision=()=>Number(json(packets.at(-1)).match(/Private programme r(\d+)/)[1]);
+  const quiet=await ask('What does this mean?',text('Explained.'));
+  assert.doesNotMatch(json(quiet),withheld);
+  assert.doesNotMatch(json(quiet),/Private programme r/);
+  db.prepare(`UPDATE ${table}runs SET status='interrupted' WHERE run_id=?`).run(run);
+  const resumed=await ask('Pick up here.',text('Checking.'));
+  assert.match(json(resumed),/retained-private/);
+  assert.equal(json(resumed).split('Pick up here.').length,2);
   const correction='Correction: hold the release.';
-  const receipt=await ask(correction,()=>update(revision()),show('case-private'),show('page-1'),dispatch('read-only'),text('Checking.'));
-  assert.equal(receipt.length,5);
-  const records=receipt[0].input.at(-1);
-  assert.equal(records.role,'assistant');
-  assert.match(json(records),/retained-private/);assert.match(json(records),/Correction: hold/);
-  assert.match(json(receipt[1]),/Programme revision/);assert.match(json(receipt[2]),/updated-private/);
-  assert.match(json(receipt[3]),/pr:539/);assert.doesNotMatch(json(receipt[4]),withheld);
+  const receipt=await ask(correction,show('review'),()=>update(revision()),show('case-private'),show('page-1'),dispatch('Ordinary'),text('Checking.'));
+  assert.equal(receipt.length,6);
+  assert.doesNotMatch(json(receipt[0]),withheld);
+  assert.match(json(receipt[1]),/retained-private/);assert.match(json(receipt[1]),/Correction: hold/);
+  assert.match(json(receipt[2]),/Programme revision/);assert.match(json(receipt[3]),/updated-private/);
+  assert.match(json(receipt[4]),/pr:539/);assert.doesNotMatch(json(receipt[5]),withheld);
   const job=jobs.at(-1),snapshot=job.store.read('snapshot');
   assert.ok(snapshot.fork);assert.doesNotMatch(json(snapshot),withheld);
   const worker=await child(job,[call('read',{path:'example.txt'}),text('Read example.')]);
@@ -264,6 +272,25 @@ init(Path(sys.argv[1]),"fixture",sys.argv[2],None,0,json.load(sys.stdin))
     nativeTurnRef:{strength:'strong',nativeId:signed.owner}});
   db.prepare(`UPDATE ${table}subagents SET payload_json=json_set(payload_json,'$.status','completed') WHERE child_thread_id=?`).run(job.id);
   db.prepare(`UPDATE ${table}runs SET status='completed' WHERE thread_id=?`).run(job.id);
+  const origin=run,task=job.store.read('grant').taskId,wake='Delegated task node:'+task;
+  const delivery={createdBy:'agent',creationSource:'server',delegatedCompletion:{parentRunId:origin,taskIds:[task]}};
+  db.prepare(`UPDATE ${table}runs SET payload_json=json_set(payload_json,'$.delegatedCompletion.disposition','open') WHERE run_id=?`).run(origin);
+  begin(wake,delivery);
+  const accepted=await play(parent,lead,wake,[show('review'),
+    call('manage_execution',{action:'accept',request:job.store.id,instruction:'Reviewed the fixture.'}),
+    show('review'),()=>finish(revision()),text('Still verifying.')]);
+  assert.doesNotMatch(json(accepted.slice(0,3)),withheld);
+  assert.match(json(accepted[1]),/Programme access unavailable/);
+  assert.match(json(accepted[3]),/updated-private/);
+  assert.match(json(accepted[4]),/Check active work before finishing/);
+  begin(wake,delivery);
+  const replayed=await play(parent,lead,wake,[show('review'),text('Withheld.')]);
+  assert.doesNotMatch(json(replayed),withheld);
+  assert.match(json(replayed[1]),/Expected a current owner request/);
+  begin(wake,{createdBy:'agent',creationSource:'server'});
+  const forged=await play(parent,lead,wake,[show('review'),text('Withheld.')]);
+  assert.doesNotMatch(json(forged),withheld);
+  assert.match(json(forged[1]),/Expected a current owner request/);
   await ask('Check tool access.',dispatch('read-only'),text('Checking.'));
   const other=jobs.at(-1);
   const refused=await child(other,[call('work_history',{programme:'show'}),text('Denied.')]);
@@ -281,12 +308,13 @@ init(Path(sys.argv[1]),"fixture",sys.argv[2],None,0,json.load(sys.stdin))
     return text('Superseded.');
   },text('Checked.'));
   assert.equal(queued.length,2);
-  assert.match(json(queued[1].input.find(m=>json(m).includes('updated-private'))),/check the script too/);
-  const stale=await ask('Check current status.',()=>{
+  assert.match(json(queued[1]),/check the script too/);
+  assert.doesNotMatch(json(queued),withheld);
+  const stale=await ask('Check current status.',show('review'),()=>{
     incoming('Actually pause this work.');
     return update(revision());
   },show('events-1'),text('Reconciled.'));
-  assert.match(json(stale[1]),/Programme changed/);assert.match(json(stale[2]),/Actually pause/);
+  assert.match(json(stale[2]),/Programme changed/);assert.match(json(stale[3]),/Actually pause/);
   const privateDb=new DatabaseSync(file);
   assert.equal(privateDb.prepare('SELECT count(*) AS n FROM work').get().n,2);
   const count=privateDb.prepare('SELECT count(*) AS n FROM signals').get().n;
@@ -322,18 +350,30 @@ init(Path(sys.argv[1]),"fixture",sys.argv[2],None,0,json.load(sys.stdin))
   assert.doesNotMatch(json(mid.filter(p=>p.prompt_cache_key===undefined)),withheld);
   assert.match(json(mid[at+1]),/updated-private/);
   assert.doesNotMatch(json(mid.at(-1)),withheld);
-  const finish=(source,rev)=>call('work_history',{programme:'update',change:{revision:rev,items:[
+  const done=(source,rev)=>call('work_history',{programme:'update',change:{revision:rev,items:[
     {id:'case-private',status:'done',detail:'Read the fixture and verified its contents.',next:'',sources:[source]}]}});
   let rev;
-  const close=await ask('Verify the result.',()=>finish('pr:539',rev=revision()),
-    ()=>finish('receipt:'+signed.request+':1',rev),()=>finish('receipt:'+signed.request+':0',rev),
+  const close=await ask('Verify the result.',show('review'),()=>done('pr:539',rev=revision()),
+    ()=>done('receipt:'+signed.request+':1',rev),()=>done('receipt:'+signed.request+':0',rev),
     show('case-private'),text('Verified.'));
-  assert.match(json(close[1]),/Record the actual outcome/);
-  assert.match(json(close[2]),/Cite a returned receipt/);
-  assert.match(json(close[3]),/Programme revision/);assert.match(json(close[4]),/Read the fixture/);
+  assert.match(json(close[2]),/Record the actual outcome/);
+  assert.match(json(close[3]),/Cite a returned receipt/);
+  assert.match(json(close[4]),/Programme revision/);assert.match(json(close[5]),/Read the fixture/);
+  const checked=await ask('Review the result.',finish(1),show('review'),()=>{
+    incoming('Correction: confirm counts.');
+    return finish(revision());
+  },show('review'),()=>finish(revision()),text('Checked.'));
+  assert.match(json(checked[1]),/Show the current review/);
+  assert.match(json(checked[3]),/Programme changed/);
+  assert.match(json(checked[4]),/confirm counts/);
+  assert.match(json(checked[5]),/Programme checked through/);
+  parent.dispose();lead=SessionManager.open(lead.getSessionFile());parent=await open(lead);
+  const clean=await ask('A fresh question.',text('Answered.'));
+  assert.doesNotMatch(json(clean),/confirm counts/);
+  assert.doesNotMatch(json(clean),withheld);
   assert.doesNotMatch(readFileSync(lead.getSessionFile(),'utf8'),withheld);
   parent.dispose();db.close();
-  console.log('Real programme CLI, queued correction, stale revision, private update/read, signed child, mail, held/displaced/busy access, reopen, manual and mid-run automatic compaction verified.');
+  console.log('Ordinary silence, interruption, manual and automatic cuts, signed writer wake and denial on replay, queued corrections, evidence, checked-through revision and private recovery verified.');
   process.exit(0);
 }
 const [earlier]=await ask('Hold for correction.',text('Waiting.'));

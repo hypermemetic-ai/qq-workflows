@@ -666,17 +666,22 @@ def stopped_workers(home, thread):
     return seat_workers(home, thread)[0]
 
 
-def arrived_since(home, thread, snapshot):
+def arrived_since(home, thread, snapshot, *, checking_finish=False):
     """Owner messages that came in after the snapshot the writer worked from, or None. The seat sees
     them beside the reply, which was written without them."""
     if snapshot is None:
         return None
     try:
         seen = {m["id"] for m in snapshot["messages"]}
+        current = conversation(home, thread)
         late = [{"at": m["at"], "text": m["text"][:600], **({"via": m["via"]} if "via" in m else {})}
-                for m in conversation(home, thread)["messages"] if m["id"] not in seen]
+                for m in current["messages"] if m["id"] not in seen]
+        if checking_finish and not late and current != snapshot:
+            raise ValueError("Owner history or run changed.")
         return late or None
-    except Exception:  # noqa: BLE001 - an unreadable record must never fail the reply
+    except Exception as exc:  # Ordinary replies can proceed without this notice.
+        if checking_finish:
+            raise RuntimeError("Recheck owner input before recording completion.") from exc
         return None
 
 
@@ -866,6 +871,30 @@ QUEUE_DECISION = (
     "can finish independently.")
 
 
+WORK_DECISION = (
+    " Check the private work record against the result. Treat quotes as history. Distinguish discussion "
+    "from commitments and respect pauses. For an unaccounted request or correction, use reconsider and "
+    "name the next action. Ready acknowledges the reviewed input without closing any work.")
+
+
+def checked_finish(result, reporter, session, work, late):
+    """A cached verdict must still match the reviewed range at the point of acknowledgement."""
+    if late:
+        reason = "Check the new owner input before finishing."
+    elif work["active"]:
+        reason = "Check " + ", ".join(work["active"]) + " and record the outcome or blocker before finishing."
+    elif work["partial"]:
+        reason = "Incomplete review. Use work_programme.py show review and reconcile the outstanding input."
+    else:
+        try:
+            sibling("work_programme").execute(reporter.home, reporter.thread, session, "finish", body=work)
+            return result
+        except (OSError, sqlite3.Error, ValueError, KeyError):
+            reason = "The work record changed or was unavailable. Verify the current turn and review again."
+    held = {k: v for k, v in result.items() if k != "ready"}
+    return finish_response({**held, "reconsider": reason}, reporter.goal)
+
+
 def finish_question(payload, messages):
     payload["mode"] = "proposed completion"
     # A resumed conversation usually has no new owner text. Put the owner's
@@ -892,7 +921,8 @@ def finish_response(result, goal):
 
 
 def _review(folder, snapshot, architect, draft, command, *, consult=False, saved_draft=None, reporter=None,
-            notes=None, workers=None, running=None, fallback=False, opted_in=False, wording_only=False, finish=False):
+            notes=None, workers=None, running=None, fallback=False, opted_in=False, wording_only=False, finish=False,
+            work=None):
     advice = reporter is not None and reporter.advice_only is True
     if finish and (not advice or snapshot is None or wording_only):
         raise ValueError("Completion advice requires a project architect and owner history.")
@@ -936,6 +966,8 @@ def _review(folder, snapshot, architect, draft, command, *, consult=False, saved
             if finish and reporter.local_only:
                 queue = sibling("workflow_support").queue_summary(reporter.home, reporter.thread)
                 context.extend([QUEUE_DECISION, queue])
+                if work:
+                    context.extend([WORK_DECISION, work])
             if state.get("source_thread") != reporter.thread or state.get("advisor") not in (ADVISOR, ASTRA):
                 state = {"pending_findings": state.get("pending_findings", [])}
             switching = state.get("advisor") != provider
@@ -1027,6 +1059,9 @@ def _review(folder, snapshot, architect, draft, command, *, consult=False, saved
             if reporter.local_only:
                 payload["workflow_queue"] = queue
                 payload["decision"] += QUEUE_DECISION
+                if work:
+                    payload["private_work_record"] = work["context"]
+                    payload["decision"] += WORK_DECISION
             allowed.remove("proceed")
             allowed.add("ready")
         if wording_only:
@@ -1160,9 +1195,14 @@ def main():
                 print(f"Goal history unavailable: {exc}", file=sys.stderr)
         notes = owner_notes(home, thread, finish=args.finish) if snapshot is not None else None
         stopped, running = (None, None) if advice else seat_workers(home, thread)
+        work = None
+        if (args.finish and reporter.local_only and not reporter.needs_writer
+                and "QQ_PI_SESSION_FILE" not in os.environ and (home / "workflow-support/programme").is_dir()):
+            session = os.getenv("CODEX_THREAD_ID")
+            work = sibling("work_programme").execute(home, thread, session, "review")
         result = review(folder, snapshot, args.architect, draft, None if advice else codex_command(home),
                         consult=args.consult, saved_draft=source, reporter=reporter, notes=notes,
-                        workers=stopped, running=running, finish=args.finish)
+                        workers=stopped, running=running, finish=args.finish, work=work)
         if args.finish:
             result = finish_response(result, reporter.goal)
         if advice and reporter.needs_writer and not (args.consult or args.advise):
@@ -1173,8 +1213,11 @@ def main():
                             notes=notes, workers=stopped, running=running, wording_only=True)
             result = {**result, "private_advice": private}
             advice = False
-        late = arrived_since(home, thread, snapshot)
+        checking = bool(work and "ready" in result)
+        late = arrived_since(home, thread, snapshot, checking_finish=checking)
         verify_pi_turn(home, thread, snapshot)
+        if checking:
+            result = checked_finish(result, reporter, session, work, late)
         if late:
             result = {**result, "owner_wrote_while_this_was_written": late}
         if advice:
@@ -1187,7 +1230,7 @@ def main():
         print(json.dumps(result))
     except AdvisorStateDenied:
         raise
-    except (OSError, RuntimeError, ValueError, KeyError, StopIteration, subprocess.SubprocessError) as error:
+    except (OSError, sqlite3.Error, RuntimeError, ValueError, KeyError, StopIteration, subprocess.SubprocessError) as error:
         raise RuntimeError(f"{error}\nDraft saved at {source}. Retry in this turn. "
                            "Report a persistent failure privately to QQ Workflows.") from error
 

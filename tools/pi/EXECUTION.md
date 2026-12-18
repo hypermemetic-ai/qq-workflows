@@ -144,13 +144,14 @@ under the job guard for projection and Pi access fixtures.
 
 ### Enrolled Workflows programme
 
-An attributed owner text prompt in the registered primary receives up to
-2,400 characters from its private programme. This includes a fresh prompt
-after handoff, reopen or compaction. An automatic cut inside that request
-also refreshes the next foreground call. The lookup uses the local reader
-with a one-second timeout. It adds no model call and skips missing, stale or
-busy state. Worker returns, agent messages and ambiguous prompts cannot
-request the programme.
+Ordinary exchanges get no automatic reminder. After a switch, interruption,
+reopen or compaction, the registered primary recovers active checks and
+pending owner input on its next attributed text request. An automatic cut
+inside that request refreshes the next foreground call. Recovery is limited
+to 2,400 characters. The local check has a one-second timeout, adds no model
+call and skips missing, stale or busy state. Never inject on worker returns.
+On a return the lead can explicitly check the record only after accepting
+that exact writer and passing the existing publication checks.
 
 Call `work_history` alone with `{programme:"show"}` for the first page.
 Use `ref` for `open`, `page-2`, `events-1`, an item ID or a displayed source
@@ -166,8 +167,19 @@ New items also need a title. For `done`, record the observed outcome in
 `sources`. Use `work_history({ref:"…"})` on the returned attempt to get the
 full request UUID and worker revision. Check the result against the actual
 test before closing it. A revision conflict requires a fresh read.
-If a receipt is missing, inspect the item before trying again. Pi keeps
-only the action and a neutral marker in its journal. Drafts, refs, results
+If a receipt is missing, inspect the item before trying again.
+
+Before completing substantive work, read
+`work_history({programme:"show",ref:"review"})`. Compare the outstanding
+checks and owner input with the actual result. Update changed work, resume
+what can proceed and preserve holds. For a partial review, read omitted
+events and account for them explicitly. An update with
+`{revision,items:[],reviewed:["event-10-42"]}` acknowledges only that input.
+After any change, read the review again. When checks are resolved, call
+`work_history({programme:"finish",change:{revision}})` at that review's
+revision. This records how far you checked. It never closes an item.
+
+Pi keeps only the action and a neutral marker in its journal. Drafts, refs, results
 and automatic context stay out of the signed head, summary input, mailbox
 and worker snapshot. As with mail, a model can repeat what it saw.
 
@@ -176,8 +188,9 @@ the real SDK and Python reader in a disposable home. This mode permits
 child processes for the reader and replaces the inner job launcher.
 T3 rows, credentials and the network response are fixtures. For live
 verification, use the next ordinary owner request on the active Pi
-provider after the updated extension loads. Compare the recovered revision
-and a sourced next check with `work_history({programme:"show",ref:"open"})`.
+provider after the updated extension loads. Compare the recovery with
+`work_history({programme:"show",ref:"review"})` and confirm the following
+ordinary prompt is quiet.
 Leave the current provider and any active jobs running.
 
 ## Private messages

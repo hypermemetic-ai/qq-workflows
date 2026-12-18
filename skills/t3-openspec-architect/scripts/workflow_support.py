@@ -866,9 +866,12 @@ def programme_context(home, thread, event):
         spec = importlib.util.spec_from_file_location("work_programme", Path(__file__).with_name("work_programme.py"))
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        return module.execute(home, bound, session, "context")
+        opening = event["hook_event_name"] == "SessionStart"
+        return module.execute(home, bound, session, "context", recover=opening,
+                              current=not opening or event.get("source") != "compact")
     except (KeyError, ValueError, TypeError, OSError, sqlite3.Error):
-        return "Programme unavailable. Recheck current sources before relying on earlier status."
+        return ("Programme unavailable. Recheck current sources before relying on earlier status."
+                if event.get("hook_event_name") == "SessionStart" else "")
 
 
 def hook_output(home, thread, event, now=None):

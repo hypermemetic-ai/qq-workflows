@@ -3,6 +3,7 @@ import importlib.util
 import hashlib
 import io
 import json
+import runpy
 import sqlite3
 import tempfile
 import unittest
@@ -1007,6 +1008,130 @@ class ReplyTest(unittest.TestCase):
         self.assertNotIn("open_owner_notes", self.payload)
         astra.review(self.folder, None, "Opus", "draft 3", [], notes=field)
         self.assertNotIn("open_owner_notes", self.payload)
+
+
+class ProgrammeFinishTest(unittest.TestCase):
+    """Real native advisor entry, programme store and T3 fixture. No model or live inbox."""
+    def setUp(self):
+        fixture = runpy.run_path(str(Path(__file__).with_name("work-programme-test.py")))
+        self.row = fixture["row"]
+        self.f = f = fixture["Programme"]()
+        self.addCleanup(f.doCleanups)
+        f.setUp()
+        f.db.execute("""ALTER TABLE orchestration_v2_projection_turn_items ADD COLUMN turn_item_id
+            AS ('turn-item:message:' || json_extract(payload_json,'$.messageId'))""")
+        f.pair(2, "Check the blue draft.", "Testing.", state="running")
+        f.db.commit()
+        registry = f.home/"workflow-support/registry.json"
+        profile = dict(projectAdvisors=dict(scratchProject="scratch", passages=["registered"]))
+        registry.write_text(json.dumps({**json.loads(registry.read_text()), "architectProfile":profile}))
+        (f.home/"userdata/settings.json").write_text('{"providerInstances":{"codex":{"driver":"codex"}}}')
+        self.enterContext(patch.dict(astra.os.environ, T3CODE_HOME=str(f.home), T3CODE_THREAD_ID="lead",
+                                     CODEX_THREAD_ID="native", clear=True))
+        self.invoke = self.enterContext(patch.object(astra, "invoke"))
+
+    def ask(self, draft="Checked the cold reopen.", *, finish=True, verdict="ready", during=None):
+        def answer(*args, **kwargs):
+            if during:
+                during()
+            return "session", json.dumps({verdict:"Reviewed."}), {}
+        self.invoke.side_effect = answer
+        output = io.StringIO()
+        args = ["astra_reply.py","--advise"] + (["--finish"] if finish else [])
+        with (patch.object(astra.sys, "argv", args), patch.object(astra.sys, "stdout", output),
+              patch.object(astra.sys, "stdin", io.TextIOWrapper(io.BytesIO(draft.encode())))):
+            astra.main()
+        return json.loads(output.getvalue())
+
+    def test_only_ready_reviews_new_input_and_never_closes_items(self):
+        self.f.seed(self.row(), self.row("bench","paused"))
+        before = self.f.view(action="review")
+        self.ask(finish=False, verdict="proceed")
+        self.assertNotIn("private_work_record", self.invoke.call_args.args[3])
+        self.assertIn("reconsider", self.ask("Still checking.", verdict="reconsider"))
+        self.assertEqual(before, self.f.view(action="review"))
+        self.assertIn("ready", self.ask())
+        self.assertEqual(self.invoke.call_count, 3)
+        record = self.invoke.call_args.args[3]["private_work_record"]
+        self.assertIn("Check the blue draft.", record)
+        self.assertNotIn("bench", record)
+        self.assertNotIn("Check the blue draft.", self.f.view(action="review")["context"])
+        self.assertIn("bench [paused]", self.f.view("open"))
+        self.assertIn("restore [open]", self.f.view("open"))
+
+    def test_active_blocks_even_cached_approval_and_revision_invalidates_it(self):
+        self.f.seed(self.row("restore","active"))
+        before = self.f.view(action="review")
+        for _ in range(2):
+            result = self.ask()
+            self.assertNotIn("ready", result)
+            self.assertIn("restore", result["reconsider"])
+        self.assertEqual(self.invoke.call_count, 1)
+        self.assertIn("cold reopen", self.invoke.call_args.args[3]["private_work_record"])
+        self.assertEqual(before, self.f.view(action="review"))
+        self.f.view(action="update", body=dict(revision=before["revision"], items=[
+            dict(id="restore",status="waiting",detail="The blue draft is missing.",
+                 next="Check the new file when supplied.",sources=["run:2"])]))
+        self.assertIn("ready", self.ask())
+        self.assertEqual(self.invoke.call_count, 2)
+
+    def test_late_correction_invalidates_verdict(self):
+        self.f.seed()
+        def correction():
+            self.f.pair(3, "Actually check red.", "Checking.")
+            self.f.db.commit()
+        result = self.ask(during=correction)
+        self.assertNotIn("ready", result)
+        self.assertIn("reconsider", result)
+        self.assertIn("Actually check red.", result["owner_wrote_while_this_was_written"][0]["text"])
+        self.assertIn("Check the blue draft.", self.f.view(action="review")["context"])
+
+    def test_work_changed_during_review_invalidates_same_turn(self):
+        self.f.seed()
+        before = self.f.view(action="review")
+        def activate():
+            self.f.view(action="update", body=dict(revision=before["revision"], items=[
+                dict(id="restore",status="active",sources=["run:2"])]))
+        self.assertIn("reconsider", self.ask(during=activate))
+        self.assertIn("Check the blue draft.", self.f.view(action="review")["context"])
+        self.assertIn("restore", self.ask()["reconsider"])
+        self.assertEqual(self.invoke.call_count, 2)
+
+    def test_partial_review_cannot_be_acknowledged(self):
+        self.f.seed()
+        self.f.db.execute("""UPDATE orchestration_v2_projection_messages SET
+            payload_json=json_set(payload_json,'$.text',?) WHERE message_id='u2'""", ("check "*800,))
+        before = self.f.view(action="review")
+        self.assertTrue(before["partial"])
+        self.assertIn("show review", self.ask()["reconsider"])
+        self.assertEqual(before, self.f.view(action="review"))
+
+    def test_interrupted_or_unreadable_turn_stays_unchecked(self):
+        self.f.seed()
+        snap = astra.conversation(self.f.home,"lead")
+        with (patch.object(astra,"conversation",side_effect=[snap,sqlite3.OperationalError("offline")]),
+              self.assertRaisesRegex(RuntimeError,"Recheck owner input")):
+            self.ask()
+        def interrupt():
+            self.f.db.execute("UPDATE orchestration_v2_projection_runs SET status='interrupted' WHERE ordinal=2")
+            self.f.db.commit()
+        with self.assertRaisesRegex(RuntimeError, "Recheck owner input"):
+            self.ask("Changed draft.", during=interrupt)
+        self.assertIn("Check the blue draft.", self.f.view(action="review")["context"])
+
+    def test_unenrolled_finish_unchanged(self):
+        (self.f.home/"workflow-support/programme").mkdir()
+        self.assertEqual(self.ask(), {"ready":"Reviewed."})
+        self.assertNotIn("private_work_record", self.invoke.call_args.args[3])
+
+    def test_other_session_cannot_review_enrolled_record(self):
+        self.f.seed()
+        before = self.f.view(action="review")
+        with (patch.dict(astra.os.environ, CODEX_THREAD_ID="unrelated"),
+              self.assertRaisesRegex(RuntimeError, "binding unavailable")):
+            self.ask()
+        self.invoke.assert_not_called()
+        self.assertEqual(before, self.f.view(action="review"))
 
 
 if __name__ == "__main__":

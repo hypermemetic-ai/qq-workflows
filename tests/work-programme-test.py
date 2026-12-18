@@ -116,13 +116,15 @@ class Programme(unittest.TestCase):
     def test_hooks_workers_and_provider_switch(self):
         self.assertNotIn("Private programme", self.hook())
         self.assertEqual("", self.cli("pi-context"))
-        self.cli("init","--through","1",body=[row(),row("recognition","paused")])
+        self.cli("init","--through","1",body=[row(status="active"),row("recognition","paused"),row("old")])
         self.cli("init","--through","1",body=[row()],error=True)
         for source in ("startup","compact","resume"):
             context = self.hook(source=source)
-            self.assertIn("paused recognition", context)
+            self.assertNotIn("recognition", context)
+            self.assertNotIn("open old",context)
             self.assertIn("cold reopen",context)
-        self.assertIn("show open",self.hook("UserPromptSubmit"))
+        self.assertNotIn("Private programme",self.hook("UserPromptSubmit"))
+        self.assertIn("recognition [paused]",self.cli("show","open"))
         self.assertNotIn("cold reopen",self.hook(agent_id="worker"))
         self.assertNotIn("cold reopen",self.hook(session_id="worker"))
         self.cli("show", env={"CODEX_THREAD_ID":"worker"},error=True)
@@ -141,6 +143,83 @@ class Programme(unittest.TestCase):
         self.db.execute("INSERT INTO orchestration_v2_projection_subagents VALUES ('child','x','lead',NULL,NULL)")
         self.assertNotIn("cold reopen",self.hook(session_id="fresh"))
 
+    def test_checked_input_and_automatic_interruption_recovery(self):
+        self.seed(row("deferred"),row("frozen","paused"))
+        self.pair(2, "Please inspect the screen.", "I will produce a preview.")
+        self.pair(3, "Keep both original files.", "Checking.",state="interrupted")
+        self.pair(4, "What's left?", "",state="running")
+        first = self.hook("UserPromptSubmit",prompt="What's left?")
+        self.assertIn("Keep both original files",first)
+        self.assertIn("interrupted",first)
+        self.assertNotIn("What's left?",first)
+        self.assertNotIn("produce a preview",first)
+        self.assertNotIn("Private programme",self.hook("UserPromptSubmit"))
+        self.assertIn("What's left?",self.hook(source="compact"))
+        snapshot = self.view(action="review")
+        self.assertEqual([],snapshot["active"])
+        self.assertIn("event-3-31",snapshot["context"])
+        self.assertNotIn("frozen",snapshot["context"])
+        self.assertNotIn("deferred",snapshot["context"])
+        self.db.execute("""INSERT INTO orchestration_v2_projection_turn_items VALUES
+                        ('lead','4',42,'command_execution','completed','{"exitCode":0}')""")
+        self.assertIn("checked through 40", self.view(action="finish",body=snapshot))
+        fresh = self.view(action="review")
+        self.view(action="finish",body=fresh)
+        self.assertEqual(fresh,self.view(action="review"))
+        self.assertNotIn("Keep both original files",self.hook(source="compact"))
+        self.assertIn("Keep both original files",self.view("event-3-30"))
+        self.assertIn("frozen [paused]",self.view("open"))
+        self.assertIn("deferred [open]",self.view("open"))
+
+    def test_late_owner_and_stop_block_check(self):
+        self.seed()
+        self.pair(2,"Original instruction","",state="running")
+        first = self.view(action="review")
+        self.db.execute("""UPDATE orchestration_v2_projection_messages
+                          SET payload_json=json_set(payload_json,'$.text','Corrected instruction') WHERE message_id='u2'""")
+        with self.assertRaises(programme.Conflict):
+            self.view(action="finish",body=first)
+        fresh = self.view(action="review")
+        self.assertIn("Corrected instruction",fresh["context"])
+        self.db.execute("UPDATE orchestration_v2_projection_runs SET status='cancelled' WHERE ordinal=2")
+        with self.assertRaises(ValueError):
+            self.view(action="finish",body=fresh)
+        self.assertIn("Corrected instruction",self.hook(source="compact"))
+        with self.assertRaisesRegex(ValueError,"no longer running"):
+            self.view(action="finish",body=self.view(action="review"))
+
+    def test_migration_reads_trimmed_sources_and_never_finishes_active(self):
+        self.seed(row(status="active"))
+        self.pair(2,"Preserve my draft.","I promise to do so.", state="running")
+        with sqlite3.connect(next(programme.directory(self.home).glob("*.sqlite"))) as old:
+            old.execute("DROP TABLE IF EXISTS checkpoint")
+            old.execute("UPDATE state SET cursor=21,overflow=1")
+        snapshot = self.view(action="review")
+        self.assertEqual(snapshot["active"],["restore"])
+        self.assertIn("Preserve my draft",snapshot["context"])
+        self.assertIn("cold reopen",snapshot["context"])
+        with self.assertRaisesRegex(ValueError,"active"):
+            self.view(action="finish",body=snapshot)
+        self.view(action="update",body=dict(revision=snapshot["revision"],items=[dict(
+            id="restore",status="waiting",detail="Needs the next real reopen.",sources=["event-2-20"])]))
+        self.assertIn("checked through 21",self.view(action="finish",body=self.view(action="review")))
+        self.assertNotIn("events-1",self.hook())
+        self.assertIn("restore [waiting]",self.view("open"))
+
+    def test_large_input_requires_explicit_review(self):
+        self.seed()
+        self.pair(2,"Keep both. "*560,"Acknowledged.", state="running")
+        snapshot = self.view(action="review")
+        self.assertTrue(snapshot["partial"])
+        self.assertIn("event-2-20 long input", snapshot["context"])
+        self.assertIn("Keep both.",self.view("event-2-20"))
+        with self.assertRaisesRegex(ValueError,"Incomplete"):
+            self.view(action="finish",body=snapshot)
+        with self.assertRaises(ValueError):
+            self.view(action="update",body=dict(revision=snapshot["revision"],items=[],reviewed=["event-2-21"]))
+        self.view(action="update",body=dict(revision=snapshot["revision"],items=[],reviewed=["event-2-20"]))
+        self.assertIn("checked through 21",self.view(action="finish",body=self.view(action="review")))
+
     def test_buried_work_corrections_and_late_report(self):
         self.seed()
         self.pair(2, "Please preserve captions.", "I'll test rare amber after the update. The old trial is paused.",
@@ -150,19 +229,26 @@ class Programme(unittest.TestCase):
         self.pair(5,"Correction. Save only the full transcript.", "Waiting.")
         for i in range(6, 390):
             self.pair(i,"Nice.", "Change in the weather.")
+        self.pair(390,"Only release the second version.", "Understood.")
         first = self.view(action="context")
         self.assertIn("Catching up", first)
         self.assertIn("incomplete",first)
         self.assertLessEqual(len(first),2400)
         self.db.execute("UPDATE orchestration_v2_projection_messages SET streaming=0 WHERE message_id='a4'")
         self.assertNotIn("Catching up",self.view("open"))
-        latest = self.view(action="context")
-        for item in ("rare amber","indigo","Pause the subtitle","Correction. Save","Fixed the view","compare both"):
+        latest = self.view(action="context",recover=True)
+        for item in ("preserve captions","indigo","Pause the subtitle","Correction. Save","Partial review",
+                     "Only release the second version."):
             self.assertIn(item, latest)
+        for item in ("rare amber","Fixed the view","compare both","Change in the weather"):
+            self.assertNotIn(item,latest)
         self.assertIn("interrupted",latest)
-        self.assertEqual(latest,self.view(action="context"))
+        self.assertEqual(latest,self.view(action="context",recover=True))
+        self.assertEqual("",self.view(action="context"))
+        self.assertTrue(self.view(action="review")["partial"])
         self.assertIn("Older events-2",self.view("events-1"))
         self.assertIn("message:a2",self.view("event-2-21"))
+        self.assertEqual("Keep the…",programme.clip("Keep the original wording",14))
         self.assertNotIn("Original plan",self.view("events-1"))
         self.assertNotIn(b"rare amber",next(programme.directory(self.home).glob("*.sqlite")).read_bytes())
 
@@ -183,8 +269,9 @@ class Programme(unittest.TestCase):
         self.pair(12, "private delegated", "private delegated",run=dict(delegatedTaskId="id"))
         self.assertNotIn("private",self.view("events-1"))
         self.assertIn("message:a9",self.view("event-10-100"))
-        context = self.view(action="context")
-        self.assertIn("final checksum",context)
+        context = self.view(action="context",recover=True)
+        self.assertNotIn("final checksum",context)
+        self.assertIn("final checksum",self.view("event-10-101"))
         self.assertNotIn("<inject>",context)
         self.assertIn(r"\u003cinject",context)
         self.assertNotIn("privatecredential",context)
@@ -213,7 +300,7 @@ class Programme(unittest.TestCase):
             with self.assertRaises(ValueError):
                 patch(4,id="bench",status="active",detail="A report.",sources=[source])
         patch(4,id="bench",status="active",detail="Owner resumed on fixed build.",sources=["event-3-30"])
-        self.assertIn("active bench",self.view(action="context"))
+        self.assertIn("active bench",self.view(action="context",recover=True))
 
     def test_owner_release_must_follow_pause(self):
         self.seed()
@@ -290,17 +377,20 @@ class Programme(unittest.TestCase):
         self.view(action="update", body=dict(revision=2,items=[
             dict(id=key,status="active",detail="Owner resumed both.",sources=[ref])
             for key,ref in [("copy","event-2-20"), ("retry","message:u2")]]))
-        self.assertIn("active copy, retry",self.view(action="context"))
+        self.assertEqual(set(self.view(action="review")["active"]),{"copy","retry"})
         self.assertNotIn("event-2-20",self.view("events-1"))
 
-    def test_trimmed_index_keeps_early_promise_and_link(self):
+    def test_trimmed_reports_keep_owner_input_and_link(self):
         self.seed()
         self.pair(2,"Okay.","I will retain the original digest.")
-        for n in range(3,600):
+        for n in range(3,1100):
             self.pair(n,"Interesting.","Yes.")
+        self.view()
         self.assertIn("index trimmed",self.view())
-        self.assertIn("original digest",self.view(action="context"))
+        self.assertNotIn("original digest",self.view(action="context",recover=True))
+        self.assertIn("original digest",self.view("event-2-21"))
         self.assertIn("message:u2",self.view("event-2-20"))
+        self.assertIn("event-2-20",self.view("review"))
 
     def test_history_and_large_backlog(self):
         self.seed(row("first"),row("second"))
@@ -310,7 +400,7 @@ class Programme(unittest.TestCase):
                 self.db.execute("""INSERT INTO orchestration_v2_projection_turn_items VALUES
                               ('lead','1',14,'command_execution','completed','{"exitCode":0}')""")
             self.view(action="update",body=dict(revision=n+1,items=items))
-        self.assertIn("open first, second",self.view(action="context"))
+        self.assertNotIn("first",self.view(action="context",recover=True))
         self.assertIn("first [open]",self.view("open"))
         self.assertIn("Next page-2",self.view())
         self.view(action="update",body=dict(revision=6,items=[dict(id="second",sources=[

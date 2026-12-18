@@ -1,10 +1,9 @@
 # Recovering Workflows commitments
 
-Only the enrolled Workflows inbox receives this private view. On native
-startup, compaction and each prompt, the hook recovers the reviewed work,
-next check, holds and a few source quotes. The Pi primary gets the same
-programme on its owner turn. Current owner input takes precedence. A quote,
-including a report of success, has no authority to change a reviewed item.
+Ordinary prompts get no reminder. After an interruption, compaction, reopen
+or provider change the enrolled Workflows lead gets active work and owner
+input that still needs checking. Earlier reports are available by reference.
+Current owner input takes precedence. Recovery never restarts work after Stop.
 
 From the active native primary, use the script in the Workflows checkout.
 
@@ -18,7 +17,32 @@ previous revision links to recover older evidence. Follow `event-RUN-POS`
 for a quoted message with its exact T3 ID. For short responses that view
 also points to the preceding published reply when the source is clear.
 Use `events-1` for other unreviewed quotes. Follow printed page refs.
-A read advances a bounded catch-up. Repeat the overview if still behind.
+A read advances a bounded index. Repeat the overview if still behind.
+
+## Checking completion
+
+Keep the current outcome in an `active` item with evidence and the next
+check. Close it only on evidence, or explain why it must wait. Other open,
+waiting and paused work stays available without blocking this check.
+
+Native `astra_reply.py --advise --finish` includes this review in the
+existing consultation. Only an explicit ready decision for the same
+running turn can advance the checkpoint. On Pi, read
+`work_history({programme:"show",ref:"review"})`, check the result against
+the original request, then use
+`work_history({programme:"finish",change:{revision}})`.
+An active item, an incomplete review, a stop or newer input leaves the
+checkpoint in place. A successful check never closes a work item by itself.
+
+Use `show review` to inspect the same input on native. For a long catch-up,
+read the named events and follow the original T3 message ID for long text.
+Record outstanding commitments first. To acknowledge an answered question
+without creating a work item, pass the following to `update` with the current
+revision and the specific owner events examined. Then read the next review.
+
+```json
+{"revision":7,"items":[],"reviewed":["event-10-42"]}
+```
 
 ## Recording a decision
 
@@ -62,18 +86,17 @@ in `$T3CODE_HOME/workflow-support/programme/` is bound to the registered
 environment and primary. T3 is opened read-only. A missing registration,
 worker session or stale provider cannot retrieve the programme.
 
-The incremental index stores source IDs, hashes and labels. It does not
+The incremental index stores source IDs, hashes and provenance. It does not
 copy conversations. It samples up to 12,000 characters per visible source
 and withholds likely secrets. It excludes synthetic input, schedules, peers,
 delegated traffic and tools. A verified child completion can trigger a
 published lead report. The wake itself is excluded. Only direct desktop,
 web and mobile submissions count as owner evidence.
 
-Automatic context is limited to 2,400 characters and manual pages to
-12,000. A prompt advances up to 512 turn items or 384 messages, revisits
-the live tail and incomplete projections, and flags a backlog. The
-derived index retains up to 3,712 entries with separate allowances for
-ordinary discussion, early and recent signals, incomplete and reviewed
-items. If it trims observations, use the original T3 sources. Linked
-history and reviewed versions remain intact. Pattern matching can miss
-unusual wording or prioritize an irrelevant quote. It never closes work.
+Recovery is limited to 2,400 characters, completion review to 7,200 and
+manual pages to 12,000. Each index pass advances up to 512 turn items or
+384 messages, revisits the latest and incomplete entries, and flags a
+backlog. The index trims linked entries and reports. Unchecked owner
+references remain until reviewed. The initial upgrade takes its checked
+boundary from the original enrolment, replaying previously trimmed sources
+as needed. Earlier versions and links remain intact.
