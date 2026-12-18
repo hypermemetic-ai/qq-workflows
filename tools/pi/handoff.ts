@@ -1,5 +1,6 @@
 // Private, single-use rendezvous. T3 owns task lifetime; these files never wake Pi.
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import {
   closeSync,
   existsSync,
@@ -48,6 +49,7 @@ export type Snapshot = Pick<ReturnType<typeof project>, "refs" | "history"> &
     inbox?: Inbox;
     outcome: string;
     system: string;
+    cleanBase?: { base: string; authorization: string };
   };
 export type Grant = Snapshot["refs"] & {
   request: string;
@@ -79,7 +81,22 @@ export type Receipt = Omit<Grant, "status"> & {
   last: string;
   digest: string;
   errors: number;
+  staged?: { base: string; index: string; authorization: string };
 };
+
+// A direct landing needs an empty starting index and the exact staged delta
+// returned by the worker. Other work remains reviewable but cannot publish.
+export function projectIndex(start?: Snapshot["cleanBase"]) {
+  const authorization = start ? start.authorization : process.env.QQ_PI_MAIN;
+  if (!authorization) return;
+  try {
+    const git = (...args: string[]) => execFileSync("git", ["--no-replace-objects", ...args], {timeout:3000, stdio:["ignore","pipe","ignore"]});
+    const base = git("rev-parse", "--verify", "HEAD").toString().trim();
+    if (start && base !== start.base) return;
+    const raw = git("diff-index", "--cached", "--no-renames", "--no-abbrev", "-z", base, "--");
+    if (start ? raw.length : !raw.length) return { base, index: hash(raw), authorization };
+  } catch { /* Missing Git metadata grants no publication. */ }
+}
 export const hash = (bytes: string | Buffer) => createHash("sha256").update(bytes).digest("hex");
 
 export function traceHash(path: string) {

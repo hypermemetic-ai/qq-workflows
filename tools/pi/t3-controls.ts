@@ -8,7 +8,7 @@ import { Type } from "typebox";
 import controls, { workHistory } from "./controls.ts";
 import background, { internal } from "./background.ts";
 import worker from "./worker.ts";
-import { mailTool, projectName, threadRead, trustedWorkspace } from "./execution.ts";
+import { mailTool, projectName, reviewTool, threadRead, trustedWorkspace } from "./execution.ts";
 import { instance, thread } from "./handoff.ts";
 
 const names = [
@@ -93,7 +93,7 @@ export default async function primary(pi: ExtensionAPI) {
   if (request) worker(pi, request, guidance);
   else {
     if (guidance !== undefined) {
-      background(pi, ["skill", threadRead]);
+      background(pi, ["skill", threadRead, ...(process.env.QQ_PI_REVIEW ? [reviewTool] : [])]);
       projectContext(pi, guidance);
     } else {
       const mail = process.env.QQ_PI_MAIL === "1" && home === join(homedir(), ".t3")

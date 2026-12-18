@@ -219,6 +219,56 @@ def active_parent(db, thread, session, profile):
     return row
 
 
+def direct_main_pin(thread, seat):
+    """Pin an explicit direct-main grant. A registered reviewer or URL alone grants nothing."""
+    if seat.get('directMain') is True and seat.get('mainOrigin'):
+        return hashlib.sha256(json.dumps([thread, seat], sort_keys=True).encode()).hexdigest()
+
+
+def pi_project(home, db, thread, row, profile, instance):
+    """An explicit seat, not an arbitrary Pi provider or a similarly named checkout."""
+    seat = profile.get('piProjects', {}).get(thread)
+    if (not seat or seat.get('projectId') != row[2] or row[2] == 'f222c9ae-9138-4e9e-aed8-ac655b6ee144'
+            or not registry(home).get('seats', {}).get(thread)):
+        return False
+    name = seat.get('name', '')
+    root = home.parent / 'projects'
+    launcher = root / 'qq-workflows/tools/pi/pi-architect'
+    env = {v['name']: v.get('value') for v in instance.get('environment', [])}
+    if (not re.fullmatch('[a-z][a-z0-9-]{0,47}', name) or name == 'qq-workflows'
+            or row[0] != 'piProject-' + name or row[4] != 'openai-codex/gpt-6.3-astra'
+            or instance.get('driver') != 'pi' or instance.get('enabled') is not True
+            or instance.get('config', {}).get('binaryPath') != str(launcher)
+            or instance['config'].get('launchArgs') or env.get('QQ_PI_PROJECT_NAME') != name
+            or env.get('QQ_PI_PROJECT_ID') != row[2] or env.get('QQ_PI_WORKSPACE') != '1'
+            or env.get('QQ_PI_EFFORT') not in ('high', 'xhigh')):
+        return False
+    def key(value):
+        return hashlib.sha256(value.encode()).hexdigest()
+    sessions = home.parent / '.local/share/qq-workflows/pi/projects' / key(row[2]) / 'sessions' / key(thread)
+    path = Path(row[3])
+    if (path.parent != sessions or path.resolve() != path or not path.is_file()
+            or (root / name).resolve() != root / name):
+        return False
+    return db.execute("""
+        SELECT 1 FROM orchestration_v2_projection_threads t JOIN orchestration_v2_projection_provider_threads p
+          ON p.thread_id=t.thread_id AND p.provider_thread_id=t.active_provider_thread_id
+        JOIN projection_projects q ON q.project_id=t.project_id
+        WHERE t.thread_id=? AND t.runtime_mode='full-access' AND q.workspace_root=?
+          AND q.deleted_at IS NULL AND q.archived_at IS NULL AND p.owner_node_id IS NULL AND p.driver='pi'
+          AND json_extract(p.payload_json,'$.nativeThreadRef.driver')='pi'
+          AND json_extract(p.payload_json,'$.nativeThreadRef.strength')='strong'
+          AND json_extract(t.payload_json,'$.modelSelection.instanceId')=t.provider_instance_id
+          AND json_extract(t.payload_json,'$.worktreePath') IS NULL
+          AND json_extract(t.payload_json,'$.settledAt') IS NULL
+          AND json_extract(t.payload_json,'$.lineage.relationshipToParent') IS NULL
+          AND json_extract(t.payload_json,'$.forkedFrom') IS NULL
+          AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_subagents WHERE child_thread_id=t.thread_id)
+          AND (SELECT json_extract(value,'$.value') FROM json_each(t.payload_json,'$.modelSelection.options')
+               WHERE json_extract(value,'$.id')='thinking')=?
+    """, (thread, str(root / name), env['QQ_PI_EFFORT'])).fetchone() is not None
+
+
 def architect_binding(home, db, thread, session, profile):
     """Bind reminders to the active parent. Codex advice never imports the Claude writer."""
     row = active_parent(db, thread, session, profile)
@@ -229,8 +279,12 @@ def architect_binding(home, db, thread, session, profile):
     projects = profile.get("projectAdvisors")
     if projects and (not row[2] or row[2] == projects["scratchProject"] or not row[3]):
         return None, []
+    if (row[0] or '').startswith('piProject-'):
+        if projects and pi_project(home, db, thread, row, profile, instance):
+            return 'advice', projects['passages']
+        return None, []
     if row[0] == "piWorkflows" or instance.get("driver") == "pi":
-        # Only the local pilot. The Pi driver uses a session file as its native id.
+        # The original Workflows registration is independent of project enrollment.
         project = "f222c9ae-9138-4e9e-aed8-ac655b6ee144"
         env = {v["name"]: v.get("value") for v in instance.get("environment", [])}
         if (not projects or row[0] != "piWorkflows" or instance.get("driver") != "pi"

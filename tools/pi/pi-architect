@@ -49,6 +49,15 @@ def project_guidance(seat, lead):
             'expected an enrolled project architect.')
     parts = [support['passage'](s) for s in cfg['seats'][seat]
              if s.get('draftCheck') != 'advisorOnly' and (lead or not s.get('seatOnly'))]
+    controls = profile.get('piProjects', {}).get(seat)
+    if controls:
+        require(controls['projectId'] == project and controls['name'] == NAME
+                and profile.get('projectAdvisors', {}).get('passages'), 'wrong Pi seat registration.')
+        if lead:
+            os.environ['QQ_PI_REVIEW'] = '1'
+            pin = support['direct_main_pin'](seat, controls)
+            if pin:
+                os.environ['QQ_PI_MAIN'] = pin
     # Consumed by the extension, not a command line or an inherited prompt.
     require(not lead or parts, 'missing project instructions.')
     os.environ['QQ_PI_SEAT'] = '\n\n'.join(parts)
@@ -217,6 +226,8 @@ if __name__ == "__main__":
     os.environ.pop("QQ_PI_PRIORITY", None)
     os.environ["PI_OFFLINE"] = "1"  # Prevent startup updates, not inference.
     os.environ.pop('QQ_PI_SEAT', None)
+    os.environ.pop('QQ_PI_REVIEW', None)
+    os.environ.pop('QQ_PI_MAIN', None)
     if NAME is not None:
         project = os.environ.get('QQ_PI_PROJECT_ID', '')
         require(re.fullmatch('[a-z][a-z0-9-]{0,47}', NAME) and NAME != 'qq-workflows'

@@ -11,6 +11,7 @@ import {
   hash,
   traceHash,
   projection,
+  projectIndex,
   requireOk,
   route,
   thread,
@@ -49,6 +50,7 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
   const failures: string[] = [];
   const store = new Handoff(request);
   let grant: Grant, snapshot: Snapshot, trace: SessionManager;
+  let staged: Receipt["staged"];
   let revision = 0,
     checked = false,
     denied = false,
@@ -227,6 +229,8 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
       }
       checked = !m.isError && (issue ? m.toolName === "prepare_case" :
         ["read", "grep", "ls", "find", "bash"].includes(m.toolName));
+      if (projectGuidance !== undefined && snapshot.cleanBase)
+        staged = checked ? projectIndex(snapshot.cleanBase) : undefined;
     }
     const last = trace.appendMessage(structuredClone(m));
     if (m.role !== "assistant" || m.stopReason !== "stop" || m.content.some((c) => c.type === "toolCall")) return;
@@ -246,6 +250,7 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
         worker: trace.getSessionId(),
         workerFile,
         childSessionFile: ctx.sessionManager.getSessionFile()!,
+        ...(staged ? { staged } : {}),
         last,
         errors,
       };
