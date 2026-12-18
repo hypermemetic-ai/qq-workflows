@@ -225,7 +225,27 @@ def direct_main_pin(thread, seat):
         return hashlib.sha256(json.dumps([thread, seat], sort_keys=True).encode()).hexdigest()
 
 
-def pi_project(home, db, thread, row, profile, instance):
+def pi_project_env(home, settings, name, project):
+    """T3 hydrates a machine-disabled instance when a project explicitly enables it."""
+    key = 'piProject-' + name
+    instance = settings.get('providerInstances', {}).get(key, {})
+    switches = {pid: entry['providerInstances'][key] for pid, entry in settings.get('projectSettingsOverrides', {}).items()
+                if key in entry.get('providerInstances', {})}
+    launcher = home.parent / 'projects/qq-workflows/tools/pi/pi-architect'
+    entries = instance.get('environment', [])
+    env = {v['name']: v.get('value') for v in entries}
+    if (instance.get('driver') != 'pi' or instance.get('enabled') is not False
+            or switches != {project: {'enabled': True}}
+            or instance.get('config') != {'binaryPath': str(launcher), 'launchArgs': ''}
+            or len(entries) != 5 or env.get('QQ_PI_PROJECT_NAME') != name
+            or env.get('QQ_PI_PROJECT_ID') != project or env.get('QQ_PI_WORKSPACE') != '1'
+            or not re.fullmatch('[a-f0-9]{64}', env.get('QQ_PI_PROJECT_PIN', ''))
+            or env.get('QQ_PI_EFFORT') not in ('high', 'xhigh')):
+        return {}
+    return env
+
+
+def pi_project(home, db, thread, row, profile, settings):
     """An explicit seat, not an arbitrary Pi provider or a similarly named checkout."""
     seat = profile.get('piProjects', {}).get(thread)
     if (not seat or seat.get('projectId') != row[2] or row[2] == 'f222c9ae-9138-4e9e-aed8-ac655b6ee144'
@@ -233,15 +253,9 @@ def pi_project(home, db, thread, row, profile, instance):
         return False
     name = seat.get('name', '')
     root = home.parent / 'projects'
-    launcher = root / 'qq-workflows/tools/pi/pi-architect'
-    env = {v['name']: v.get('value') for v in instance.get('environment', [])}
-    if (not re.fullmatch('[a-z][a-z0-9-]{0,47}', name) or name == 'qq-workflows'
-            or row[0] != 'piProject-' + name or row[4] != 'openai-codex/gpt-6.3-astra'
-            or instance.get('driver') != 'pi' or instance.get('enabled') is not True
-            or instance.get('config', {}).get('binaryPath') != str(launcher)
-            or instance['config'].get('launchArgs') or env.get('QQ_PI_PROJECT_NAME') != name
-            or env.get('QQ_PI_PROJECT_ID') != row[2] or env.get('QQ_PI_WORKSPACE') != '1'
-            or env.get('QQ_PI_EFFORT') not in ('high', 'xhigh')):
+    env = pi_project_env(home, settings, name, row[2])
+    if (not env or not re.fullmatch('[a-z][a-z0-9-]{0,47}', name) or name == 'qq-workflows'
+            or row[0] != 'piProject-' + name or row[4] != 'openai-codex/gpt-6.3-astra'):
         return False
     def key(value):
         return hashlib.sha256(value.encode()).hexdigest()
@@ -280,7 +294,7 @@ def architect_binding(home, db, thread, session, profile):
     if projects and (not row[2] or row[2] == projects["scratchProject"] or not row[3]):
         return None, []
     if (row[0] or '').startswith('piProject-'):
-        if projects and pi_project(home, db, thread, row, profile, instance):
+        if projects and pi_project(home, db, thread, row, profile, settings):
             return 'advice', projects['passages']
         return None, []
     if row[0] == "piWorkflows" or instance.get("driver") == "pi":

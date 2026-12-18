@@ -58,14 +58,49 @@ old sessions drain and reopen them to replace their in-memory request hooks.
   child and cancelling its task. The role split
   governs tool calls, not operating-system access in a full-access session.
 
-## Other project pilot (disposable only)
+## Scoped project registration (rehearsed, not activated)
 
-`python3 -IB tools/pi/test-background/run.py --project` under `qq-job` runs
-both profiles on installed Pi/T3 with synthetic homes, history, registered
-passages, a guarded project command and loopback inference. Add `--high`
-to check the other supported effort. It does not enroll a live conversation.
+From the canonical checkout, supply the checkout basename, exact T3 project
+and lead thread IDs and current Astra effort (`high` or `xhigh`). The plan
+reads local metadata, settings and registered sources only. It needs neither
+T3 login nor Codex credentials and does not launch Pi or modify settings.
 
-A separate `piProject-<name>` instance of the same launcher supplies
+```sh
+node tools/pi/host.mjs plan --project "$name" "$project" "$thread" "$effort"
+```
+
+Check the reported instance, effort and pin against the intended seat and
+reviewed guidance. **Stop** unless both of these are already true:
+
+* `enrolled`: matching status-only `architectProfile.piProjects[threadId]`
+  (`name`, `projectId`) with registered instructions and private review.
+  No `directMain` or `mainOrigin`. The helper never writes the registry.
+* `scoped`: only this project's T3 provider override enables the exact
+  `piProject-<name>` ID. The instance itself must be **machine-disabled**.
+  T3 0.1.16 can probe that combination. It cannot conditionally reserve
+  the switch: a project settings patch replaces the whole override entry,
+  including intervening edits. Never copy settings back or enable globally.
+
+Only for an authorized, reserved ID with no concurrent setup, use the
+reviewed plan pin. `install` creates just that ID via T3, or verifies an
+exact match. It refuses a missing but referenced ID. `verify` checks the
+binding and discovery. Neither operation switches a thread or grants Git
+access. Reconcile any changed state or uncertain result before proceeding.
+
+```sh
+~/.local/bin/qq-job -- node tools/pi/host.mjs install --project "$name" "$project" "$thread" "$effort" "$pin"
+~/.local/bin/qq-job -- node tools/pi/host.mjs verify --project "$name" "$project" "$thread" "$effort" "$pin"
+```
+
+**Project rollback:** `remove-drained --project` takes the same arguments.
+It reports absence or refuses removal. T3 has no conditional delete tied to
+an unchanged entry and drained consumers. A prior read is not a lock.
+Retain the registration and journals for resumption. Reversing a handoff
+is a separate operation below. Do not use the Workflows removal command.
+
+The launcher checks `QQ_PI_PROJECT_PIN` against the seat, effort, passages,
+methods, standing instructions and skills at launch. A changed binding
+requires reconciliation, not an in-place update. The instance supplies
 `QQ_PI_PROJECT_NAME=<name>`, `QQ_PI_PROJECT_ID`, `QQ_PI_WORKSPACE=1` and
 `QQ_PI_EFFORT` matching the selected thinking level. Only the registered
 full-access lead and its signed execution may run, at the T3 project's
@@ -88,9 +123,13 @@ One execution at a time.
 
 ### Reversible handoff rehearsal
 
-The `--project` test uses real T3 provider selection, Pi RPC, local thread
-reads and execution, but a scripted Codex app-server, synthetic records and
-scripted model replies. It tests transport and provenance, not judgment.
+Run `python3 -IB tools/pi/test-background/run.py --project-host` under
+`qq-job` (also with `--high`). This status-only test uses installed T3/Pi,
+real settings RPCs, provider selection and execution in a disposable home.
+It alone controls the fixture's overrides and removes an unused instance
+unconditionally there. A running Workflows process and journal must survive
+registration and removal. Codex, model replies and advisor responses are
+scripted; no live migration or safe concurrent removal is demonstrated.
 
 1. Drain turns, children, reviews, pending decisions and notifications.
    Retain the original T3 thread ID and native Codex ID, model, effort,
@@ -115,7 +154,12 @@ scripted model replies. It tests transport and provenance, not judgment.
    any mismatch. Keep both providers and journals; this is not an undo for
    workspace changes or a transfer of native state, attachments or approvals.
 
-### Review and direct delivery (opt-in, not enrolled)
+### Review and delivery are separate
+
+CGX uses pull requests. Direct-main authority stays off. Before a handoff,
+separately verify the architect can publish a branch and handle the PR
+through checks, review and merge under repository rules without owner work.
+Registration does not supply or test that path.
 
 `architectProfile.piProjects[threadId]` in the private workflow registry
 with matching `projectId`, `name` and registered seat enables `review`.
@@ -126,6 +170,8 @@ faces and prompts for CGX, checks final edits and decides. Use `finish`
 at completion. The harness checks the active seat, route and run, not
 whether the lead supplied every word or agreed. No reply interception,
 automatic patch forwarding, Git vote or routine Workflows consultation.
+
+### Existing direct-delivery fixture (not CGX policy)
 
 Git defaults to status only. **Only after explicit direct-main authority**,
 register `directMain: true` and `mainOrigin` (sole fetch and push URL) on
@@ -146,13 +192,10 @@ commit evidence or a new run, stop for authorized reconciliation. Git hooks,
 concurrent changes and in-flight network operations are not transactional.
 Never infer rollback, recommit, reset or force.
 
-The rehearsal uses real advisor code with scripted replies, a synthetic
-inbox and a local bare remote. Before live use confirm authority, URL,
-registered instructions, review route and tool coverage, then drain and
-verify continuity and actual inference. Retain the original provider.
-`host.mjs` registers Workflows only.
+The separate `--project` regression exercises this opt-in path with real
+advisor code, scripted replies, a synthetic inbox and a local bare remote.
 
-## Rollback
+## Workflows rollback
 
 Choose Codex for new work, then drain Pi turns. Keep the named instance if
 any conversation still needs to resume through it. Once drained, with no

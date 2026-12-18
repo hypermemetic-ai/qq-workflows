@@ -209,7 +209,10 @@ global.WebSocket = class { constructor(){throw Error('websocket not permitted')}
 ''' % httpd.server_port)
     h.script(base/'runtime/1.10.0/node_modules/.bin/pi',f'''
 [ -z "${{QQ_PI_PRIORITY-}}" ] || exit 5
-if [ "$1" = --provider ]; then set -- "$@" --extension "$HOME/restrict.ts"; fi
+if [ "$1" = --provider ]; then
+  if [ -n "${{T3CODE_THREAD_ID-}}" ]; then echo "$$ $T3CODE_THREAD_ID" >> "$HOME/pids"; fi
+  set -- "$@" --extension "$HOME/restrict.ts"
+fi
 exec {h.pi} "$@" 2>>"$HOME/pi.log"
 ''')
     def session():
@@ -254,6 +257,8 @@ exec {h.pi} "$@" 2>>"$HOME/pi.log"
             project.test(h, settings, parent, original, errors)
             assert not errors and not (home/'refreshes').exists()
             assert all((p/'auth.json').read_bytes() == initial[k] for k,p in homes.items())
+            settings.update(json.loads(config.read_text()))
+            cfg = settings['providerInstances']['codex']['config']
             turn('reopened','company')
             print('PASS:',h.effort,'standard;', len(seen), 'serialized requests on both profiles; synthetic Codex route')
             return

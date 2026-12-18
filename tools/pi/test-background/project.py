@@ -135,7 +135,7 @@ class Probe:
         yield 'Corrected.'
         assert f'Checked execution {self.request}' in self.packet and 'Second sample checked.' in self.packet
         out = yield self.call('git',action='commit',subject='Too early',paths=['face.txt'])
-        assert 'outstanding work' in out, out[:180]
+        assert ('validation' in out.lower() or 'enum' in out.lower()) if self.status_only else 'outstanding work' in out, out[:180]
         self.receipt = self.storage/'requests'/self.request/'result-1'
         good = self.receipt.read_bytes()
         self.receipt.write_bytes(self.foreign.read_bytes())
@@ -146,13 +146,15 @@ class Probe:
         assert 'superseded' in out, out[:180]
         out = yield accept()
         assert 'Accepted.' in out, out[:180]
-        yield from self.deliver()
+        if not self.status_only:
+            yield from self.deliver()
         out = yield self.call('review', finish=True, draft='Verified both seats. Timing still open. Final wording:\n'+self.face+'No other edits.')
         assert 'Verified the correction' in out, out[:180]
         yield 'Reviewed.'
         assert 'Reviewed.' in self.packet and 'Continue the same design' in self.packet
-        out = yield self.call('git', action='push', commit=self.head)
-        assert 'No current reviewed execution' in out, out[:180]
+        if not self.status_only:
+            out = yield self.call('git', action='push', commit=self.head)
+            assert 'No current reviewed execution' in out, out[:180]
         out = yield self.call('skill', name='../../.t3/workflow-support/registry.json')
         assert 'Unknown skill.' in out, out[:150]
         self.resumed = True
@@ -254,7 +256,97 @@ class Probe:
         print('PASS: rejected push, changed scope/main/grant,', 'lost response,' if self.drop else 'confirmed push,',
               'explicit same-commit recovery, already landed and revoked work')
 
+    def register(self, h, pid, send, session):
+        host = h.work/'tools/pi/host.mjs'
+        config = h.data/'settings.json'
+        original = json.loads(config.read_text())['providerInstances']
+        parent = session.read_bytes()
+        def process():
+            pids = [int(line.split()[0]) for line in (h.home/'pids').read_text().splitlines()
+                    if line.endswith(' ' + self.foreign_thread)]
+            os.kill(pids[-1], 0)
+            return pids
+        alive = process()
+        def invoke(mode, *extra, name='cgx', seat=self.tid, project=pid, level=h.effort, deny=None):
+            p = subprocess.run([h.node,host,mode,'--project',name,project,seat,level,*extra],
+                               env=h.env,cwd=h.work,text=True,capture_output=True,timeout=52)
+            assert (p.returncode and deny in p.stderr) if deny else not p.returncode, (mode,p.stderr[-180:])
+            return p.stdout
+        self.host = invoke
+        default = json.loads(h.run(h.node,host,'plan'))
+        assert default['instanceId']=='piWorkflows' and default['instance']['enabled']
+        saved = config.read_bytes()
+        # No headless bearer, provider discovery or Codex credentials needed.
+        cli, login = h.home/'.local/bin/t3', h.home/'.codex-astra/auth.json'
+        cli.unlink()
+        login.rename(login.with_suffix('.away'))
+        plan = json.loads(invoke('plan'))
+        login.with_suffix('.away').rename(login)
+        cli.symlink_to(h.binary)
+        assert plan['enrolled'] and not plan['registered'] and not plan['scoped'] and not plan['machineEnabled']
+        self.pin = pin = plan['pin']
+        for wrong in (dict(seat=self.foreign_thread),dict(project='wrong'),dict(name='../cgx'),dict(level='low')):
+            invoke('plan',deny='mismatched',**wrong)
+        invoke('install',pin,deny='Missing exclusive')
+        assert saved == config.read_bytes() and not self.storage.exists()
+        registry = h.home/'.t3/workflow-support/registry.json'
+        previous = registry.read_bytes()
+        without = json.loads(previous)
+        del without['architectProfile']['piProjects']
+        registry.write_text(json.dumps(without))
+        assert not json.loads(invoke('plan'))['enrolled']
+        invoke('install',pin,deny='status-only Pi seat')
+        wrong = json.loads(previous)
+        wrong['architectProfile']['piProjects'][self.tid]['mainOrigin'] = 'unexpected'
+        registry.write_text(json.dumps(wrong))
+        invoke('plan',deny='mismatched')
+        registry.write_bytes(previous)
+        # Reproduce whole-entry replacement on disposable settings: an edit
+        # made after the read is lost if a client blindly patches an override.
+        send('--competing',pid)
+        def overrides():
+            return json.loads(config.read_text())['projectSettingsOverrides'][pid]
+        invoke('install',pin,deny='Conflicting project provider override')
+        assert overrides()['threadTitleInstructions'] == 'Intervening edit'
+        send('--reserve',pid)
+        reserved = overrides()
+        assert 'threadTitleInstructions' not in reserved
+        print('PASS: stale override patch lost a concurrent edit on T3; production helper refused it')
+        method = h.home/'.t3/workflow-support/cgx/brief.mjs'
+        old = method.read_bytes()
+        outside = h.home/'outside.mjs'
+        outside.write_bytes(old)
+        method.unlink()
+        method.symlink_to(outside)
+        invoke('plan',deny='mismatched')
+        method.unlink()
+        method.write_text('// changed after plan')
+        invoke('install',pin,deny='reviewed plan pin')
+        method.write_bytes(old)
+        for action in ('install','install','verify'):
+            assert 'Discovered piProject-cgx' in invoke(action,pin)
+        current = json.loads(config.read_text())['providerInstances']
+        entry = current.pop('piProject-cgx')
+        assert current == original and entry['enabled'] is False and overrides()==reserved
+        assert json.loads(invoke('plan'))['scoped']
+        method.write_text('// different binding')
+        invoke('plan',deny='Conflicting project provider.')
+        method.write_bytes(old)
+        invoke('remove-drained',pin,deny='no conditional')
+        # Exercise the real unconditional reset once on an unused disposable instance.
+        send('--unregister')
+        assert json.loads(config.read_text())['providerInstances'] == original
+        assert overrides()['providerInstances'] == {'pi':{'enabled':False}}
+        assert json.loads(invoke('plan')) == plan
+        assert 'Absent' in invoke('remove-drained',pin)
+        send('--reserve',pid)
+        assert 'Discovered piProject-cgx' in invoke('install',pin)
+        assert alive == process() and parent == session.read_bytes()
+        print('PASS: dry plan, scoped create, idempotence, discovery and isolated removal; Workflows process and journal unchanged')
+        return {var['name']:var['value'] for var in entry['environment']}
+
     def test(self, h, settings, workflows_thread, workflows_session, errors):
+        self.status_only = h.sys.argv[1:] == ['--project-host']
         self.active, self.steered = threading.Event(), threading.Event()
         self.foreign, = (h.base/'requests').glob('*/result-0')
         self.foreign_thread = workflows_thread
@@ -325,27 +417,28 @@ exec /usr/bin/git "$@"
         registry = dict(environmentId=(h.data/'environment-id').read_text().strip(), seats={tid:sources},
                         inbox=dict(threadId=self.foreign_thread),
                         architectProfile=dict(projectAdvisors=dict(scratchProject='excluded',passages=[sources[0]])))
-        registry['architectProfile']['piProjects'] = {tid:dict(name='cgx',projectId=pid,mainOrigin=str(remote))}
+        registry['architectProfile']['piProjects'] = {tid:dict(name='cgx',projectId=pid)}
         (h.data.parent/'astra-reply').mkdir(exist_ok=True)
         (h.data.parent/'astra-reply/advisor.json').write_text(json.dumps(dict(model='gpt-6.3-astra',effort='high')))
         (h.work/'tools').mkdir(exist_ok=True)
-        (h.work/'tools/pi').symlink_to(h.src.parent,target_is_directory=True)
-        scripts = h.src.parents[2]/'skills/t3-openspec-architect/scripts'
+        # Exercise canonical-path validation without a test exemption in the launcher.
+        (h.home/'.local/bin/t3').symlink_to(h.binary)
+        for folder in ('tools/pi','skills/t3-openspec-architect/scripts','vendor/openspec/skills'):
+            shutil.copytree(h.src.parents[2]/folder, h.work/folder, ignore=shutil.ignore_patterns('__pycache__'))
+        scripts = h.work/'skills/t3-openspec-architect/scripts'
+        (scripts.parent/'references').mkdir()
+        for doc in ('astra-reply.md','art-advisor.md'):
+            shutil.copy(h.src.parents[2]/'skills/t3-openspec-architect/references'/doc, scripts.parent/'references')
         reporter = runpy.run_path(str(scripts/'astra_reply.py'))['CaseReporter']
         def draft():
             return reporter.for_parent(h.data.parent,tid)
         def authorize(value, project=pid):
-            registry['architectProfile']['piProjects'][tid].update(directMain=value, projectId=project)
+            registry['architectProfile']['piProjects'][tid].update(directMain=value, projectId=project,
+                mainOrigin=str(remote) if value else None)
             (support/'registry.json').write_text(json.dumps(registry))
         self.authorize = authorize
-        authorize(False)  # A matching remote alone isn't permission.
-        env = dict(QQ_PI_PROJECT_NAME='cgx', QQ_PI_PROJECT_ID=pid, QQ_PI_EFFORT=h.effort, QQ_PI_WORKSPACE='1')
+        authorize(False)
         launch = h.work/'tools/pi/pi-architect'
-        settings['providerInstances']['piProject-cgx'] = dict(driver='pi',displayName='Synthetic Project',enabled=True,
-            config=dict(binaryPath=str(launch),launchArgs=''),
-            environment=[dict(name=k,value=v,sensitive=False) for k,v in env.items()])
-        (h.data/'settings.json').write_text(json.dumps(settings))
-        h.restart(drained=True)
         def send(*args):
             h.run(h.node,h.src/'send.mjs',h.binary,str(h.port),tid,*args)
         def complete(total):
@@ -366,12 +459,15 @@ exec /usr/bin/git "$@"
         source = h.home/('original-' + codex)
         saved = source.read_bytes()
         assert draft().draft_checks == ['WORDS-SHARED','ADVISOR-ONLY']
+        env = self.register(h, pid, send, Path(workflows_session))
+        assert native() == codex and source.read_bytes() == saved
         send('--project-switch','piProject-cgx',h.effort)
         turn('AGREED-DECISION',4)
         original = Path(native())
         assert original.parent == self.storage/'sessions'/hashlib.sha256(tid.encode()).hexdigest()
         assert draft().draft_checks == ['WORDS-SHARED','ADVISOR-ONLY'] and not (h.home/'wrong-sessions').exists()
-        authorize(True)
+        if not self.status_only:
+            authorize(True)
         h.restart(drained=True)
         turn('Apply the decision.',5)
         assert Path(native()) == original
@@ -381,17 +477,23 @@ exec /usr/bin/git "$@"
         complete(7)  # automatic delivery after the correction turn ended
         assert not (repo/'stale').exists() and not (h.home/'commit-attempt').exists()
         head = self.git('rev-parse','HEAD')
-        assert head == h.run('git','-C',remote,'rev-parse','main') and self.git('rev-parse','HEAD^') == self.start
-        assert self.git('diff','--name-only','HEAD^','HEAD') == 'data.txt\nface.txt\n'
-        assert self.git('show','HEAD:face.txt') == self.face and not self.git('log','-1','--format=%B').count('Workflow-Record')
-        patch_size = len(self.git('diff','HEAD^','HEAD').encode())
-        assert patch_size >= 274754 and (repo/'outside.txt').read_text() == 'outside scope'
-        packets = list(map(json.loads,(h.home/'reviewed').read_text().splitlines()))
-        assert 'use from hand' in packets[0]['draft'] and 'Timing still open' in packets[-1]['draft']
-        assert self.face == self.git('show','HEAD:face.txt') and all(self.face in packets[i]['draft'] for i in (1,-1,-2))
-        assert not any(any(tag in p['draft'] for tag in ('Changed after review.', 'diff --git', 'LARGE-DATA-')) for p in packets)
-        print('PASS: private reply and finish consultations, exact face and prompt, lead disagrees; one commit,',
-              patch_size, 'patch bytes kept out of inference')
+        if self.status_only:
+            assert head == self.start and not self.pushes.exists()
+            assert self.face in (h.home/'reviewed').read_text().replace('\\n','\n')
+            self.host('remove-drained',self.pin,deny='still references')
+            print('PASS: independent consultation and status-only Git after scoped enrollment; no active removal')
+        else:
+            assert head == h.run('git','-C',remote,'rev-parse','main') and self.git('rev-parse','HEAD^') == self.start
+            assert self.git('diff','--name-only','HEAD^','HEAD') == 'data.txt\nface.txt\n'
+            assert self.git('show','HEAD:face.txt') == self.face and not self.git('log','-1','--format=%B').count('Workflow-Record')
+            patch_size = len(self.git('diff','HEAD^','HEAD').encode())
+            assert patch_size >= 274754 and (repo/'outside.txt').read_text() == 'outside scope'
+            packets = list(map(json.loads,(h.home/'reviewed').read_text().splitlines()))
+            assert 'use from hand' in packets[0]['draft'] and 'Timing still open' in packets[-1]['draft']
+            assert self.face == self.git('show','HEAD:face.txt') and all(self.face in packets[i]['draft'] for i in (1,-1,-2))
+            assert not any(any(tag in p['draft'] for tag in ('Changed after review.', 'diff --git', 'LARGE-DATA-')) for p in packets)
+            print('PASS: private reply and finish consultations, exact face and prompt, lead disagrees; one commit,',
+                  patch_size, 'patch bytes kept out of inference')
         assert not (h.base/'requests'/self.request).exists()
         assert 'RESULTS-LEAD' not in (self.receipt.parent/'snapshot').read_text()
         assert 'SKILL-BODY' not in (self.receipt.parent/'snapshot').read_text()
@@ -456,6 +558,7 @@ exec /usr/bin/git "$@"
         denied(h.work,env,None,'wrong checkout')
         denied(repo,{**env,'QQ_PI_PROJECT_ID':(h.home/'id').read_text()},None,'permission mismatch')
         denied(repo,{**env,'QQ_PI_WORKSPACE':'0'},None,'unsupported project role')
+        denied(repo,{**env,'QQ_PI_PROJECT_PIN':'f'*64},None,'seat or instructions changed')
         other = 'xhigh' if h.effort == 'high' else 'high'
         denied(repo,{**env,'QQ_PI_EFFORT':other},original,'project effort mismatch')
         foreign_copy = original.with_name('foreign.jsonl')
@@ -474,4 +577,4 @@ exec /usr/bin/git "$@"
         registry['seats'].clear()
         (support/'registry.json').write_text(json.dumps(registry))
         denied(repo,env,original,'enrolled project architect')
-        print('PASS: wrong project, checkout, effort, role, environment, seat, session, grant and signed receipt refused')
+        print('PASS: wrong project, checkout, effort, role, environment, seat, session and registration pin refused')
