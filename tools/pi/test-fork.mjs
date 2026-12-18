@@ -1,12 +1,11 @@
 // Real Pi tools, hooks, grants, serializer, SSE adapter and HTTP headers.
-// T3 and Responses endpoints are local fixtures. No router or launcher.
+// Script T3, the credential socket and the Responses endpoint, never launch.
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
-import {existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
+import {existsSync,mkdirSync,readFileSync,unlinkSync,writeFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {zstdDecompressSync} from 'node:zlib';
 import {createAgentSession,DefaultResourceLoader,ModelRuntime,SessionManager,SettingsManager} from '@earendil-works/pi-coding-agent';
-import {builtinProviders} from '@earendil-works/pi-ai/providers/all';
 import primary from './t3-controls.ts';
 import {Handoff,hash,instance,model} from './handoff.ts';
 for (const p of ['net','child','addons']) assert.equal(process.permission.has(p),false);
@@ -18,7 +17,8 @@ const selection={instanceId:instance,model,options:[{id:'thinking',value:'xhigh'
 const speed=home+'/.local/state/codex-route/pi-fast';
 for(const dir of ['userdata','caches','workflow-support'])mkdirSync(host+'/'+dir,{recursive:true});
 mkdirSync(speed,{recursive:true,mode:0o700});
-writeFileSync(speed+'/'+createHash('sha256').update(project+'\0'+actor).digest('hex'),'',{mode:0o600});
+const fast=speed+'/'+createHash('sha256').update(project+'\0'+actor).digest('hex');
+writeFileSync(fast,'',{mode:0o600});
 process.chdir(root);
 Object.assign(env,{QQ_PI_PROJECT_ID:project,QQ_PI_WORKSPACE:'1',T3CODE_THREAD_ID:actor,T3_PI_MCP_EXTENSION_PATH:ext,T3_PI_RUNTIME_MODE:'full-access'});
 writeFileSync('example.txt','real read result');
@@ -42,6 +42,8 @@ function bind(id,manager,extra={}){
 bind(actor,lead);
 const jobs=[],bridge='mcp__t3-code__',calls=[];
 writeFileSync(ext,`export default function(pi){
+  // T3 may shallow-copy the top-level request when projecting a tier.
+  pi.on('before_provider_request',({payload})=>({...payload}));
   pi.on('before_agent_start',e=>{
     if(e.systemPromptOptions.forceSystemPrompt!==undefined)return {systemPrompt:e.systemPrompt+' BRIDGE'};
     e.systemPromptOptions.sections.t3_code_orchestration='BRIDGE';
@@ -75,35 +77,69 @@ globalThis.hostCall=(name,args)=>{
   jobs.push({id,manager,store:new Handoff(args.clientRequestId.slice(8,44))});
   return {model,providerInstanceId:instance,options:selection.options,taskId,childNodeId:taskId,childThreadId:id};
 };
-const [provider,id]=model.split('/'),builtin=builtinProviders().find(p=>p.id===provider);
+const [provider,id]=model.split('/');
 const runtime=await ModelRuntime.create({modelsPath:null,refreshOnCreate:false});
 const apiKey=`a.${Buffer.from(json({'https://api.openai.com/auth':{chatgpt_account_id:'synthetic'}})).toString('base64url')}.b`;
+// Load the router separately as in Pi. Mock only its private credential socket.
+const probe=home+'/probe.ts';
+writeFileSync(probe,readFileSync(home+'/codex-route.ts','utf8')
+  .replace(/function lookup\([\s\S]*?\n}/,'const lookup = globalThis.fixtureLookup;'));
+globalThis.fixtureLookup=async (_mode,_signal,old)=>({token:old?apiKey+'2':apiKey,account:'synthetic'});
+const loader=new DefaultResourceLoader({cwd:root,agentDir:env.PI_CODING_AGENT_DIR,noExtensions:true,
+  noSkills:true,noPromptTemplates:true,noThemes:true,noContextFiles:true,additionalExtensionPaths:[probe]});
+await loader.reload();
+assert.deepEqual(loader.getExtensions().errors,[]);
+const adapter=loader.getExtensions().runtime.pendingNativeProviderRegistrations.find(r=>r.provider.id===provider).provider;
 const text=t=>({type:'message',role:'assistant',id:'msg_'+randomUUID(),status:'completed',content:[{type:'output_text',text:t,annotations:[]}]});
 const call=(name,args={})=>({type:'function_call',id:'fc_'+randomUUID(),call_id:'call_'+randomUUID(),status:'completed',name,arguments:json(args)});
 const dispatch=constraints=>call('execute',{task:'Inspect local state',constraints});
-let script,packets,manager;
+let script,packets,manager,summary,retry,fetches=0;
 runtime.registerProvider(provider,{api:'openai-codex-responses',apiKey,baseUrl:'https://chatgpt.com/backend-api',
   models:[{...runtime.getModel(provider,id),contextWindow:128000,maxTokens:5000}],streamSimple(m,context,options){
-    return builtin.streamSimple(m,context,{...options,apiKey,transport:'sse',maxRetries:0,fetch:async(_url,init)=>{
-      const p=JSON.parse(typeof init.body==='string'?init.body:zstdDecompressSync(init.body).toString());
-      const h=new Headers(init.headers),sid=manager.getSessionId();
-      const summary=options.cacheRetention==='none';
-      assert.equal(h.get('session-id'),summary?null:sid);assert.equal(h.get('x-client-request-id'),summary?null:sid);
-      if(!summary){
-        const active=!env.QQ_PI_REQUEST || p.prompt_cache_key===lead.getSessionId() || json(p).includes('Clean worker summary');
-        assert.equal(p.service_tier,active?'priority':undefined);assert.equal(p.reasoning.effort,'xhigh');
-      }
-      packets.push(p);
-      let action=summary ? text('Clean worker summary') : script.shift();assert.ok(action,'unexpected inference');
-      if(typeof action==='function')action=await action();
-      const output=[action].flat(),rid='resp_'+randomUUID();
-      const usage={input_tokens:action.forceCut?120000:20,output_tokens:5,total_tokens:action.forceCut?120005:25};
-      const events=[{type:'response.created',response:{id:rid}},...output.map((item,output_index)=>({type:'response.output_item.done',output_index,item})),
-        {type:'response.completed',response:{status:'completed',id:rid,output,usage}}];
-      return new Response(events.map(e=>'data: '+json(e)+'\n\n').join(''),{headers:{'content-type':'text/event-stream'}});
-    }});
+    summary=options.cacheRetention==='none';
+    return adapter.streamSimple(m,context,options);
   }
 });
+globalThis.fetch=async(url,init)=>{
+  fetches++;
+  assert.equal(url,'https://chatgpt.com/backend-api/codex/responses');assert.equal(init.redirect,'error');
+  const p=JSON.parse(typeof init.body==='string'?init.body:zstdDecompressSync(init.body).toString());
+  const h=new Headers(init.headers),sid=manager.getSessionId(),parent=lead.getSessionId();
+  const fork=!!env.QQ_PI_REQUEST && p.prompt_cache_key===parent;
+  assert.equal(h.get('session-id'),summary?null:p.prompt_cache_key,'Codex cache affinity');
+  assert.equal(h.get('x-client-request-id'),summary?null:sid);
+  assert.equal(h.get('thread-id'),fork?sid:null);
+  assert.equal(h.get('session_id'),null);assert.equal(h.get('x-codex-turn-state'),null);
+  assert.equal(h.get('chatgpt-account-id'),'synthetic');assert.equal(h.get('originator'),'pi');
+  assert.equal(p.previous_response_id,undefined);assert.equal(p.store,false);
+  if(fork){
+    assert.notEqual(sid,parent);
+    const meta=json({session_id:sid,thread_id:sid,forked_from_thread_id:parent});
+    assert.deepEqual(p.client_metadata,{session_id:sid,thread_id:sid,'x-codex-turn-metadata':meta});
+    assert.equal(h.get('x-codex-turn-metadata'),meta);
+  }else{
+    assert.equal(p.client_metadata,undefined);assert.equal(h.get('x-codex-turn-metadata'),null);
+    assert.equal(p.prompt_cache_key,summary?undefined:sid);
+  }
+  if(!summary){
+    const active=existsSync(fast) && (!env.QQ_PI_REQUEST || fork || json(p).includes('Clean worker summary'));
+    assert.equal(p.service_tier,active?'priority':undefined);assert.equal(p.reasoning.effort,'xhigh');
+    assert.equal(h.get('x-codex-routing-hint'),active?`model=${id};tier=priority`:null);
+  }
+  if(fork && packets.length===0 && manager===jobs[0].manager){
+    if(!retry){retry=p;return new Response(null,{status:401});}
+    assert.deepEqual(p,retry);assert.equal(h.get('authorization'),'Bearer '+apiKey+'2');
+  }
+  packets.push(p);
+  let action=summary ? text('Clean worker summary') : script.shift();assert.ok(action,'unexpected inference');
+  if(typeof action==='function')action=await action();
+  const output=[action].flat(),rid='resp_'+randomUUID();
+  const usage={input_tokens:action.forceCut?120000:20,output_tokens:5,total_tokens:action.forceCut?120005:25};
+  if(fork && packets.length===1 && !jobs[2])usage.input_tokens_details={cached_tokens:manager===jobs[0].manager?4:0};
+  const events=[{type:'response.created',response:{id:rid}},...output.map((item,output_index)=>({type:'response.output_item.done',output_index,item})),
+    {type:'response.completed',response:{status:'completed',id:rid,output,usage}}];
+  return new Response(events.map(e=>'data: '+json(e)+'\n\n').join(''),{headers:{'content-type':'text/event-stream'}});
+};
 async function open(sessionManager){
   const settingsManager=SettingsManager.inMemory({retry:{enabled:false},compaction:{enabled:false}});
   const resourceLoader=new DefaultResourceLoader({cwd:root,agentDir:env.PI_CODING_AGENT_DIR,settingsManager,noExtensions:true,
@@ -173,7 +209,9 @@ for(const [i,origin] of [one[1],two[0]].entries()){
     await session.prompt('Update\n\n'+message,{source:'rpc',streamingBehavior:'steer'});
     return text('Superseded.');
   };
+  if(i)unlinkSync(fast);
   const result=await child(job,[...(i?[steer,call('write',{path:'permitted',content:'only writer'})]:[]),read(),text('Checked the example.')]);
+  if(i)writeFileSync(fast,'',{mode:0o600});
   const first=result[0];assert.equal(first.prompt_cache_key,lead.getSessionId());
   const n=first.input.findIndex((m,k)=>json(m)!==json(origin.input[k]));
   assert.ok(n>=5);assert.equal(first.input[n].role,'developer');
@@ -193,8 +231,10 @@ for(const [i,origin] of [one[1],two[0]].entries()){
   assert.deepEqual(readFileSync(job.store.dir+'/snapshot'),original);
   assert.match(json(result.at(-1)),/real read result/);stable(result);
   assert.ok(job.store.read('result-'+i).receipt.digest);assert.equal(job.store.read('prefix').session,job.manager.getSessionId());
+  assert.deepEqual(job.store.read('affinity'),{v:1,session:job.manager.getSessionId(),cached:i?0:4});
   console.log(`Shared initial ${n} complete input items, ${Buffer.byteLength(json(first.input.slice(0,n)))} serialized bytes; first difference: ${first.input[n].role}.`);
 }
+assert.ok(retry);
 assert.ok(readFileSync(lead.getSessionFile(),'utf8').includes('PRIVATE_result'));
 const deny=call('write',{path:'forbidden',content:'should not run'});
 const blocked=await ask('Try unavailable tools',deny,call(bridge+'delegate_task'),call('execute_outcome'),text('Denied.'));
@@ -211,6 +251,7 @@ assert.ok(packetsAtCut.some(p=>p.prompt_cache_key===undefined));
 assert.equal(packetsAtCut.at(-1).prompt_cache_key,cut.manager.getSessionId());
 assert.ok(!json(packetsAtCut.at(-1)).includes(long));assert.match(json(packetsAtCut.at(-1)),/Clean worker summary/);
 assert.ok(cut.store.read('result-0').receipt.digest);
+assert.deepEqual(cut.store.read('affinity'),{v:1,session:cut.manager.getSessionId(),cached:null});
 const inactive=jobs[3];
 const bad=await child(inactive,[[deny,dispatch('read-only'),call(bridge+'delegate_task'),call('unknown')],text('Refused.')]);
 assert.equal(bad[0].prompt_cache_key,lead.getSessionId());
@@ -220,6 +261,7 @@ const forged=jobs[4];forged.invalid=true;
 const tamper=forged.store.dir+'/snapshot';writeFileSync(tamper,readFileSync(tamper,'utf8').replace('Do not deploy.','Deploy now.'));
 const rejected=await child(forged,[deny,text('Refused.')]);
 assert.equal(rejected[0].prompt_cache_key,forged.manager.getSessionId());
+assert.ok(!existsSync(forged.store.dir+'/affinity'));
 assert.doesNotMatch(json(rejected),/Long safe dialogue|Inspect local state|Deploy now/);
 assert.ok(!existsSync('forbidden'));
 const stale=jobs[5];
@@ -251,3 +293,33 @@ assert.doesNotMatch(json(cold),/Long safe dialogue/);assert.match(json(cold),/Cl
 assert.ok(!cold.input[0].tools.some(t=>t.name==='read'));
 console.log('Real parent journal reopened without private prefix; short post-cut epoch returned to native declarations.');
 parent.dispose();db.close();
+
+// Conflict between the verified fork and either Pi's request or final
+// headers must never silently reroute an inference. No HTTP sent here.
+const before=fetches;
+const session=jobs[0].manager.getSessionId(),parentId=lead.getSessionId();
+env.T3CODE_THREAD_ID=jobs[0].id;env.QQ_PI_REQUEST=jobs[0].store.id;
+for(const [extra,headers,patch] of [
+  [{previous_response_id:'old'}],[{conversation:'parent'}],[{store:true}],
+  [{client_metadata:{session_id:parentId}}],[{prompt_cache_key:parentId}],
+  [{},{'session_id':parentId}],[{},{'thread-id':parentId}],[{},{'x-codex-turn-state':'old'}],
+  [{},{'conversation-id':parentId}],[{},{'x-codex-parent-thread-id':parentId}],
+  [{},{'x-codex-turn-metadata':'old'}],[{},{},{session:parentId}],
+  [{},{},{request:randomUUID()}],[{},{},{parent:session}],[{},{},{parent:'invalid'}],
+]){
+  const result=await adapter.streamSimple(runtime.getModel(provider,id),{messages:[{role:'user',content:'Fixture',timestamp:0}]},{
+    sessionId:session,headers,onPayload:p=>({...p,...extra,input:Object.defineProperty(p.input,Symbol.for('qq.pi.codex.fork'),
+      {value:{request:env.QQ_PI_REQUEST,session,parent:parentId,...patch}})}),
+  }).result();
+  assert.equal(result.stopReason,'error');assert.match(result.errorMessage,/Codex fork identity mismatch/);
+  assert.equal(fetches,before);
+}
+const stop=new AbortController();
+const cancelled=await adapter.streamSimple(runtime.getModel(provider,id),{messages:[{role:'user',content:'Fixture',timestamp:0}]},{
+  sessionId:session,signal:stop.signal,onPayload:p=>{
+    Object.defineProperty(p.input,Symbol.for('qq.pi.codex.fork'),{value:{request:env.QQ_PI_REQUEST,session,parent:parentId}});
+    stop.abort();return p;
+  },
+}).result();
+assert.equal(cancelled.stopReason,'aborted');assert.equal(fetches,before);
+console.log('Codex fork affinity: distinct thread/request IDs, Fast + Standard, 401, raw counters, cancellation and conflicting identity checks passed.');

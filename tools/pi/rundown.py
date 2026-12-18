@@ -263,6 +263,24 @@ def cache_sample(path, session, *, parent=False):
     return samples
 
 
+def affinity_sample(folder, session, samples):
+    # Only a completed fork transport corroborated by the first native
+    # response. Never promote a retry or infer a hit from the prefix alone.
+    if not samples or not isinstance(samples[0], tuple):
+        return
+    _, read, _ = samples[0]
+    record = signed(folder, 'affinity')
+    if not isinstance(record, dict):
+        return
+    cached = record.get('cached')
+    if record != {'v':1, 'session':session, 'cached':cached}:
+        return
+    if cached is None and read == 0:
+        return 'unknown'
+    if type(cached) is int and cached == read:
+        return 'positive' if read else 'zero'
+
+
 def cache_report(items):
     primary = os.environ.get('QQ_PI_SESSION_FILE')
     grants = [item for item in items if (g := item['grant']) and g['parentFile'] == primary
@@ -270,7 +288,7 @@ def cache_report(items):
     if not grants:
         return []
     groups, skipped, seen = defaultdict(list), Counter(), set()
-    shared = 0
+    shared, affinity = 0, Counter()
     for item in [None, *grants]:
         try:
             if item is None:
@@ -284,8 +302,11 @@ def cache_report(items):
                 samples = cache_sample(Path(item['journal']), session)
                 seen.add(session)
                 try:
-                    if signed(PI/'requests'/g['request'], 'prefix') == {'v':1, 'session':session}:
+                    folder = PI/'requests'/g['request']
+                    if signed(folder, 'prefix') == {'v':1, 'session':session}:
                         shared += 1
+                        if result := affinity_sample(folder, session, samples):
+                            affinity[result] += 1
                 except (OSError, ValueError, TypeError):
                     pass
         except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
@@ -303,6 +324,9 @@ def cache_report(items):
              'Positive/valid replies; zero may be unreported. No source attribution.']
     if shared:
         lines.append(f'Shared prefix prepared: {shared}. Not proof of cache reuse.')
+    if affinity:
+        lines.append(f'Fork affinity sent · first cached tokens: {affinity["positive"]} positive, '
+                     f'{affinity["zero"]} explicit zero, {affinity["unknown"]} unreported.')
     for name in ('first','later','after cut','parent'):
         if group := groups[name]:
             reads, prompts = zip(*group)

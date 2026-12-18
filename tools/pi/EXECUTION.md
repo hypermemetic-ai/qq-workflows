@@ -76,9 +76,12 @@ Positive counts are replies reporting cache reads. The token share is
 `sum(cacheRead) / sum(input + cacheRead + cacheWrite)` (Pi 1.10 excludes
 cached tokens from `input`). Zero can mean unreported; the remainder does
 not measure billing. A read doesn't identify which request warmed it.
-`Shared prefix prepared` counts matching signed first-request witnesses for
-those workers, not cache hits. Compare first-response reads and total uncached
-input, not the flag alone. No provider calls, account reads or recurring scans.
+`Shared prefix prepared` counts matching signed first-request witnesses,
+not cache hits. `Fork affinity sent` counts the subset with a matching signed
+transport observation. It distinguishes positive, explicitly zero and absent
+raw cache counters before Pi defaults them to zero. Compare first-response
+reads and total uncached input, not the flags alone. No provider calls,
+account reads or recurring scans.
 
 New Workflows `t3_thread_read` results omit workspace settings, counts of runs
 and items, and redundant or null metadata. A local item's omitted source is
@@ -338,9 +341,10 @@ Declarations are **not** availability. Only the native active tools, scoped
 hooks, current grant and verified seat can authorize a call. The architect
 signs the exact serialized head digest and public schemas in the existing
 snapshot. A claimed worker compares complete input items from its own
-scoped dialogue before changing only its provider cache-routing hint to
-match the parent. Neither the session nor HTTP identity changes. Earlier
-findings stay outside the prefix and keep the same inspection exclusions.
+scoped dialogue. Only that verified input can request [Codex fork cache
+affinity](RUNTIME.md#fork-cache-affinity). The child keeps its own native
+session, thread and request identity. Earlier findings stay outside the
+prefix and keep the same inspection exclusions.
 Private reports, other projects, old parents and unmatched requests keep
 their ordinary projection. A worker cut restores its own key. Lost authority
 is a denial, not permission to retry with different tools.

@@ -50,6 +50,27 @@ test live auth.
 `openai-codex/gpt-6.3-astra` starts at xhigh. `QQ_PI_EFFORT` and T3’s RPC
 selection control thinking effort, not speed.
 
+## Fork cache affinity
+
+Pi 1.10 sets `session-id` from its native session **after** payload hooks.
+Changing just `prompt_cache_key` leaves a different affinity header. Follow
+[Codex's ephemeral fork contract](https://github.com/openai/codex/blob/rust-v0.177.1/codex-rs/core/tests/suite/prompt_cache_key.rs#L194-L256):
+`prompt_cache_key` and the Responses [`session-id` affinity header](https://github.com/openai/codex/blob/rust-v0.177.1/codex-rs/core/src/client.rs#L808-L839)
+use the signed parent's Pi ID. The child's Pi ID stays in `thread-id`,
+`x-client-request-id` and turn metadata. Each process authenticates through
+the same selector. No credentials, server state or sockets pass between them.
+
+Only a [verified shared prefix](EXECUTION.md#workflows-shared-prefix) carries
+the non-serializable marker on its input array. The route checks Pi's own
+key and generated headers before applying the pair, including on 401 retry.
+An unmarked request never changes affinity. A conflicting identity on a marked
+request stops before transmission. The first completed fork response records
+only a signed child session binding and raw cached-token count (null if absent)
+in the existing private request directory. Check `work_history` for actual
+reads; the offline transport test `bash tools/pi/test-execution.sh fork`
+does not demonstrate live reuse. A parent already producing signed prefix
+witnesses needs no reload for new workers to use this route.
+
 ## Workflows compaction pilot (off by default)
 
 [precompute.ts](precompute.ts) recognizes only the verified Workflows root’s
