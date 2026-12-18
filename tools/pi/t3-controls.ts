@@ -9,7 +9,7 @@ import { Type } from "typebox";
 import controls, { workHistory } from "./controls.ts";
 import background, { internal } from "./background.ts";
 import worker from "./worker.ts";
-import { mailTool, projectCheckout, projectName, reviewTool, threadRead, trustedWorkspace } from "./execution.ts";
+import { historyTool, mailTool, projectCheckout, projectName, reviewTool, threadRead, trustedWorkspace } from "./execution.ts";
 import { hash, instance, model, requireOk, route, thread, type Grant } from "./handoff.ts";
 import { mailbox, type Directory } from "./mail.ts";
 
@@ -248,9 +248,11 @@ export default async function primary(pi: ExtensionAPI) {
   const seat = !projectName && process.env.QQ_PI_PROJECT_ID === workflows ? prefixSeat : undefined;
   if (request) worker(pi, request, guidance, seat);
   else {
-    const tools = guidance === undefined ? [...names, ...workHistory(pi)] :
+    const history = seat && home === join(homedir(), ".t3");
+    const tools = guidance === undefined ? [...names, ...(history ? [historyTool] : [])] :
       ["skill", threadRead, ...(process.env.QQ_PI_REVIEW ? [reviewTool] : [])];
     background(pi, [...tools, mailTool], seat);
+    if (history) workHistory(pi, seat);
     if (guidance !== undefined) projectContext(pi, guidance);
     mailbox(pi, bindMail);
     controls(pi);

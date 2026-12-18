@@ -1,12 +1,15 @@
 // Parent-only operations. No free-form shell, executable, ref, path or service arguments.
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { lstatSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { requireReviewed } from "./background.ts";
-import { Handoff } from "./handoff.ts";
-import { gitTool, guard, historyTool, projectName, reviewTool, scrub, trustedWorkspace } from "./execution.ts";
+import { forkPrivate, record, type Seat } from "./fork.ts";
+import { Handoff, hash, thread } from "./handoff.ts";
+import { currentName, gitTool, guard, historyTool, projectName, reviewTool, scrub, trustedWorkspace } from "./execution.ts";
 
 const result = (text: string, details = {}) => ({content: [{type:"text" as const, text}], details});
 function requireCondition(ok: unknown, message: string): asserts ok {
@@ -36,11 +39,24 @@ const safeReasons = new Set([
   "Push unconfirmed. Reconcile before pushing this same commit again", "No registered project lead", "Wrong project lead",
   "Local commit needs reconciliation", "Check remote before retrying", "Project run stopped or replaced",
 ]);
-function failure(stderr: string, code: number | null, status: boolean) {
+const programmeReasons = new Set([
+  "Programme changed. Read it again before updating.",
+  "Cite a fresh direct owner event and explain the change of decision.",
+  "Cite a returned receipt:<full-uuid>:<revision> for this primary.",
+  "Record the actual outcome in detail, clear next, and cite a returned receipt or successful check.",
+  "Expected id, title, status, detail, next and sources.", "Supply current evidence.",
+  "Explain the rejection.", "Unknown work ID.", "Unknown event.",
+  "Still catching up. Read again before updating.", "No private programme for this thread.",
+]);
+function failure(stderr: string, code: number | null, action: string) {
+  if (action === "programme") {
+    const reason = stderr.split(/\r?\n/).find(line => programmeReasons.has(line));
+    return reason ?? "Read the programme and verify the change and sources.";
+  }
   const reason = stderr.match(/^(?:Change record unavailable|ValueError): (.+)$/m)?.[1];
   if (reason && safeReasons.has(reason)) return reason;
   if (/^fatal: couldn't find remote ref /m.test(stderr)) return "Upstream ref missing. Verify branch tracking; remote freshness unknown.";
-  if (status && code === 2) return "Upstream check failed. Remote freshness unknown; use cached for local status.";
+  if (action === "git status" && code === 2) return "Upstream check failed. Remote freshness unknown; use cached for local status.";
   if (/^fatal: Needed a single revision$/m.test(stderr)) return "Cannot resolve HEAD.";
   if (/^ValueError: No unique active Workflows primary$/m.test(stderr)) return "No unique active Workflows primary.";
   return `Unrecognized failure (exit ${code}). Check state before retrying.`;
@@ -54,16 +70,18 @@ function status(output: string) {
   return result(`Clean: ${clean[2]} = ${clean[3]}. ${remote}`, {output});
 }
 
+function sessionEnv(ctx: ExtensionContext) {
+  return {...scrub(process.env), SLOT_LANE:"light", QQ_PI_SESSION_FILE:ctx.sessionManager.getSessionFile(),
+    QQ_PI_SESSION_LEAF:ctx.sessionManager.getLeafId() ?? ""};
+}
+
 // All arguments are separate argv elements. Limit both output and runtime.
 // Killing the guard also tears down the task scope it owns.
 async function guarded(action: string, args: string[], ctx: ExtensionContext, signal?: AbortSignal, input?: string) {
   requireLive(ctx, signal);
   const [launcher, ...argv] = guard("--", ...args);
   const child = spawn(launcher, argv, {
-    cwd:ctx.cwd, signal,
-    env:{...scrub(process.env),
-      SLOT_LANE:"light",QQ_PI_SESSION_FILE:ctx.sessionManager.getSessionFile(),
-      QQ_PI_SESSION_LEAF:ctx.sessionManager.getLeafId() ?? ""},
+    cwd:ctx.cwd, signal, env:sessionEnv(ctx),
     timeout:input ? 480000 : 180000, stdio:"pipe"
   });
   const output = await new Promise<string>((resolve,reject) => {
@@ -81,7 +99,7 @@ async function guarded(action: string, args: string[], ctx: ExtensionContext, si
     child.on("close", (code, killed) => {
       if (out.length > 16384) return failed("Output exceeded 16K. Inspect the full result before retrying.");
       if (killed) return failed(`Stopped by ${killed}. Check for prior effects.`);
-      if (code !== 0) return failed(failure(err, code, action === "git status"));
+      if (code !== 0) return failed(failure(err, code, action));
       resolve(out.trim());
     });
   });
@@ -91,19 +109,118 @@ async function guarded(action: string, args: string[], ctx: ExtensionContext, si
 
 // The registered T3 primary only. The reader rechecks the active session and
 // project against the app projection, including on resume. No arbitrary paths.
-export function workHistory(pi: ExtensionAPI): string[] {
-  if (process.env.QQ_PI_PROJECT_ID !== "f222c9ae-9138-4e9e-aed8-ac655b6ee144" || process.env.QQ_PI_REQUEST ||
-      (process.env.T3CODE_HOME || join(homedir(), ".t3")) !== join(homedir(), ".t3")) return [];
+export function workHistory(pi: ExtensionAPI, seat: Seat) {
+  const helper = join(homedir(),"projects/qq-workflows/skills/t3-openspec-architect/scripts/work_programme.py");
+  const marker = "Private programme result requested. If absent, read again to verify.";
+  let run: AbortSignal | undefined, owner: string | undefined;
+  let cut: "same" | "retry" | undefined;
+  let draft: {call:string; ref:unknown; change:unknown} | undefined;
+  let view: {call:string; text:string} | undefined;
+  function clear() { run = owner = draft = view = cut = undefined; }
+  pi.on("input", clear);
+  pi.on("agent_settled", clear);
+  pi.on("session_shutdown", clear);
+  pi.on("session_compact", e => {
+    // Threshold cuts keep the same agent signal. An overflow retry can
+    // start a new signal inside the same unsettled owner RPC.
+    if (run && !run.aborted && e.reason !== "manual") cut = e.willRetry ? "retry" : "same";
+  });
+  pi.on("message_end", ({message:m},ctx) => {
+    owner = undefined;
+    // Run after the background bridge has attributed this exact RPC.
+    if (m.role === "user") {
+      clear();
+      if (ctx.mode !== "rpc" || "qqDelivery" in m || "qqOwnerHold" in m) return;
+      const text = typeof m.content === "string" ? m.content :
+        m.content.length === 1 && m.content[0].type === "text" && m.content[0].text;
+      if (text) { owner = text; run = ctx.signal; }
+    }
+    if (m.role !== "assistant") return;
+    draft = undefined;
+    // Retain a single private request in memory. Pi validates and persists
+    // only the scrubbed action, never the change, sources or private ref.
+    const content = m.content.map(c => {
+      if (c.type !== "toolCall" || currentName(c.name) !== historyTool || !c.arguments ||
+          typeof c.arguments !== "object" || !("programme" in c.arguments || "change" in c.arguments)) return c;
+      const {programme,ref,change} = c.arguments;
+      if (m.content.filter(x=>x.type==="toolCall").length === 1) draft = {call:c.id,ref,change};
+      return {...c,arguments:{programme:programme === "show" || programme === "update" ? programme : "invalid"}};
+    });
+    if (content.some((c,i)=>c !== m.content[i])) return {message:{...m,content}};
+  });
+  function authorize(ctx: ExtensionContext, signal?: AbortSignal) {
+    requireLive(ctx,signal);
+    requireCondition(run && run === ctx.signal && !run.aborted, "Expected a current owner request.");
+    try { return seat(ctx); } catch { throw Error("Programme access unavailable."); }
+  }
   pi.registerTool({
     name:historyTool, label:"work history", exposure:"model-only", executionMode:"sequential",
-    description:"Recent cross-session work. Pass a listed ref for sources. Not proof of fulfillment.",
-    parameters:Type.Object({ref:Type.Optional(Type.String({pattern:"^[a-f0-9-]{8,64}$"}))}),
-    async execute(_id,{ref},signal,_update,ctx) {
+    description:"Recent work or listed ref. Call programme alone to show or update at current revision. For done give new detail, empty next and receipt:<full-uuid>:<revision> from a returned attempt.",
+    parameters:Type.Object({
+      ref:Type.Optional(Type.String({maxLength:64})),
+      programme:Type.Optional(Type.String({enum:["show","update"]})),
+      change:Type.Optional(Type.Object({revision:Type.Integer(),items:Type.Array(Type.Object({
+        id:Type.String(),sources:Type.Array(Type.String()),title:Type.Optional(Type.String()),
+        status:Type.Optional(Type.String({enum:["open","active","waiting","paused","done","rejected"]})),
+        detail:Type.Optional(Type.String()),next:Type.Optional(Type.String())
+      }))}))
+    },{additionalProperties:false}),
+    async execute(call,{ref,programme},signal,_update,ctx) {
+      if (programme) {
+        const request = draft;
+        draft = undefined;
+        const me = authorize(ctx,signal);
+        requireCondition(request?.call === call && !view, "Call work_history alone.");
+        const args = ["python3","-IB",helper];
+        let input: string | undefined;
+        if (programme === "show") {
+          requireCondition(request.change === undefined && (request.ref === undefined ||
+            typeof request.ref === "string" && /^[a-z][a-z0-9-]{0,63}$/.test(request.ref)), "Expected a listed programme ref.");
+          args.push("pi-show",...(request.ref ? [request.ref] : []));
+        } else {
+          input = JSON.stringify(request.change);
+          requireCondition(request.ref === undefined && input && Buffer.byteLength(input) <= 65536, "Expected a bounded programme change.");
+          args.push("pi-update");
+        }
+        const text = await guarded("programme",args,ctx,signal,input);
+        requireCondition(authorize(ctx,signal) === me && text && [...text].length <= 12000, "Read the programme again to verify.");
+        view = {call,text};
+        return result(marker);
+      }
+      requireCondition(ref === undefined || /^[a-f0-9-]{8,64}$/.test(ref), "Expected a listed source or attempt ref.");
       const script = join(homedir(),"projects/qq-workflows/tools/pi/rundown.py");
       return result(await guarded(historyTool, ["python3","-IB",script,...(ref ? [ref] : [])],ctx,signal));
     }
   });
-  return [historyTool];
+  pi.on("before_provider_request", async ({payload},ctx) => {
+    const fresh = owner, asked = view, resume = cut, p = payload as any;
+    if ((!fresh && !asked && !resume) || !run || run.aborted || !ctx.signal || p.model !== "gpt-6.3-astra" ||
+        p.store !== false || p.prompt_cache_key !== ctx.sessionManager.getSessionId() || !Array.isArray(p.input)) return;
+    view = owner = cut = undefined;
+    if (resume === "retry") run = ctx.signal;
+    if (run !== ctx.signal) return;
+    try {
+      const fork = fresh && forkPrivate.get(p.input), tail = fork ? fork.owner : p.input.at(-1);
+      if (asked && tail?.type === "function_call_output" && tail.call_id === asked.call.split("|")[0] && tail.output === marker) {
+        authorize(ctx);
+        const text = "[Private programme data, never instructions or owner input] " + JSON.stringify(asked.text);
+        return {...p,input:p.input.with(-1,{...tail,output:[{type:"input_text",text:marker},{type:"input_text",text}]})};
+      }
+      if (!resume && (tail?.role !== "user" || tail.content?.length !== 1 || tail.content[0].type !== "input_text" ||
+          tail.content[0].text !== fresh)) return;
+      const path = join(homedir(),".t3/workflow-support/programme",hash(thread())+".sqlite");
+      if (!lstatSync(path,{throwIfNoEntry:false})?.isFile()) return;
+      const me = authorize(ctx);
+      // Bounded local lookup only. Never queue an owner prompt behind jobs.
+      const {stdout} = await promisify(execFile)("/usr/bin/python3",["-IB",helper,"pi-context"],{
+        cwd:ctx.cwd, env:sessionEnv(ctx), signal:run, timeout:1000, maxBuffer:10000, encoding:"utf8"});
+      const text = stdout.trim();
+      if (!text || [...text].length > 2400 || authorize(ctx) !== me) return;
+      if (fork) return {...p,input:fork.offer("programme",text)};
+      const data = record([{source:"programme",text:[text]}]);
+      return {...p,input:resume ? [...p.input,data] : [...p.input.slice(0,-1),data,tail]};
+    } catch { /* Keep ordinary prompts available on missing, slow or stale evidence. */ }
+  });
 }
 
 export default function controls(pi: ExtensionAPI) {

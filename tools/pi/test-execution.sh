@@ -11,6 +11,26 @@ ln -s "$mods" "$area/node_modules"
 cp "$(dirname "$0")"/{test-fork,test-handoff}.mjs "$area"
 mkdir "$area/fork"
 cp "$(dirname "$0")"/{codex-route,precompute}.ts "$area/fork"
+if [[ ${1:-} == programme ]]; then
+  # Already inside a job. Only this fixture can start the real local reader.
+  root="$area/fork/projects/qq-workflows"
+  mkdir -p "$root"/{.git,tools/pi,skills/t3-openspec-architect/scripts} "$area/fork"/{.git,.local/bin}
+  cp "$area/change_record.py" "$root/tools"
+  cp "$(dirname "$0")"/rundown.py "$root/tools/pi"
+  cp "$(dirname "$0")"/../../skills/t3-openspec-architect/scripts/work_programme.py "$root/skills/t3-openspec-architect/scripts"
+  cd "$area/fork"
+  cat > .local/bin/qq-job <<'SH'
+#!/bin/sh
+set -eu
+[ "$1" = -- ] && [ "$2" = python3 ] && [ "$3" = -IB ] && [ "$SLOT_LANE" = light ] &&
+  [ "$4" = "$HOME/projects/qq-workflows/skills/t3-openspec-architect/scripts/work_programme.py" ] || exit 125
+shift
+exec "$@"
+SH
+  chmod 700 .local/bin/qq-job
+  exec env -i HOME="$PWD" PI_CODING_AGENT_DIR="$PWD/agent" PATH="$PATH" TMPDIR="$PWD" PI_OFFLINE=1 \
+    node --permission --allow-child-process --allow-fs-read="$area" --allow-fs-read="$mods" --allow-fs-write="$PWD" ../test-fork.mjs programme
+fi
 cd "$area"
 if [[ ${1:-} == offline || ${1:-} == fork ]]; then
   mkdir -p fork/projects/qq-workflows/.git fork/.git

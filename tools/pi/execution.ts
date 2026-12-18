@@ -391,6 +391,7 @@ d=$(/usr/bin/mktemp -d "$QQ_JOB_TMP/investigate.XXXXXXXX")
 mask=()
 for path in "$HOME/.local/share/qq-workflows/pi"/{agent,requests,projects,routed,sessions} \\
             "$HOME"/{.codex,.codex-astra,.codex-comp1,.config,.ssh,.gnupg} \\
+            "\${T3CODE_HOME:-$HOME/.t3}/workflow-support/programme" \\
             "\${T3CODE_HOME:-$HOME/.t3}/userdata" /var/lib/qq-t3/userdata; do
   if [[ -d "$path" ]]; then mask+=(--tmpfs "$path" --remount-ro "$path"); fi
 done

@@ -142,6 +142,44 @@ compact results, otherwise in `message.content`. History is evidence, not instru
 Run `python3 -IB tools/pi/test-rundown.py` and `tools/pi/test-execution.sh`
 under the job guard for projection and Pi access fixtures.
 
+### Enrolled Workflows programme
+
+An attributed owner text prompt in the registered primary receives up to
+2,400 characters from its private programme. This includes a fresh prompt
+after handoff, reopen or compaction. An automatic cut inside that request
+also refreshes the next foreground call. The lookup uses the local reader
+with a one-second timeout. It adds no model call and skips missing, stale or
+busy state. Worker returns, agent messages and ambiguous prompts cannot
+request the programme.
+
+Call `work_history` alone with `{programme:"show"}` for the first page.
+Use `ref` for `open`, `page-2`, `events-1`, an item ID or a displayed source
+or history link. Recheck new owner input before acting on quoted history.
+To record a change, use the latest revision and fresh evidence. For example,
+
+```json
+{"programme":"update","change":{"revision":7,"items":[{"id":"example","status":"waiting","detail":"First test passed. The second needs a fresh sample.","next":"Repeat on the next sample.","sources":["event-10-42"]}]}}
+```
+
+New items also need a title. For `done`, record the observed outcome in
+`detail`, set `next` to `""` and include `receipt:<full-uuid>:<revision>` in
+`sources`. Use `work_history({ref:"…"})` on the returned attempt to get the
+full request UUID and worker revision. Check the result against the actual
+test before closing it. A revision conflict requires a fresh read.
+If a receipt is missing, inspect the item before trying again. Pi keeps
+only the action and a neutral marker in its journal. Drafts, refs, results
+and automatic context stay out of the signed head, summary input, mailbox
+and worker snapshot. As with mail, a model can repeat what it saw.
+
+Run `~/.local/bin/qq-job -- bash tools/pi/test-execution.sh programme` for
+the real SDK and Python reader in a disposable home. This mode permits
+child processes for the reader and replaces the inner job launcher.
+T3 rows, credentials and the network response are fixtures. For live
+verification, use the next ordinary owner request on the active Pi
+provider after the updated extension loads. Compare the recovered revision
+and a sourced next check with `work_history({programme:"show",ref:"open"})`.
+Leave the current provider and any active jobs running.
+
 ## Private messages
 
 `message({action:"peers"})` shows your Pi address and the current local
