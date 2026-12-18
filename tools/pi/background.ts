@@ -9,6 +9,7 @@ import {
   instance,
   model,
   projection,
+  projectIndex,
   requireOk,
   route,
   taskKey,
@@ -133,6 +134,7 @@ export function requireReviewed(ctx: ExtensionContext) {
   const store = new Handoff(review.request);
   const { receipt } = completed(ctx, store.read<Grant>("grant"), true);
   requireOk(isDeepStrictEqual({ ...review, ...receipt }, review));
+  return receipt;
 }
 
 export default function background(pi: ExtensionAPI, primary: readonly string[]) {
@@ -302,6 +304,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
       requireOk(system);
       const tag = store.save("snapshot", {
         ...selected,
+        cleanBase: projectName ? projectIndex() : undefined,
         ...purpose,
         thread: thread(),
         refs,

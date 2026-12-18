@@ -79,6 +79,12 @@ if [ "$1" = -- ] && [ "$2" = node ] && [ "$3" = "$HOME/projects/qq-workflows/scr
   exec "$@"
 fi
 if [ "$1" = -- ] && [ "$2" = python3 ] && [ "$3" = -IB ]; then
+  if [ "$4" = "$HOME/projects/qq-workflows/tools/pi/project-control.py" ]; then
+    [ "$PWD" = "$HOME/projects/cgx" ] && [ -z "${QQ_PI_REQUEST-}" ] && [ "$SLOT_LANE" = light ] || exit 5
+    shift
+    export QQ_JOB_TMP="$HOME" PATH="$HOME/bin:$PATH"
+    exec "$@"
+  fi
   if [ "$4" = tools/change_record.py ] && [ -d "$HOME/git-$T3CODE_THREAD_ID" ]; then
     export GIT_DIR="$HOME/git-$T3CODE_THREAD_ID"
     shift
@@ -93,9 +99,9 @@ if [ "$1" = -- ] && [ "$2" = python3 ] && [ "$3" = -IB ]; then
   exit 7
 fi
 [ "$#" = 2 ] && [ "$1" = --shell-command ] || exit 4
-if [ "$2" = 'node ~/.t3/workflow-support/cgx/compare.mjs' ]; then
-  [ "$PWD" = "$HOME/projects/cgx" ] && [ -z "${QQ_PI_SEAT-}" ] || exit 5
-  exec node "$HOME/.t3/workflow-support/cgx/compare.mjs"
+if [ "$2" = 'node ~/.t3/workflow-support/cgx/compare.mjs && git add -- face.txt data.txt && git diff --cached --check' ]; then
+  [ "$PWD" = "$HOME/projects/cgx" ] && [ -z "${QQ_PI_SEAT-}${QQ_PI_REVIEW-}${QQ_PI_MAIN-}" ] || exit 5
+  exec /bin/sh -ec "$2"
 fi
 if [ "$2" = hold ]; then
   # A disappeared process is insufficient: SIGKILL skips qq-job cleanup.

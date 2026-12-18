@@ -115,14 +115,42 @@ scripted model replies. It tests transport and provenance, not judgment.
    any mismatch. Keep both providers and journals; this is not an undo for
    workspace changes or a transfer of native state, attachments or approvals.
 
-**Not ready for live CGX.** Project `git` only checks status; no project
-commit/push control is bound. Do not substitute Workflows change records
-or worker shell access. `workflow_support.architect_binding` does not bind
-project Pi for a draft check: `CaseReporter.for_parent` returns no reviewer
-while the same Codex fixture selects the wording check. Reading that rule
-is not a review. Keep delivery and required checks on the original provider
-until those capabilities and instruction freshness are verified. `host.mjs`
-still registers Workflows only.
+### Review and direct delivery (opt-in, not enrolled)
+
+`architectProfile.piProjects[threadId]` in the private workflow registry
+with matching `projectId`, `name` and registered seat enables `review`.
+It calls the existing private Astra high advisor with the seat’s draft
+checks and owner history, even without a Git change. The lead consults
+before each owner reply, question or update, including verbatim changed
+faces and prompts for CGX, checks final edits and decides. Use `finish`
+at completion. The harness checks the active seat, route and run, not
+whether the lead supplied every word or agreed. No reply interception,
+automatic patch forwarding, Git vote or routine Workflows consultation.
+
+Git defaults to status only. **Only after explicit direct-main authority**,
+register `directMain: true` and `mainOrigin` (sole fetch and push URL) on
+that seat. Neither a matching URL nor past pushes grant permission. Begin
+with a clean index. The signed execution pins authority, HEAD and the staged
+delta. After acceptance, `git` action `commit` requires exact paths and a
+one-line subject. The guard compares Git object IDs, modes and paths, not
+patch text (up to 64 ordinary text paths, 16 MiB of distinct old/new blobs).
+It commits that tree with normal hooks and records the verified local commit
+in the existing signed handoff. The separate `push` action takes only that
+commit ID, checks current authority and both refs, pushes normally from the
+expected parent and verifies remote main. No worker publication or PR path.
+
+On rejection or lost response, reconcile first. An explicit `push` of the
+same commit in the same accepted run checks for already-landed work before
+sending. No automatic retry. On divergence, Stop, changed input, missing
+commit evidence or a new run, stop for authorized reconciliation. Git hooks,
+concurrent changes and in-flight network operations are not transactional.
+Never infer rollback, recommit, reset or force.
+
+The rehearsal uses real advisor code with scripted replies, a synthetic
+inbox and a local bare remote. Before live use confirm authority, URL,
+registered instructions, review route and tool coverage, then drain and
+verify continuity and actual inference. Retain the original provider.
+`host.mjs` registers Workflows only.
 
 ## Rollback
 

@@ -1,0 +1,181 @@
+"""Guarded project lead only. No caller-selected command, ref, checkout or remote."""
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+SCRIPTS = Path(__file__).resolve().parents[2] / 'skills/t3-openspec-architect/scripts'
+sys.path.insert(0, str(SCRIPTS))
+import astra_reply as advisor
+import workflow_support as support
+
+HOME = Path.home() / '.t3'
+THREAD = os.environ.get('T3CODE_THREAD_ID')
+MAIN = 'refs/heads/main'
+
+
+def require(ok, reason):
+    if not ok:
+        raise ValueError(reason)
+
+
+def live():
+    env = os.environ
+    profile = support.registry(HOME)['architectProfile']
+    seat = profile['piProjects'][THREAD]
+    root = Path.home() / 'projects' / seat['name']
+    source = env['QQ_PI_SESSION_FILE']
+    require(not env.get('QQ_PI_REQUEST') and env.get('QQ_PI_REVIEW') == '1'
+            and env.get('T3_PI_RUNTIME_MODE') == 'full-access'
+            and env.get('QQ_PI_WORKSPACE') == '1' and env.get('QQ_PI_PROJECT_ID') == seat['projectId']
+            and env.get('QQ_PI_PROJECT_NAME') == seat['name'] and Path.cwd() == root
+            and Path(env.get('T3CODE_HOME') or HOME) == HOME and (root / '.git').is_dir()
+            and (root / '.git').resolve() == root / '.git', 'Wrong project lead')
+    with support.database(HOME) as db:
+        db.execute('BEGIN')
+        role, passages = support.architect_binding(HOME, db, THREAD, source, profile)
+        require(role == 'advice' and passages, 'No registered project lead')
+        runs = db.execute('''SELECT r.run_id, a.attempt_id FROM orchestration_v2_projection_runs r
+            JOIN orchestration_v2_projection_threads t ON t.thread_id=r.thread_id
+            JOIN orchestration_v2_projection_run_attempts a ON a.run_id=r.run_id AND a.thread_id=t.thread_id
+            WHERE t.thread_id=? AND t.provider_instance_id=? AND r.status='running' AND a.status='running'
+              AND r.provider_thread_id=t.active_provider_thread_id AND a.provider_thread_id=r.provider_thread_id
+              AND r.provider_instance_id=t.provider_instance_id AND a.provider_instance_id=t.provider_instance_id
+              AND a.attempt_id=json_extract(r.payload_json,'$.activeAttemptId')
+              AND json_extract(a.payload_json,'$.nativeThreadId')=?
+              AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_runs q WHERE q.thread_id=t.thread_id
+                              AND (q.status='queued' OR q.ordinal>r.ordinal))''',
+                          (THREAD, 'piProject-' + seat['name'], source)).fetchall()
+    require(len(runs) == 1, 'Project run stopped or replaced')
+    return seat, list(runs[0])
+
+
+def consult(data, current):
+    # The lead sends the draft and relevant verbatim evidence, not a Git diff.
+    reporter = advisor.CaseReporter.for_parent(HOME, THREAD)
+    require(reporter and reporter.advice_only and reporter.direct_advice and reporter.draft_checks,
+            'Required draft checks unavailable')
+    require(data['draft'].strip(), 'Missing draft')
+    args = [sys.executable, '-IB', SCRIPTS/'astra_reply.py', '--advise']
+    if data.get('finish'):
+        args.append('--finish')
+    result = json.loads(subprocess.check_output(args, input=data['draft'].encode(), timeout=440))
+    require(live() == current, 'Project review superseded')
+    print(json.dumps(result))
+
+
+GIT_ENV = {k:v for k,v in os.environ.items() if not k.startswith('GIT_')}
+GIT_ENV.update(GIT_NO_REPLACE_OBJECTS='1', GIT_TERMINAL_PROMPT='0')
+
+
+def git(*args, index=None, body=b''):
+    env = dict(GIT_ENV, GIT_INDEX_FILE=str(index)) if index else GIT_ENV
+    return subprocess.check_output(['git', *args], input=body, env=env, timeout=40)
+
+
+def checked_tree(base, tree, pin, paths):
+    # Compare Git's raw object IDs, modes and paths to the signed worker result.
+    # Neither the advisor nor the tool response needs the patch.
+    raw = git('diff-tree','-r','--no-renames','--no-abbrev','-z',base,tree,'--')
+    require(raw and sha256(raw).hexdigest() == pin['index'], 'Accepted staged work changed')
+    fields = raw[:-1].split(b'\0')
+    names = sorted(p.decode() for p in fields[1::2])
+    require(0 < len(paths) <= 64 and all(0 < len(path) <= 512 for path in paths)
+            and names == sorted(paths), 'Name exactly the accepted paths')
+    objects = set()
+    for row in fields[::2]:
+        old, new, before, after, _ = row[1:].split()
+        require({old,new} <= {b'000000', b'100644', b'100755'}, 'Expected ordinary text files')
+        objects.update(oid for oid in (before, after) if oid.strip(b'0'))
+    # Bound the inputs to Git's binary check, not the size of a chat message.
+    sizes = git('cat-file','--batch-check=%(objectsize)', body=b'\n'.join(objects)+b'\n')
+    require(sum(map(int, sizes.splitlines())) <= 16 * 1024 * 1024, 'Changed blobs exceed 16 MiB')
+    stats = git('diff','--no-ext-diff','--no-textconv','--numstat','--no-renames',base,tree,'--')
+    require(not re.search(b'(?m)^-\t-\t', stats), 'Expected ordinary text files')
+
+
+def remote():
+    oid, ref = git('ls-remote','--exit-code','origin',MAIN).decode().split()
+    require(ref == MAIN, 'Project destination changed')
+    return oid
+
+
+def publish(data, current):
+    seat, run = current
+    pin = data['staged']
+    base = pin['base']
+    source = Path(os.environ['QQ_PI_SESSION_FILE'])
+    request = source.parents[2]/'requests'/data['request']
+
+    def check(head, tree):
+        require(live() == current and (request/f"result-{data['revision']}").is_file()
+                and not (request/'revoked').exists()
+                and not (request/f"steer-{data['revision']+1}").exists(), 'Project run stopped or replaced')
+        grant = support.direct_main_pin(THREAD, seat)
+        require(grant and grant == os.environ.get('QQ_PI_MAIN') == pin['authorization'],
+                'Direct main delivery not authorized')
+        origin = seat['mainOrigin']
+        require(git('rev-parse','--path-format=absolute','--git-common-dir','--show-toplevel').decode().splitlines()
+                == [str(Path.cwd()/'.git'), str(Path.cwd())]
+                and '\n' not in origin and git('remote','get-url','--all','origin').decode() == origin+'\n'
+                and git('remote','get-url','--push','--all','origin').decode() == origin+'\n'
+                and git('symbolic-ref','HEAD').strip() == MAIN.encode()
+                and git('rev-parse','--symbolic-full-name','@{u}').strip() == b'refs/remotes/origin/main',
+                'Project destination changed')
+        require(git('rev-parse','HEAD').decode().strip() == head, 'Project base changed')
+        require(git('write-tree').decode().strip() == tree and not git('diff','--name-only','-z'),
+                'Accepted staged work changed')
+
+    if data['action'] == 'commit':
+        require(not (request/'commit').exists(), 'Commit already recorded. Use push with that commit')
+        subject = data['subject']
+        require(subject.strip() == subject and 0 < len(subject) <= 240 and not re.search(r'[\r\n\x00]', subject),
+                'Supply a one-line change description')
+        tree = git('write-tree').decode().strip()
+        check(base, tree)
+        checked_tree(base, tree, pin, data['paths'])
+        require(git('rev-parse','@{u}').decode().strip() == base == remote(), 'Remote main moved')
+        # Keep hooks. A separate index prevents concurrent staging from entering the commit.
+        with tempfile.TemporaryDirectory(dir=os.environ['QQ_JOB_TMP']) as folder:
+            index = Path(folder)/'index'
+            git('read-tree',tree,index=index)
+            check(base, tree)
+            git('commit','-q','--cleanup=verbatim','-m',subject,index=index)
+        head = git('rev-parse','HEAD').decode().strip()
+        check(head, tree)
+        require(git('show','-s','--format=format:%P%n%T%n%B',head) == f'{base}\n{tree}\n{subject}\n'.encode(),
+                'Local commit needs reconciliation')
+        print(json.dumps(dict(head=head, tree=tree, run=run)))
+        return
+
+    # Only the saved, signed outcome of this execution's commit. Never recommit
+    # or infer success from local tracking refs, even after an ambiguous push.
+    saved = data['saved']
+    head, tree = saved['head'], saved['tree']
+    require(data['action'] == 'push' and run == saved['run'], 'Project run stopped or replaced')
+    check(head, tree)
+    tip = remote()
+    check(head, tree)
+    if tip == head:
+        print(head, 'already on origin/main')
+        return
+    require(tip == base == git('rev-parse','@{u}').decode().strip(), 'Remote main moved')
+    try:
+        git('push','--porcelain','--no-follow-tags','--recurse-submodules=no','origin',head+':'+MAIN)
+        check(head, tree)
+        require(remote() == head, 'Check remote before retrying')
+    except subprocess.SubprocessError as exc:
+        raise ValueError('Push unconfirmed. Reconcile before pushing this same commit again') from exc
+    print(head, 'verified on origin/main')
+
+
+if __name__ == '__main__':
+    data = json.load(sys.stdin)
+    if data.get('action') in ('commit','push'):
+        publish(data, live())
+    else:
+        consult(data, live())

@@ -10,14 +10,14 @@ import { type Static, Type } from "typebox";
 
 export const operation = "execute", report = "report_issue", control = "manage_execution",
   gitTool = "git", mailTool = "message", historyTool = "work_history",
-  threadRead = "mcp__t3-code__t3_thread_read";
+  reviewTool = "review", threadRead = "mcp__t3-code__t3_thread_read";
 // Historical spellings are for reading evidence, never for granting tools.
 const previous = new Map([
   ["execute_outcome", operation], ["control_outcome", control], ["qq_record", gitTool],
   ["peer_mail", mailTool], ["rundown", historyTool],
 ]);
 export const currentName = (name: string) => previous.get(name) ?? name;
-const architectTools = new Set([...previous.values(), report]);
+const architectTools = new Set([...previous.values(), report, reviewTool]);
 const retired = (name: string) => previous.has(name) || name === "qq_advisor" || name === "qq_goal";
 // Old Pi profiles can survive as earlier addendum sections on resume.
 export function currentRules(prompt: string) {
@@ -174,7 +174,7 @@ export function project(ctx: ExtensionToolContext, call: string, name: string = 
   // Keep private work history and message metadata out of worker context.
   // Drop calls and results together without losing sibling tool facts.
   const privateTools = new Set([mailTool, historyTool]);
-  if (projectName) { privateTools.add("skill"); privateTools.add(threadRead); }
+  if (projectName) { privateTools.add("skill"); privateTools.add(threadRead); privateTools.add(reviewTool); }
   const messages = entries.slice(0, index).flatMap(e => e.messages).filter(keep);
   const history = convertToLlm(messages.flatMap<typeof messages[number]>(m => {
     if (m.role === "toolResult" && privateTools.has(currentName(m.toolName))) return [];

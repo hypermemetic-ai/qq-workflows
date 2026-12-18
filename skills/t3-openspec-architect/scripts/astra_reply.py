@@ -515,7 +515,17 @@ def verify_pi_turn(home, thread, snapshot):
             SELECT run_id, status FROM orchestration_v2_projection_runs
              WHERE thread_id=? ORDER BY ordinal DESC LIMIT 1
         """, (thread,)).fetchone()
-    if not row or row[0] != "piWorkflows" or row[3] != source or current != (run, "running"):
+        if row and row[0] != "piWorkflows":
+            config = support.registry(home)
+            profile = config.get('architectProfile', {})
+            if (not (row[0] or '').startswith('piProject-') or not profile.get('piProjects', {}).get(thread)
+                    or support.architect_binding(home, db, thread, source, profile)[0] != 'advice'
+                    or not db.execute('''SELECT 1 FROM orchestration_v2_projection_runs r
+                        JOIN orchestration_v2_projection_threads t ON r.thread_id=t.thread_id
+                        WHERE r.run_id=? AND t.thread_id=? AND r.provider_thread_id=t.active_provider_thread_id
+                          AND r.provider_instance_id=t.provider_instance_id''', (run, thread)).fetchone()):
+                row = None
+    if not row or row[3] != source or current != (run, "running"):
         raise RuntimeError("The requesting Pi session or run was superseded.")
 
 
@@ -554,11 +564,12 @@ class CaseReporter:
             advice = role in ("advice", "advised-writer")
             if advice:
                 goal = projected_goal(db, thread)
-                row = db.execute("""SELECT json_extract(payload_json, '$.title')
+                row = db.execute("""SELECT json_extract(payload_json, '$.title'), provider_instance_id
                                       FROM orchestration_v2_projection_threads WHERE thread_id=?""",
                                  (thread,)).fetchone()
                 if row and isinstance(row[0], str):
                     title = row[0].strip()
+                project_pi = row and (row[1] or '').startswith('piProject-')
         reporter = cls(home, thread, advice_only=advice, lead_title=title, goal=goal,
                        needs_writer=role == "advised-writer", local_only=inbox)
         if advice:
@@ -569,6 +580,8 @@ class CaseReporter:
                     try:
                         reporter.draft_checks.append(support.passage(source, body_only=True))
                     except (OSError, ValueError, KeyError) as exc:
+                        if project_pi:
+                            raise ValueError('Required project draft check unavailable') from exc
                         print(f"Draft check unavailable: {exc}", file=sys.stderr)
         return reporter
 
