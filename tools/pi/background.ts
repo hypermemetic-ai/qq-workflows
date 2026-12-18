@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import type { ExtensionAPI, ExtensionContext, ExtensionToolContext, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { assignment, displayLine, executeInput, filterRetired, control, currentName, currentOwner, gitTool, operation, project, projectName, report, type Task } from "./execution.ts";
+import { assignment, displayLine, executeInput, filterRetired, control, currentName, currentOwner, gitTool, operation, project, projectName, report, sharedSeat, type Task } from "./execution.ts";
 import {
   Handoff,
   deliveries,
@@ -528,6 +528,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[],
       "Five outstanding checks; only one additional reviewer is allowed.");
     const { refs: design, history, raw } = project(ctx, call, reporting ? report : operation, inspection);
     const refs: Snapshot["refs"] = design;
+    if (sharedSeat) refs.projectPin = process.env.QQ_PI_PROJECT_PIN;
     if (!reporting && (input.continues !== undefined || "continues" in raw)) {
       requireOk(input.continues && input.continues === raw.continues && /^[a-f0-9-]{8,36}$/.test(input.continues));
       refs.continues = continuation(ctx, refs.callEntry, input.continues);

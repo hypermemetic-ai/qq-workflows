@@ -515,10 +515,10 @@ def verify_pi_turn(home, thread, snapshot):
             SELECT run_id, status FROM orchestration_v2_projection_runs
              WHERE thread_id=? ORDER BY ordinal DESC LIMIT 1
         """, (thread,)).fetchone()
-        if row and row[0] != "piWorkflows":
+        if row and (row[0] != "piWorkflows" or row[2] != support.WORKFLOWS_PROJECT):
             config = support.registry(home)
             profile = config.get('architectProfile', {})
-            if (not (row[0] or '').startswith('piProject-') or not profile.get('piProjects', {}).get(thread)
+            if (not ((row[0] or '').startswith('piProject-') or row[0] == 'piWorkflows')
                     or support.architect_binding(home, db, thread, source, profile)[0] != 'advice'
                     or not db.execute('''SELECT 1 FROM orchestration_v2_projection_runs r
                         JOIN orchestration_v2_projection_threads t ON r.thread_id=t.thread_id
@@ -569,7 +569,7 @@ class CaseReporter:
                                  (thread,)).fetchone()
                 if row and isinstance(row[0], str):
                     title = row[0].strip()
-                project_pi = row and (row[1] or '').startswith('piProject-')
+                project_pi = row and ((row[1] or '').startswith('piProject-') or (row[1] == 'piWorkflows' and not inbox))
         reporter = cls(home, thread, advice_only=advice, lead_title=title, goal=goal,
                        needs_writer=role == "advised-writer", local_only=inbox)
         if advice:

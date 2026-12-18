@@ -2,7 +2,7 @@
 // owns transport, validation and the permission hooks.
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { ExtensionAPI, ExtensionContext, Skill, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
@@ -96,7 +96,7 @@ function projectHistory(pi: ExtensionAPI, read: ToolDefinition["execute"]) {
     }, {additionalProperties:false}),
     async execute(call, args, signal, _update, ctx) {
       const threadId = thread();
-      if (!trustedWorkspace(ctx.cwd) || (args.threadId !== undefined && args.threadId !== threadId))
+      if (!trustedWorkspace(ctx.cwd,ctx.sessionManager.getSessionFile() ?? "") || (args.threadId !== undefined && args.threadId !== threadId))
         throw Error("Only this conversation is available.");
       const cursor = args.itemId ? {itemId:args.itemId, textOffset:args.textOffset ?? 0} : {afterPosition:args.afterPosition ?? -1};
       const out = await read(call, {threadId, view:"activity", ...cursor, runLimit:1, limit:8,
@@ -134,7 +134,7 @@ function projectContext(pi: ExtensionAPI, guidance: string) {
     name: "skill", label: "skill", exposure: "model-only", description: "Read a listed skill by name.",
     parameters: Type.Object({name: Type.String()}, {additionalProperties: false}),
     async execute(_id, {name}, _signal, _update, ctx) {
-      requireOk(trustedWorkspace(ctx.cwd));
+      requireOk(trustedWorkspace(ctx.cwd,ctx.sessionManager.getSessionFile() ?? ""));
       const skill = skills.find(s => s.name === name);
       if (!skill) throw Error("Unknown skill.");
       return {content: [{type: "text", text: readFileSync(skill.filePath, "utf8")}], details: {}};
@@ -195,7 +195,7 @@ function directory(ctx: ExtensionContext, seatOnly = false, grant?: Grant): Dire
     const peers: Directory["peers"] = [], journals = new Set<string>();
     let me: string | undefined;
     function add(id: string, pid: string, name: string, provider: string) {
-      if (typeof id !== "string" || !/^(?:mcp:)?[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id) ||
+      if (typeof id !== "string" || !/^(?:(?:mcp:)?[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}|mcp:launch:[a-f0-9]{64})$/.test(id) ||
           profile?.excludedProjects?.includes(pid) || profile?.projectAdvisors?.scratchProject === pid) return;
       const root = join(homedir(), "projects", name);
       const rows = primary.all(id, pid, provider, root, model);
@@ -205,8 +205,8 @@ function directory(ctx: ExtensionContext, seatOnly = false, grant?: Grant): Dire
       if (pid === workflows) {
         if (worktree !== null && (typeof worktree !== "string" || dirname(worktree) !== join(home, "worktrees/qq-workflows"))) return;
       } else if (dirname(journal) !== join(homedir(), ".local/share/qq-workflows/pi/projects", hash(pid), "sessions", hash(id)) ||
-          (worktree !== null && (profile.piProjects[id].directMain || profile.piProjects[id].mainOrigin)) ||
-          !projectCheckout(name, pid, effort, id, worktree)) return;
+          (worktree !== null && (profile.piProjects?.[id]?.directMain || profile.piProjects?.[id]?.mainOrigin)) ||
+          !projectCheckout(name, pid, effort, id, worktree, undefined, provider === "piWorkflows")) return;
       requireOk(!journals.has(journal));
       journals.add(journal);
       const address = "pi1:" + hash(JSON.stringify([local, pid, id]));
@@ -225,6 +225,17 @@ function directory(ctx: ExtensionContext, seatOnly = false, grant?: Grant): Dire
           name !== "qq-workflows" && /^[a-z][a-z0-9-]{0,47}$/.test(name) && profile.projectAdvisors?.passages?.length &&
           Array.isArray(sources) && sources.some(s => s.draftCheck === true || s.draftCheck === "advisorOnly") &&
           sources.some(s => s.draftCheck !== "advisorOnly")) add(id, projectId, name, "piProject-" + name);
+    }
+    // Use only existing seats actually running the shared provider. Their
+    // project and checkout come from T3, never a caller-supplied name.
+    const shared = db.prepare(`SELECT t.project_id AS pid, p.workspace_root AS root
+      FROM orchestration_v2_projection_threads t JOIN projection_projects p ON t.project_id=p.project_id
+      WHERE t.thread_id=? AND t.provider_instance_id='piWorkflows' AND t.project_id<>? LIMIT 2`);
+    for (const id of Object.keys(seats ?? {})) {
+      if (Object.hasOwn(profile?.piProjects ?? {},id) || id === inbox?.threadId) continue;
+      const rows = shared.all(id,workflows);
+      if (rows.length === 1 && typeof rows[0].pid === "string" && typeof rows[0].root === "string")
+        add(id,rows[0].pid,basename(rows[0].root),"piWorkflows");
     }
     requireOk(me);
     return { me, peers };
