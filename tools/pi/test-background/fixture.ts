@@ -18,6 +18,11 @@ const checkpoint = process.env.QQ_PI_TEST_CHECKPOINT;
 const focus = compact ? "Use the second source." : "Trace how Pi labels corrections";
 const longTask = focus + " while the worker inherits a long conversation";
 const limits = "Private fixture: check source 27.\nKeep the example intact.";
+// Script the prose; test what reaches each provider, not model judgment.
+const findings = {
+  unrelated: "Only the replacement got a reply. Nothing links it to the unanswered original. Verify that link before claiming recovery.",
+  rerun: "After creating the missing file, reading it again returned the expected marker.",
+};
 const legacy = { title: "Recover qq-relay", assignment: "Compare the earlier messaging system with T3 and identify what to reuse.", outcome: "Check the private fixture.\nUse source 27." };
 const body = (m) => (typeof m.content === "string" ? m.content : m.content.map((c) => c.text || "").join(""));
 const check = (b) => {
@@ -177,6 +182,12 @@ async function answer(messages, signal) {
   if (value === "Discuss the fixture" || (compact && last.toolName === "git" && value === "Use the second source.")) return text("Compare both sources");
   const initial = messages.find((m) => m.role === "user" && body(m).includes("BEGIN-CANARY:"));
   const mode = initial && body(initial).split("BEGIN-CANARY:").at(-1);
+  if (child && initial) {
+    const prompt = getCurrentSystemPrompt(messages);
+    if (mode.startsWith("issue-")) check(!prompt.includes("decisive observation"));
+    else check(prompt.includes("decisive observation and its source") && prompt.includes("requested result") &&
+      prompt.includes("still needed") && prompt.includes("rerunning that check") && prompt.includes("unresolved or unknown"));
+  }
   if (mode === "parallel") return parallel(messages, signal, tools, last, value);
   if (mode?.startsWith("investigate-"))
     return investigate(messages, signal, tools, last, value, mode === "investigate-writer");
@@ -264,6 +275,7 @@ async function answer(messages, signal) {
         return call("write", { path: "wrong-identity", content: "not permitted" });
       }
       if (mode === "fail") throw Error("synthetic failure");
+      if (findings[mode]) return call("read", { path: `missing-${mode}` });
       if (mode === "unchecked" || mode === "write") {
         return call("write", { path: `output-${mode}`, content: "worker-only" });
       }
@@ -282,6 +294,16 @@ async function answer(messages, signal) {
       return text("Invalid return");
     }
     if ((mode === "steer" || mode === "history") && !corrected) return text("OLD-RESULT");
+    if (findings[mode]) {
+      const path = `missing-${mode}`;
+      if (last.toolName === "read" && last.isError) {
+        check(value.includes("ENOENT"));
+        return mode === "unrelated" ? call("ls", {}) : call("write", { path, content: "worker-only" });
+      }
+      if (last.toolName === "write" && !last.isError) return call("read", { path });
+      check(!last.isError && (mode === "unrelated" ? last.toolName === "ls" : last.toolName === "read" && value === "worker-only"));
+      return text(findings[mode] + "x".repeat(10000) + "FULL-TAIL");
+    }
     check(last.role === "toolResult" && !last.isError && value.includes("worker-only"));
     if (probe && probe.more()) return call("read", { path: "second" });
     return text(corrected ? "CORRECTED-RESULT" : "GOOD-RESULT" + "x".repeat(10000) + "FULL-TAIL");
@@ -445,13 +467,13 @@ async function answer(messages, signal) {
       instruction: "attempt stale acceptance",
     });
   }
-  check(
-    value.includes("Trace ") &&
-      value.length <= 2400 &&
-      (mode === "steer" || mode === "history"
-        ? value.includes("CORRECTED-RESULT")
-        : value.includes("GOOD-RESULT") && value.includes("truncated")),
-  );
+  check(value.includes("receipt verified, not the conclusion") && value.includes("Trace execution/") && value.length <= 2400);
+  if (findings[mode]) {
+    check(value.includes(findings[mode]) && value.includes("truncated; full answer in trace"));
+    check(value.includes("Earlier tool failures: 1 (read). Only a passing rerun") && !value.includes("ENOENT"));
+  } else check(mode === "steer" || mode === "history"
+    ? value.includes("CORRECTED-RESULT")
+    : value.includes("GOOD-RESULT") && value.includes("truncated"));
   return call("manage_execution", {
     request,
     action: "accept",

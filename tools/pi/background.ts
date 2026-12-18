@@ -227,7 +227,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
         marker.status = "returned";
         marker.digest = receipt.digest;
         marker.revision = receipt.revision;
-        notes.push(`Checked execution ${request}. Not owner input. Review against newer input, accept or cancel, then continue open work.\n${result}`);
+        notes.push(`Checked execution ${request}: receipt verified, not the conclusion. Not owner input. Review against newer input, accept or cancel, then continue open work.\n${result}`);
       } catch {
         marker.status = "failed";
         const status = state.childStatus === "cancelled" ? "interrupted" : state.status;

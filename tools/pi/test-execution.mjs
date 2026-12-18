@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
-import { createAssistantMessageEventStream, getCurrentTools } from "@earendil-works/pi-ai";
+import { createAssistantMessageEventStream, getCurrentSystemPrompt, getCurrentTools } from "@earendil-works/pi-ai";
 import execution from "./execution.ts";
 import {choose, prefixes, readerWave} from "./checkpoint.ts";
 import {Handoff} from "./handoff.ts";
@@ -195,6 +195,9 @@ async function check(kind, expected) {
   assert.equal(compact?.nestedCalls,undefined);
   if (kind === "outside") process.chdir(worktree);
   for (const event of seen) {
+    const prompt = getCurrentSystemPrompt(event.messages);
+    assert.equal(prompt.includes("decisive observation and its source"),event.worker);
+    assert.equal(prompt.includes("rerunning that check"),event.worker);
     assert.equal(event.effort,kind === "ok" ? "xhigh" : "high");
     assert.deepEqual(event.tools,event.worker ? workspace ? ["bash","edit","find","grep","ls","read","write"] : ["read"] : ["execute"]);
   }

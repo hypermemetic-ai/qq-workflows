@@ -6,7 +6,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ExtensionAPI, ExtensionContext, SessionManager } from "@earendil-works/pi-coding-agent";
 import { reporter, reporting, reportTools } from "./report.ts";
 import { joinWave } from "./checkpoint.ts";
-import { createTrace, currentRules, direction, directionRule, filterRetired, guardedBash, ordinary, familyPayload, summary } from "./execution.ts";
+import { createTrace, currentRules, direction, directionRule, filterRetired, findingRule, guardedBash, ordinary, familyPayload, summary } from "./execution.ts";
 import {
   Handoff,
   hash,
@@ -162,17 +162,17 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
     }
   });
   pi.on("before_agent_start", () => {
-    if (trace && !denied)
-      return {
-        systemPrompt:
-          currentRules(snapshot.system) + (projectGuidance ? "\n\n" + projectGuidance : "") + directionRule +
-          (issue ? reporting : grant.inspection === "investigate" ?
-            "\nInvestigate independently. Bash runs inside qq-job. Write only in $QQ_JOB_TMP, cleared after each command. No external changes. Check for concurrent edits. Return evidence and limits under 2200 characters." :
-          grant.inspection ?
-            `\nIndependent ${grant.inspection} task. Inspect only this checkout. Return findings, evidence and limits under 2200 characters.` :
-          "\nThis is the execution part of the task. Use only the supplied tools within existing permissions. " +
-          "Bash runs inside qq-job automatically. Do not nest it. Do not publish. Verify the result and return evidence and limits under 2200 characters."),
-      };
+    if (!trace || denied) return;
+    const scope = grant.inspection === "investigate" ?
+      "\nInvestigate independently. Bash runs inside qq-job. Write only in $QQ_JOB_TMP, cleared after each command. No external changes. Check for concurrent edits." :
+      grant.inspection ? `\nIndependent ${grant.inspection} task. Inspect only this checkout.` :
+      "\nThis is the execution part of the task. Use only the supplied tools within existing permissions. " +
+      "Bash runs inside qq-job automatically. Do not nest it. Do not publish. Verify the result.";
+    return {
+      systemPrompt:
+        currentRules(snapshot.system) + (projectGuidance ? "\n\n" + projectGuidance : "") + directionRule +
+        (issue ? reporting : scope + findingRule(2200)),
+    };
   });
   // Label only the child's applied directions, never matching prose in
   // inherited dialogue, checkpoints or tool results. Keep both journals raw.

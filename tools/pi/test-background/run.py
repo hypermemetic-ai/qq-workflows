@@ -668,10 +668,13 @@ def case(mode):
                 assert not (folder/'result-0').exists()
         else:
             assert len(records(parent,'returned')) == 1
-            if mode not in ('steer','history','write'):
+            if mode not in ('steer','history','write','unrelated','rerun'):
                 assert records(child,'card') == [["printf '%s' 'a b'"]]
             receipt = json.loads((folder/('result-1' if mode in ('steer','history') else 'result-0')).read_text().split('\n',1)[1])
             assert receipt['receipt']['childThreadId'] == child
+            if mode in ('unrelated','rerun'):
+                assert receipt['receipt']['errors'] == 1 and len(receipt['result']) <= 2200
+                assert 'ENOENT' in Path(receipt['receipt']['workerFile']).read_text()
             parent_path = Path(receipt['receipt']['parentFile'])
             assert 'worker-only' not in parent_path.read_text() and 'FULL-TAIL' not in parent_path.read_text()
             assert 'qq.continue' not in parent_path.read_text()
@@ -775,7 +778,7 @@ with (home/'server.log').open('wb') as log:
                           environment=env_id, topic='test', run=None, draft='fixture', finding='example')
             reports['receive'](home/'.t3',support,cfg['inbox'],env_id,[packet])
         cases = sys.argv[1:] or ['stop','tool','cancel','wake','steer','fail','busy','tamper','missing','queued-stop','revoke','snapshot','write','unchecked',
-            'repeat','late','stop-reopen','queue-reopen','parent-death','legacy-parent','death','death-tool','server','server-result','server-tool',
+            'unrelated','rerun','repeat','late','stop-reopen','queue-reopen','parent-death','legacy-parent','death','death-tool','server','server-result','server-tool',
             'identity','queued-owner','duplicate','wake-stop','restart-wake','publication','overlap','no-retry','stop-before',
             'route-disabled','route-missing','route-wrong','route-effort','bad-copy','claimed','wrong-opener','wrong-send','issue-preview',
             'issue-file','issue-self','issue-stop','issue-cancel','issue-prepared-stop','issue-steer','issue-quote','issue-index','issue-raw','issue-unchecked',
