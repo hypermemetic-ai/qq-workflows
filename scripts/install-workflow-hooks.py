@@ -93,9 +93,11 @@ def check_access(home, script):
     route = json.loads(subprocess.check_output([*helper, "route"]))
     if route != registry["inbox"] or not route["environmentId"] or not route["threadId"]:
         raise ValueError("installed helper returned a different or incomplete inbox")
-    for thread, sources in registry["seats"].items():
+    for thread in registry["seats"]:
+        # --lifecycle validates even the sources reserved for the advisor
+        # or already loaded by Codex. Only hook disclosures appear on stdout.
         context = subprocess.check_output([*helper, "context", "--lifecycle", "--thread", thread]).decode("utf-8")
-        if any(source["scope"] not in context for source in sources) or "Standing decision unavailable for " in context:
+        if "Standing decision unavailable for " in context:
             raise ValueError(f"installed helper could not restore the registered passages for {thread}")
     # The hook writes its delivery cache beside the registry. Leave live receipts alone.
     with tempfile.TemporaryFile(dir=folder) as probe:

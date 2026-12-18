@@ -9,6 +9,7 @@ cp "$(dirname "$0")"/{t3-controls.ts,mail.ts,test-t3-controls.mjs,background.ts,
 mods=$(realpath "$base/node_modules")
 ln -s "$mods" "$area/node_modules"
 cp "$(dirname "$0")"/{test-fork,test-handoff}.mjs "$area"
+cp "$(dirname "$0")"/{LEAD,PROFILE}.md "$area"
 mkdir "$area/fork"
 cp "$(dirname "$0")"/{codex-route,precompute}.ts "$area/fork"
 if [[ ${1:-} == work || ${1:-} == programme ]]; then
@@ -16,7 +17,7 @@ if [[ ${1:-} == work || ${1:-} == programme ]]; then
   root="$area/fork/projects/qq-workflows"
   mkdir -p "$root"/{.git,tools/pi,skills/t3-openspec-architect/scripts} "$area/fork"/{.git,.local/bin}
   cp "$area/change_record.py" "$root/tools"
-  cp "$(dirname "$0")"/{rundown.py,PROFILE.md} "$root/tools/pi"
+  cp "$(dirname "$0")"/rundown.py "$root/tools/pi"
   cp "$(dirname "$0")"/../../skills/t3-openspec-architect/scripts/work_programme.py "$root/skills/t3-openspec-architect/scripts"
   cd "$area/fork"
   cat > .local/bin/qq-job <<'SH'

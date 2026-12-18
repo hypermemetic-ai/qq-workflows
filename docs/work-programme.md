@@ -11,8 +11,9 @@ From the active native primary, use the script in the Workflows checkout.
 python3 -IB skills/t3-openspec-architect/scripts/work_programme.py show open
 ```
 
-On Pi use `work_history({programme:"show",ref:"open"})`. Omit the ref to
-include completed work. Follow an ID for its full rationale, then the
+On Pi call `work_history({view:"open"})` by itself. Use `view:"all"` to
+include completed work. Use `work_history({view:"detail",ref})` with a listed
+ID for its full rationale, then follow the
 previous revision links to recover older evidence. Follow `event-RUN-POS`
 for a quoted message with its exact T3 ID. For short responses that view
 also points to the preceding published reply when the source is clear.
@@ -28,9 +29,9 @@ waiting and paused work stays available without blocking this check.
 Native `astra_reply.py --advise --finish` includes this review in the
 existing consultation. Only an explicit ready decision for the same
 running turn can advance the checkpoint. On Pi, read
-`work_history({programme:"show",ref:"review"})`, check the result against
+`work_history({view:"review"})`, check the result against
 the original request, then use
-`work_history({programme:"finish",change:{revision}})`.
+`work_history({action:"finish",change:{revision}})`.
 An active item, an incomplete review, a stop or newer input leaves the
 checkpoint in place. A successful check never closes a work item by itself.
 
@@ -52,7 +53,7 @@ or the condition for resuming in `next`. Check sources yourself. A valid
 link establishes provenance, never that a particular test passed.
 
 On native use `update` with a JSON object on stdin. On Pi pass that object as
-`change` to `work_history({programme:"update",change})`. For example,
+`change` to `work_history({action:"update",change})`. For example,
 
 ```json
 {"revision":7,"items":[{"id":"restore","detail":"Cold reopen preserved plain text but lost captions.","next":"Compare captions after restart.","sources":["event-25-25000002"]}]}

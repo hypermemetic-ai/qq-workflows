@@ -123,6 +123,9 @@ function projectHistory(pi: ExtensionAPI, read: ToolDefinition["execute"]) {
 // never into the history or system prompt copied into a signed child task.
 function projectContext(pi: ExtensionAPI, guidance: string) {
   let skills: Skill[] = [];
+  if (process.env.QQ_PI_MAIN) guidance += "\n\nFor direct main delivery, start with a clean index. Have execution stage and check the named changes. " +
+    "After acceptance use git commit with subject and exact paths, then push the returned commit ID, each alone. " +
+    "Reconcile uncertain delivery before retrying push for that same commit in the same run. Never recommit or force.";
   if (topicRepository) guidance += "\n\nFor PR delivery, start with clean tracked work at origin/main. " +
     "Have execution stage and verify only the intended paths. After acceptance use git commit with subject and exact paths. " +
     "Call pull_request_create alone with title and body. Read by number and inspect the change, checks and reviews. " +
@@ -261,7 +264,7 @@ export default async function primary(pi: ExtensionAPI) {
   }
   const bridge = (await import(file)).default;
   const request = process.env.QQ_PI_REQUEST;
-  const guidance = projectName ? process.env.QQ_PI_SEAT : undefined;
+  const guidance = process.env.QQ_PI_SEAT;
   delete process.env.QQ_PI_SEAT;
   if (projectName && guidance === undefined) throw Error("Missing project guidance.");
   // T3 sends set_model even for the same model. Pi can then apply a local
@@ -281,11 +284,16 @@ export default async function primary(pi: ExtensionAPI) {
   if (request) worker(pi, request, guidance, seat);
   else {
     const history = seat && home === join(homedir(), ".t3");
-    const tools = guidance === undefined ? [...names, ...(history ? [historyTool] : [])] :
+    const tools = !projectName ? [...names, ...(history ? [historyTool] : [])] :
       ["skill", threadRead, ...(process.env.QQ_PI_REVIEW ? [reviewTool] : []), ...(topicRepository ? topicTools : [])];
     publication = background(pi, [...tools, mailTool], seat, cleanTopic, projectTopic);
     if (history) workHistory(pi, seat);
-    if (guidance !== undefined) projectContext(pi, guidance);
+    // background captured the shared system. Add the lead's own rules now
+    // so the fork keeps the complete dialogue and never signs those rules.
+    if (projectName) projectContext(pi, guidance!);
+    else if (guidance) pi.on("before_agent_start", ({systemPromptOptions}) => {
+      systemPromptOptions.sections.pi_lead = guidance;
+    });
     mailbox(pi, bindMail);
     controls(pi);
   }

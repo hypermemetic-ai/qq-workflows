@@ -410,17 +410,15 @@ def review(db, t3, thread, session, backlog, pi, *, recovery=False, current=Fals
                 arriving = tail.pop(0)
                 owners = [item for item in owners if item != arriving]
         owners = list(dict.fromkeys(tail + owners))
-    mode = ('work_history({view:"open"})' if pi else
-            "python3 -IB skills/t3-openspec-architect/scripts/work_programme.py show open")
     head = [f"Private {'work' if pi else 'programme'} r{revision}. History only. Current owner input takes precedence."]
-    if recovery:
-        head.append(f"Track unfinished work as active with evidence and next check. Verify before finishing. Details via {mode}.")
-    else:
+    if recovery and not pi:
+        head.append("Unfinished work via python3 -IB skills/t3-openspec-architect/scripts/work_programme.py show open")
+    if not recovery:
         head.append("Review owner input against the outcome. Keep unresolved work active or explicitly record why it waits.")
     if backlog:
-        head.append("Catching up. Review incomplete." if pi else "Catching up. Read review again.")
+        head.append("Catching up. Review incomplete.")
     if pending:
-        head.append("Source incomplete. Recheck before finishing.")
+        head.append("Source incomplete.")
     partial = bool(backlog or pending)
     for key, body in rows[:16]:
         row = json.loads(body)
@@ -432,7 +430,7 @@ def review(db, t3, thread, session, backlog, pi, *, recovery=False, current=Fals
         ref = f"event-{seq}-{pos}"
         item = source(t3, thread, pos)
         if not item or item[2:4] != (message, "owner") or item[5] != digest:
-            head.append(f"{ref} changed. Source unavailable." if pi else f"{ref} changed. Read again.")
+            head.append(f"{ref} changed. Source unavailable.")
             partial = True
             continue
         text = item[6]
@@ -440,7 +438,7 @@ def review(db, t3, thread, session, backlog, pi, *, recovery=False, current=Fals
         label = "interrupted " if item[4] == "interrupted" else ""
         line = f"{ref} {label}{exact}"
         if len(line) > cap//2:
-            line = f"{ref} long input. Read the source before accounting for it."
+            line = f"{ref} long input. Full text in source."
             partial = True
         if sum(map(len,head)) + len(head) + len(line) > cap-230:
             partial = True
@@ -454,8 +452,7 @@ def review(db, t3, thread, session, backlog, pi, *, recovery=False, current=Fals
     if reports and (owners or rows):
         head.append("Reports to verify via events-1, latest " + ", ".join(f"event-{n}-{p}" for n,p in reports))
     if partial:
-        head.append("Partial review. Account for the listed events before finishing." if pi else
-                    "Partial review. Read review and event IDs. Account for examined input before finishing.")
+        head.append("Partial review.")
     through, = db.execute("SELECT coalesce(max(pos),?) FROM signals WHERE pos>? AND kind!='pending'",
                           (checked,checked)).fetchone()
     payload = [session,run,revision,checked,through,owners]

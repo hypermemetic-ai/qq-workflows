@@ -516,17 +516,48 @@ def architect_passages(home, db, thread, session, profile):
     return architect_binding(home, db, thread, session, profile)[1]
 
 
-def actor_sources(home, db, config, bound, thread, session, lifecycle):
-    sources = [source for source in config["seats"].get(bound, [])
-               if source.get("draftCheck") != "advisorOnly"
-               and (not source.get("seatOnly") or (lifecycle and thread == bound))]
+def codex_global(db, thread, session):
+    """A bound Codex session already loads its own global AGENTS.md."""
+    if not db.execute("""
+        SELECT 1
+          FROM orchestration_v2_projection_threads t JOIN orchestration_v2_projection_provider_threads p
+            ON p.thread_id=t.thread_id AND p.provider_thread_id=t.active_provider_thread_id
+           AND p.provider_instance_id=t.provider_instance_id
+         WHERE t.thread_id=? AND t.deleted_at IS NULL AND t.archived_at IS NULL
+           AND json_extract(p.payload_json,'$.nativeThreadRef.driver')='codex'
+           AND json_extract(p.payload_json,'$.nativeThreadRef.strength')='strong'
+           AND json_extract(p.payload_json,'$.nativeThreadRef.nativeId') IS NOT NULL
+           AND (? IS NULL OR json_extract(p.payload_json,'$.nativeThreadRef.nativeId')=?)
+        """, (thread, session, session)).fetchone():
+        return None
+    folder = Path(os.getenv("CODEX_HOME") or Path.home() / ".codex")
+    path = folder / "AGENTS.md"
+    if not (folder / "AGENTS.override.md").is_file() and path.is_file() and path.stat().st_size:
+        return path.resolve()
+
+
+def actor_sources(home, db, config, bound, thread, session, lifecycle, *, strict=False):
+    registered = config["seats"].get(bound, [])
+    extra = []
     if lifecycle and config.get("architectProfile"):
         profile = config["architectProfile"]
-        sources.extend(architect_passages(home, db, thread, session, profile))
+        extra.extend(architect_passages(home, db, thread, session, profile))
         # An ordinary lead also delegates. Keep this independent of writer/advisor eligibility.
         if profile.get("delegation") and active_parent(db, thread, session, profile):
-            sources.append(profile["delegation"])
-    return sources
+            extra.append(profile["delegation"])
+    # This affects delivery only. Advisor bindings and signed project pins
+    # continue to use the complete registry, including the source metadata.
+    visible = [source for source in registered
+               if source.get("draftCheck") != "advisorOnly"
+               and (not source.get("seatOnly") or (lifecycle and thread == bound))] + extra
+    if lifecycle and visible and (global_file := codex_global(db, thread, session)):
+        visible = [s for s in visible if Path(s["path"]).expanduser().resolve() != global_file]
+    if strict and lifecycle and thread == bound:
+        # Check hidden seat and profile sources without disclosing their text.
+        for source in registered + extra:
+            if source not in visible:
+                passage(source)
+    return visible
 
 
 def worker_pins(home, db, child, session):
@@ -735,7 +766,8 @@ def render(home, thread=None, session=None, inbox_summary=False, recipient=None,
         bound = seat(db, thread, config["seats"])
         if recipient and (not bound or seat(db, recipient, config["seats"]) != bound):
             return ""
-        sources = actor_sources(home, db, config, bound, thread, session, inbox_summary and not recipient)
+        sources = actor_sources(home, db, config, bound, thread, session,
+                                inbox_summary and not recipient, strict=strict)
         parts = []
         for source in sources:
             try:
@@ -761,10 +793,7 @@ def render(home, thread=None, session=None, inbox_summary=False, recipient=None,
             pending = open_cases(home, config, db)
             if pending:
                 parts.append(f"{len(pending)} open workflow case(s), oldest received {pending[0]['received']}. "
-                             "Use workflow_support.py cases --open for topics, cases --case ID for evidence. "
-                             "Take owner messages first. Keep one goal across batches. Work the oldest alongside urgent "
-                             "arrivals. Group related findings and delegate independent investigations when authorized. "
-                             "Verify each disposition against its own evidence. Recheck the queue before stopping.")
+                             "Details via workflow_support.py cases --open or cases --case ID.")
         if strict and sum(map(len, parts)) > CAP:
             raise ValueError(f"workflow disclosure for {bound} is {sum(map(len, parts))} characters, over {CAP}; narrow the registered passages")
         return "\n\n".join(parts)
