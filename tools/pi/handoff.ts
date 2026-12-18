@@ -4,12 +4,14 @@ import { execFileSync } from "node:child_process";
 import {
   closeSync,
   existsSync,
+  linkSync,
   lstatSync,
   openSync,
   readSync,
   mkdirSync,
   readFileSync,
   realpathSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -154,6 +156,20 @@ export class Handoff {
       tag = this.sign(name, body);
     this.once(name, tag + "\n" + body);
     return tag;
+  }
+  // Publish a complete signed sidecar once, even across worker processes.
+  publish(name: string, data: unknown) {
+    const body = JSON.stringify(data), tmp = `.writing-${randomUUID()}`;
+    this.once(tmp, this.sign(name, body) + "\n" + body);
+    try {
+      linkSync(join(this.dir, tmp), join(this.dir, name));
+      return true;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "EEXIST") return false;
+      throw err;
+    } finally {
+      unlinkSync(join(this.dir, tmp));
+    }
   }
   readSigned<T>(name: string) {
     const data = this.bytes(name).toString(),

@@ -140,7 +140,7 @@ export function familyPayload(payload: any, model: any, parent?: string) {
 // Earlier sessions persisted hidden instructions as custom messages. Keep
 // the transcript intact, but never replay them to the parent or a new worker.
 const keep = (m: { role: string; customType?: string }) => m.role !== "custom" || m.customType !== "qq.continue";
-function currentCall(m: AgentMessage): AgentMessage {
+export function currentCall(m: AgentMessage): AgentMessage {
   if (m.role === "toolResult" && previous.has(m.toolName)) return {...m, toolName: currentName(m.toolName)};
   if (m.role !== "assistant" || !m.content.some(c => c.type === "toolCall" && previous.has(c.name))) return m;
   return {...m, content: m.content.map(c => c.type === "toolCall" ? {...c, name: currentName(c.name)} : c)};

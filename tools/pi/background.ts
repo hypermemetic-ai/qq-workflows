@@ -21,6 +21,7 @@ import {
   type Snapshot,
 } from "./handoff.ts";
 import { destination } from "./report.ts";
+import { readerWave } from "./checkpoint.ts";
 
 const prefix = "mcp__t3-code__";
 export const internal = ["orchestrator_capabilities", "delegate_task", "task_cancel", "t3_thread_send"].map(
@@ -153,6 +154,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
   // Sequential calls in one assistant batch may not see sibling results
   // until turn_end. Reserve each successful launch and control immediately.
   const started = new Map<string, Grant>(), controlled = new Set<string>();
+  const registerReader = readerWave();
   pi.on("turn_end", () => {
     started.clear();
     controlled.clear();
@@ -229,7 +231,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
   // and T3 bridge run. The child loads its own registered passages.
   let sharedSystem: string | undefined;
   pi.on("before_agent_start", (e, ctx) => {
-    if (projectName) sharedSystem = e.systemPrompt;
+    sharedSystem = e.systemPrompt;
     const jobs = pending(ctx);
     if (!jobs.size) return;
     for (const job of jobs.values()) revokeIfStopped(ctx, job);
@@ -319,6 +321,9 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
         request,
         system,
       } satisfies Snapshot);
+      if (inspection && sharedSystem) {
+        try { registerReader(store, jobs, ctx, sharedSystem, refs.callEntry); } catch { /* optional checkpoint */ }
+      }
       const snapshotHash = snapshotDigest(tag, inspection);
       const task = await invoke(
         ctx,

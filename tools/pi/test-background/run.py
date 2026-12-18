@@ -31,6 +31,12 @@ for flag in ('--high', '--standard'):
 mail = sys.argv[1:] == ['--mail']
 compact = {'--compact':'limits', '--compact-task':'task', '--compact-legacy':'legacy'}.get(' '.join(sys.argv[1:]))
 topic = 'Discuss the fixture'
+checkpoint = sys.argv[2] if sys.argv[1:2] == ['--checkpoint'] else None
+if checkpoint:
+    (base/'routed').mkdir(parents=True)
+    (base/'routed/settings.json').write_text(json.dumps({'retry': {'enabled':False}, 'compaction': {
+        'enabled':True, 'reserveTokens':120000, 'keepRecentTokens':20000,
+        'modelOverrides':{'openai-codex/gpt-6.3-astra':{'keepRecentTokens':640}}}}))
 if compact:
     # Reuse the signed return, steering, real Git and offline archive checks.
     sys.argv[1:] = ['history']
@@ -43,6 +49,8 @@ for path in (work, data, home/'bin', home/'projects/qq-agents'):
 (home/'bin/node').symlink_to(node)
 (home/'projects/qq-agents/AGENTS.md').write_text('Test standing instructions')
 (work/'second').write_text('worker-only' + (' evidence' * 1250 if compact else ''))
+if checkpoint:
+    (work/'large').write_text('LOCAL-FACT ' + 'evidence ' * 400)
 
 
 def script(path, body):
@@ -146,6 +154,8 @@ if any(shutil.which(name, path=env['PATH']) for name in ('fd', 'fdfind')):
 env['QQ_PI_FIXTURE_TOOLS'] = ','.join(sorted(expected))
 if compact:
     env['QQ_PI_TEST_COMPACT'] = compact
+if checkpoint:
+    env['QQ_PI_TEST_CHECKPOINT'] = checkpoint
 if sys.argv[1:] == ['--parallel']:
     env['QQ_PI_TEST_PARALLEL'] = '1'
 with socket.socket() as sock:
@@ -732,6 +742,9 @@ with (home/'server.log').open('wb') as log:
         print('T3',info['serverVersion'],'Pi',run(pi,'--version').strip(),effort + '/standard')
         (home/'id').write_text(re.search(r'Added project ([a-f0-9-]+)',run(binary,'project','add','.'))[1])
         db = sqlite3.connect((data/'statev2.sqlite').as_uri()+'?mode=ro',uri=True)
+        if checkpoint:
+            runpy.run_path(str(src/'checkpoint.py'))['test'](sys.modules[__name__])
+            sys.exit(0)
         if sys.argv[1:] == ['--parallel']:
             runpy.run_path(str(src/'parallel.py'))['test'](sys.modules[__name__])
             sys.exit(0)

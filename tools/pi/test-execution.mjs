@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 import { createAssistantMessageEventStream, getCurrentTools } from "@earendil-works/pi-ai";
 import execution from "./execution.ts";
+import {choose, prefixes, readerWave} from "./checkpoint.ts";
+import {Handoff} from "./handoff.ts";
 
 if (process.env.HOME !== process.cwd() || !process.env.TMPDIR) throw new Error("Run test-execution.sh");
 globalThis.fetch = () => { throw new Error("Unexpected network request"); };
@@ -17,6 +19,51 @@ process.env.QQ_PI_INPUTS = JSON.stringify([path]);
 const text = value => ({type:"text", text:value});
 let serial = 0;
 const tool = (name, args) => ({type:"toolCall", id:"request-" + (++serial), name, arguments:args});
+// Neither a half exchange nor invisible reasoning earns a checkpoint.
+{
+  const user = content => ({role:'user',content,timestamp:1});
+  const [a,b] = [tool('read',{}),tool('read',{})];
+  const result = t => ({role:'toolResult',toolCallId:t.id,content:[text('ok')]});
+  const history = [user('same'),{role:'assistant',content:[a,b]},result(b),result(a)];
+  const cuts = prefixes(history);
+  assert.deepEqual(cuts.map(c=>c.end), [1,4]);
+  assert.equal(prefixes([{role:'assistant',content:[{type:'thinking',thinking:'x'.repeat(20000)}]}]).length,0);
+  assert.equal(choose([cuts,cuts],cuts[1].tokens+1),undefined);
+  assert.equal(choose([cuts,cuts],cuts[1].tokens).end,4);
+  assert.equal(choose([cuts,prefixes([user('different')])],0),undefined);
+  for (const [lengths,end] of [[[20,140,142,144,146],2],[[140,142,144,146],1],[[30,40,60,120,130],4]]) {
+    const readers = lengths.map((_,i) => lengths.slice(0,i+1).map((tokens,j)=>({key:String(j),end:j+1,tokens})));
+    assert.equal(choose(readers,1).end,end);
+    assert.equal(choose(readers.reverse(),1).end,end);
+  }
+  // Real Pi branches, including a fork that still retains an earlier sibling.
+  const manager = SessionManager.inMemory(), jobs = new Map(), join = readerWave();
+  function add(system = 'base') {
+    const store = new Handoff(undefined,true), call = manager.appendMessage(user('fork'));
+    join(store,jobs,{sessionManager:manager},system,call);
+    jobs.set(store.id,{callEntry:call});
+    return store.read('wave');
+  }
+  const root = add(), first = jobs.get(root).callEntry;
+  assert.equal(add(),root);
+  manager.branch(first);
+  const fork = add();
+  assert.notEqual(fork,root);
+  manager.appendContextEdit(first,{content:'changed'});
+  const edit = add();
+  assert.notEqual(edit,fork);
+  manager.appendCompaction('cut',first,999);
+  const cut = add();
+  assert.notEqual(cut,edit);
+  assert.notEqual(add('other'),cut);
+  const store = new Handoff(root);
+  assert.ok(store.publish('example',1));
+  assert.ok(!store.publish('example',2));
+  assert.equal(store.read('example'),1);
+  writeFileSync(store.dir+'/example',readFileSync(store.dir+'/example','utf8')+'0');
+  assert.throws(()=>store.read('example'));
+  console.log('Checkpoint floor, ties, complete pairs, branches, edits, compaction and signed single publication verified.');
+}
 const runtime = await ModelRuntime.create({modelsPath:null,refreshOnCreate:false});
 let answer;
 const routes = [];
