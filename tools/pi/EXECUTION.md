@@ -62,6 +62,22 @@ For private local evidence use `python3 -IB tools/change_record.py show <commit>
 --section work` and inspect only the indicated review/attempt. Do not paste
 archives. Worker dispatch drops work history and message calls and results.
 
+`work_history({})` also checks prompt caching **in this session**. Compare
+`first` against `later`, not just the combined hit rate. The sample takes
+up to 16 recent signed dispatches here (excluding private reports), the
+first 2 MiB of each matching native child journal and the last 2 MiB of the
+parent. An attempt ref narrows the worker sample to that one dispatch.
+It never counts inherited assistants from execution traces. Only
+completed Astra responses with valid counters count. A failed first response
+and its immediate retry don't promote a later response to first. `after cut`
+is the first worker response following each cut, not the summary itself.
+
+Positive counts are replies reporting cache reads. The token share is
+`sum(cacheRead) / sum(input + cacheRead + cacheWrite)` (Pi 1.10 excludes
+cached tokens from `input`). Zero can mean unreported; the remainder does
+not measure billing. A read doesn't identify which request warmed it.
+No provider calls, account reads or recurring scans.
+
 New Workflows `t3_thread_read` results omit workspace settings, counts of runs
 and items, and redundant or null metadata. A local item's omitted source is
 `thread.threadId`; matching run model/provider fields inherit the thread values.
@@ -282,6 +298,13 @@ The extra producer request has a separate `shared-compaction` usage entry.
 
 This trades a fresh summary request and cache rebuild at the cut for a
 stable, smaller prefix afterwards. Cache hits depend on the provider.
+The architect uses a Pi developer-section update for pending executions,
+not a replacement prompt. New workers inherit the shared instructions
+before that reminder and load the bridge once. This keeps the prefix stable
+between equivalent workers; it cannot guarantee cross-role reuse. Codex
+receives different `additional_tools` before history, and each session has
+its own cache key. Pi 1.10 cannot withdraw those declarations on this
+transport; never advertise the architect's tools to workers to force a match.
 Pi still needs enough local work to choose a cut. This cannot rescue an
 oversized initial request or guarantee that a summary fits.
 

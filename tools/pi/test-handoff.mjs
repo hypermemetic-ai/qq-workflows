@@ -3,7 +3,9 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { SessionManager } from "@earendil-works/pi-coding-agent";
+import { zstdDecompressSync } from "node:zlib";
+import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
+import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
 import { getCurrentSystemPrompt } from "@earendil-works/pi-ai";
 import background, { pending, requireReviewed } from "./background.ts";
 import { Handoff, instance, model } from "./handoff.ts";
@@ -13,7 +15,12 @@ export async function testHandoff({open,tool,text,set}) {
   for (const p of ["net","child","addons"]) assert.equal(process.permission.has(p),false);
   const home = process.env.HOME, cwd = process.cwd(), host = home+"/host", bridge = host+"/caches/pi-t3-mcp-extension.ts";
   mkdirSync(host+"/userdata",{recursive:true}); mkdirSync(host+"/caches");
-  writeFileSync(bridge,"export default function() {}",{mode:0o600});
+  writeFileSync(bridge,`export default function(pi) {
+    pi.on('before_agent_start', e => {
+      if (e.systemPromptOptions.forceSystemPrompt !== undefined) return {systemPrompt:e.systemPrompt+' BRIDGE'};
+      e.systemPromptOptions.sections.t3_code_orchestration='BRIDGE';
+    });
+  }`,{mode:0o600});
   Object.assign(process.env,{T3CODE_HOME:host,T3_PI_MCP_EXTENSION_PATH:bridge,T3CODE_THREAD_ID:"lead",
     QQ_PI_PROJECT_ID:"fixture",QQ_PI_EFFORT:"high"});
   const db = new DatabaseSync(host+"/userdata/statev2.sqlite"), json = JSON.stringify;
@@ -59,7 +66,8 @@ export async function testHandoff({open,tool,text,set}) {
       title:args.title,prompt:args.task,completionWake:"always",status:"running"});
     return {model,providerInstanceId:instance,options:selection.options,taskId,childNodeId:taskId,childThreadId:id};
   }
-  const ctx = {get sessionManager(){return lead;},cwd,thinkingLevel:"high",getSystemPrompt:()=>"Fixture",
+  const ctx = {get sessionManager(){return lead;},cwd,thinkingLevel:"high",
+    getSystemPrompt:()=>"Fixture BRIDGE"+(pending(ctx).size?" PARENT-ONLY":""),
     model:{provider:"openai-codex",id:"gpt-6.3-astra",api:"openai-codex-responses"},hasPendingMessages:()=>queued,
     executeTool:async (name,args)=>({result:{content:[text(json(hostCall(name,args)))]}})};
   const hooks = {}, tools = {};
@@ -68,9 +76,13 @@ export async function testHandoff({open,tool,text,set}) {
   }
   bind();
   reporter({registerTool:t=>assert.equal(t.label,t.label.toLowerCase())},{history:[]},{},"fixture");
-  const append = message=>lead.appendMessage({timestamp:Date.now(),...message});
+  const append = message=>lead.appendMessage({timestamp:Date.now(),...(message.role==="assistant" ? {
+    provider:ctx.model.provider,api:ctx.model.api,model:ctx.model.id,stopReason:"toolUse",
+    usage:{input:1,output:1,cacheRead:0,cacheWrite:0,totalTokens:2}
+  }:{}),...message});
   const owner = body=>append({role:"user",content:body});
   async function call(name,args) {
+    hooks.before_agent_start({systemPrompt:"Fixture",systemPromptOptions:{sections:{}}},ctx);
     const c=tool(name,args), result={role:"toolResult",toolName:name,toolCallId:c.id};
     append({role:"assistant",content:[c]});
     try {
@@ -83,14 +95,51 @@ export async function testHandoff({open,tool,text,set}) {
   }
   const launch = async (args={})=>new Handoff((await call("execute",{task:"Check fixture",...args})).request);
   const manage = (store,action)=>call("manage_execution",{action,request:store.id,instruction:"Check revision"});
+  // Use Pi's actual Codex serializer. Compare input items and cache keys
+  // separately; neither establishes provider reuse.
+  const runtime=await ModelRuntime.create({modelsPath:null,refreshOnCreate:false});
+  const {provider,id}=ctx.model, catalog=runtime.getModel(provider,id);
+  const builtin=builtinProviders().find(p=>p.id===provider);
+  const claims={"https://api.openai.com/auth":{chatgpt_account_id:"fixture"}};
+  const apiKey=`a.${Buffer.from(json(claims)).toString("base64url")}.b`;
+  async function wire(messages,options) {
+    let body;
+    const response=await builtin.streamSimple(catalog,{messages},{...options,apiKey,transport:"sse",maxRetries:0,
+      fetch:async(_url,init)=>{
+        body=JSON.parse(typeof init.body==="string"?init.body:zstdDecompressSync(init.body).toString());
+        return new Response('data: {"type":"response.completed","response":{"status":"completed","id":"resp_test","output":[]}}\n\n',
+          {headers:{"content-type":"text/event-stream"}});
+      }}).result();
+    assert.equal(response.stopReason,"stop",response.errorMessage);
+    assert.equal(body.prompt_cache_key,options.sessionId);
+    return body;
+  }
+  const parents=[], readers=[], ordinary=[];
+  async function parentTurn() {
+    const session=await open(lead,null,false,true);
+    set(async (messages,options)=>{
+      const prompt=getCurrentSystemPrompt(messages);
+      for(const store of [restricted,sibling]) if(store) assert.equal(prompt.includes(store.id),pending(ctx).has(store.id));
+      parents.push(await wire(messages,options));
+      return text("Noted");
+    });
+    await session.prompt("Status",{source:"rpc"}); session.dispose();
+    const last=lead.getBranch().findLast(e=>e.message?.role==="assistant").message;
+    assert.equal(last.stopReason,"stop",last.errorMessage);
+    lead=SessionManager.open(lead.getSessionFile());
+  }
   async function run(store,script,correct=false) {
     const g=store.read("grant"), child=children.get(g.childThreadId);
     process.env.T3CODE_THREAD_ID=g.childThreadId;
     process.env.QQ_PI_REQUEST=store.id;
     const session=await open(child,null,false,true);
     let first=true, prompt;
-    set(async messages=>{
+    set(async (messages,options)=>{
       prompt=getCurrentSystemPrompt(messages);
+      assert.equal(prompt.match(/BRIDGE/g)?.length,1);
+      assert.doesNotMatch(prompt,/PARENT-ONLY|pending. Use manage_execution/);
+      if(g.inspection) readers.push(await wire(messages,options));
+      else if(correct) ordinary.push(await wire(messages,options));
       if(first && correct) {
         first=false;
         process.env.T3CODE_THREAD_ID="lead";
@@ -112,8 +161,14 @@ export async function testHandoff({open,tool,text,set}) {
     add("messages","lead","wake","user",store.id,{creationSource:"server",text:body,delegatedCompletion:{parentRunId:"run",taskIds:[g.taskId]}});
     return ()=>hooks.message_end({message:{role:"user",content:body}},ctx).message;
   }
-  owner("Initial work");
-  const restricted=await launch({constraints:"read-only"}), sibling=await launch({constraints:"read-only"});
+  const history="Initial work "+"history ".repeat(4000);
+  owner(history);
+  let restricted, sibling;
+  // Reopen the parent across a changing set of pending workers.
+  await parentTurn();
+  restricted=await launch({constraints:"read-only"});
+  sibling=await launch({constraints:"read-only",task:"Read another fixture"});
+  await parentTurn();
   const scope=await run(restricted,[tool("read",{path:".git/config"})]);
   assert.match(scope().content[0].text,/without a verified receipt \(scope-blocked\)/);
   const generic=()=>assert.doesNotMatch(scope().content[0].text,/scope-blocked|PRIVATE|ENOENT|\.git|CANARY/);
@@ -130,10 +185,26 @@ export async function testHandoff({open,tool,text,set}) {
   status("interrupted");generic();status("completed");
   restricted.save("steer-1",{revision:1});generic();unlinkSync(restricted.dir+"/steer-1");
   restricted.revoke();generic();await manage(restricted,"cancel");
+  await parentTurn();
   const failed=await run(sibling,[()=>{sibling.revoke();return tool("read",{path:".git"});}]);
   assert.equal(failed().qqDelivery.status,"failed");
   assert.ok(!existsSync(sibling.dir+"/failure-0")); // Lost authority, not a scope failure.
   await manage(sibling,"cancel");
+  await parentTurn();
+  assert.equal(parents.length,4);assert.ok(readers.length>=2);
+  for(const [i,next] of parents.entries()) if(i) {
+    const prev=parents[i-1];
+    assert.equal(next.prompt_cache_key,prev.prompt_cache_key);
+    assert.deepEqual(next.input.slice(0,prev.input.length),prev.input);
+  }
+  const a=readers[0], b=readers.find(w=>w.prompt_cache_key!==a.prompt_cache_key);
+  assert.ok(b);assert.notEqual(a.prompt_cache_key,parents[0].prompt_cache_key);
+  assert.notDeepEqual(parents[0].input[0].tools,a.input[0].tools);
+  assert.ok(a.input[0].tools.some(t=>t.name==="read") && !a.input[0].tools.some(t=>t.name==="execute"));
+  assert.deepEqual(a.input.slice(0,-1),b.input.slice(0,-1));
+  assert.ok(json(a.input.slice(0,-1)).includes(history));
+  assert.notDeepEqual(a.input.at(-1),b.input.at(-1));
+  console.log("Serialized: stable parent through pending changes; reader siblings share history, not keys or parent tools.");
   const original=await launch(), notice=await run(original,[tool("read",{path:"missing-CANARY"})]);
   const m=notice();assert.match(m.content[0].text,/final-check-failed/);assert.doesNotMatch(m.content[0].text,/ENOENT|CANARY/);
   append(m);await assert.rejects(manage(original,"accept"),/No verified receipt/);assert.throws(()=>requireReviewed(ctx));
@@ -164,6 +235,16 @@ export async function testHandoff({open,tool,text,set}) {
   const next=await launch({continues:original.id.slice(0,12)}), refs=next.read("snapshot").refs;
   assert.equal(refs.continues,original.id);assert.equal(refs.owner,current);assert.equal(next.read("grant").continues,original.id);
   const ok=await run(next,[read(),tool("write",{path:"missing-check",content:"fixed"}),read()],true);
+  assert.equal(ordinary.length,5);
+  assert.ok(ordinary[0].input[0].tools.some(t=>t.name==="write"));
+  assert.notDeepEqual(a.input[0].tools,ordinary[0].input[0].tools);
+  for(const [i,w] of ordinary.entries()) {
+    assert.equal(w.prompt_cache_key,ordinary[0].prompt_cache_key);
+    if(i) {
+      assert.deepEqual(w.input.slice(0,ordinary[i-1].input.length),ordinary[i-1].input);
+      assert.match(json(w.input),/\[Architect\] Correction 1: Check revision/);
+    }
+  }
   append(ok());const receipt=await manage(next,"accept");
   assert.equal(receipt.continues,original.id);assert.equal(receipt.revision,1);assert.equal(receipt.acceptedOwner,current);
   append({role:"assistant",content:[text("Reviewed")]});
