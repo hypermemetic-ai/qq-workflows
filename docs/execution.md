@@ -1,10 +1,14 @@
 # Design and execution
 
-Decide what would change your answer. The [project instructions](../AGENTS.md) define when to fork. This guide covers how to test a decision and record the change at commit.
+## Native Codex assignments
+
+Answer from the evidence already available when it settles the question. For a substantial [workflow case](../skills/t3-openspec-architect/references/workflow-cases.md), ask the advisor to challenge the priority before choosing a fix.
+
+When [the project brief](../AGENTS.md) calls for a worker, use `spawn_agent(fork_turns="all")`. Give the worker one outcome you can check. Keep the investigation, edits, tests and corrections together. The worker executes directly. The lead runs status, advice and landing commands separately from the investigation.
 
 ## Frame a check
 
-For example, suppose two retreats differ in recovery. Can the longer one escape the original pursuing mid and still allow the first reply? Keep both fighters, the control and corrections in one fork. An independent check can establish whether the reference shows support during that same interval. Neither check authorizes drawing or a new design.
+Suppose a lead started building before the owner had chosen a design. Replay the request at that decision with the old and revised instructions. Does the lead surface the unresolved choice? Repeat with the choice already settled. Does the lead now proceed? Inspecting the prompt establishes what reached the lead. The two decisions show whether the change helped.
 
 A fork inherits a snapshot, including any prior compaction. Forward later corrections and recheck the affected result. If an assumption fails, bring the evidence back before building on it. Give concurrent writers disjoint files. For a blind review, supply the intent, constraints, work and reference without the maker's preferred answer.
 
@@ -14,7 +18,7 @@ Earlier versions use `fork_context=true` and can omit current tool output. If fu
 
 The Codex commit command below and Pi's `git` commit save the design and checked work privately. Git receives the subject, change and [trailer](https://git-scm.com/docs/git-interpret-trailers).
 
-Inspect the staged diff. Under the job guard, `--from` can extend the native work range and repeated `--work CHILD_UUID` can disambiguate workers. Neither is needed to follow a T3 handoff. Use the [scoped commands](#scoped-workflows-controls) to commit and verify. To inspect either part of a saved record, run the corresponding command.
+Inspect the staged diff against the latest owner direction. On native Codex, use the [scoped commands](#scoped-workflows-controls) to commit it and run `check HEAD` before landing. Stop publication if the check fails. Under the job guard, `--from` can extend the native work range and repeated `--work CHILD_UUID` can disambiguate workers. Neither is needed to follow a T3 handoff. To inspect either part of a saved record, run the corresponding command.
 
 ```sh
 SLOT_LANE=light ~/.local/bin/qq-job -- python3 -IB tools/change_record.py show HEAD --section design

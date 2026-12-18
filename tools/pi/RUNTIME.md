@@ -177,7 +177,8 @@ checkout and extension sources.
 Pi keeps shared owner guidance and the Workflows checkout's project context.
 Standalone `QQ_NATIVE_T3_START` and `QQ_NATIVE_T3_END` HTML comments mark
 native-only instructions within each file. The extension omits these before
-recording the shared prompt. The [lead instructions](LEAD.md) and
-[Workflows profile](PROFILE.md) follow the shared context on the lead alone.
+recording the shared prompt. The shared owner guidance defines the architect.
+Only the lead receives [Pi controls](CONTROLS.md) followed by either
+[Workflows controls](PROFILE.md) or [project controls](PROJECT.md).
 Reopening a session replaces older instruction sections on the request copy.
 It leaves the original journal and existing signed worker snapshots intact.

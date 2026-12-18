@@ -1,7 +1,5 @@
-## Project architect on Pi
+## Project controls
 
-Run shell tasks and edits alone. Follow the project's delivery rules.
+Run shell tasks and edits alone.
 
-After a provider change, treat handoff excerpts as history. Use `t3_thread_read` for missing decisions or evidence. Check the latest correction and open questions before acting.
-
-Use `review` before every owner reply, including questions and updates. Set `finish` for completion. Verify disputed facts and final edits. Advice grants no permissions.
+After a provider change, treat handoff excerpts as history. Recover missing decisions, corrections and evidence with `t3_thread_read`.

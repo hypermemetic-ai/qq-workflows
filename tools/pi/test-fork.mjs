@@ -28,14 +28,14 @@ process.chdir(root);
 Object.assign(env,{QQ_PI_PROJECT_ID:project,QQ_PI_WORKSPACE:'1',T3CODE_THREAD_ID:actor,T3_PI_MCP_EXTENSION_PATH:ext,T3_PI_RUNTIME_MODE:'full-access'});
 writeFileSync('example.txt','real read result');
 const native='<!-- QQ_NATIVE_T3_START -->\nNATIVE-ONLY\n<!-- QQ_NATIVE_T3_END -->';
-writeFileSync(home+'/global.md','OWNER-RULE\n'+native+'\nMACHINE-RULE');
+writeFileSync(home+'/global.md','OWNER-RULE\n# The architect\n'+native+'\nMACHINE-RULE');
 writeFileSync('AGENTS.md','CHECKOUT-RULE\n'+native);
-const policy = ['LEAD','PROFILE'].map(name=>readFileSync(home+'/../'+name+'.md','utf8').trim()).join('\n\n');
+const policy = ['CONTROLS','PROFILE'].map(name=>readFileSync(home+'/../'+name+'.md','utf8').trim()).join('\n\n');
 function rules(packet,worker=false){
   const prompt=packet.input.filter(m=>m.role==='developer').map(m=>m.content).join('\n');
-  assert.doesNotMatch(prompt,/NATIVE-ONLY|QQ_NATIVE_T3|STALE-POLICY/);
-  for(const rule of ['OWNER-RULE','MACHINE-RULE','CHECKOUT-RULE'])assert.equal(prompt.split(rule).length,2,rule);
-  for(const rule of ['# Pi lead','## Workflows on Pi'])assert.equal(prompt.split(rule).length,worker?1:2,rule);
+  assert.doesNotMatch(prompt,/NATIVE-ONLY|QQ_NATIVE_T3|STALE-POLICY|# Pi lead|## Workflows on Pi|## Project controls/);
+  for(const rule of ['OWNER-RULE','# The architect','MACHINE-RULE','CHECKOUT-RULE'])assert.equal(prompt.split(rule).length,2,rule);
+  for(const rule of ['# Pi controls','## Workflows controls'])assert.equal(prompt.split(rule).length,worker?1:2,rule);
   return prompt;
 }
 writeFileSync(host+'/userdata/environment-id','fixture');
@@ -466,7 +466,7 @@ const boundary=eligible(one[0])+1;
 assert.deepEqual(one[0].input.slice(0,eligible(earlier)+1),earlier.input.slice(0,eligible(earlier)+1));
 assert.deepEqual(one[0].input[boundary-1],{role:'user',content:[{type:'input_text',text:correction}]});
 assert.equal(one[0].input[boundary].role,'developer');
-assert.ok(one[0].input.findIndex(m=>m.role==='developer'&&m.content?.includes('# Pi lead'))>=boundary);
+assert.ok(one[0].input.findIndex(m=>m.role==='developer'&&m.content?.includes('# Pi controls'))>=boundary);
 const historical=one[0].input.at(-1);
 assert.equal(historical.role,'assistant');
 const quoted=JSON.parse(historical.content[0].text.split('\n')[1]);
@@ -591,7 +591,7 @@ console.log('Native roles, pending deltas, steering, scoped writing, denied tool
 register(actor);
 parent.dispose();
 lead.appendMessage({role:'system',content:'',timestamp:Date.now(),
-  sections:{addendum:'STALE-POLICY',project_context:'STALE-POLICY',pi_lead:'STALE-POLICY'}});
+  sections:{addendum:'STALE-POLICY',project_context:'STALE-POLICY',pi_lead:'# Pi lead\n## Workflows on Pi\nSTALE-POLICY'}});
 lead=SessionManager.open(lead.getSessionFile());parent=await open(lead);
 const [resumed]=await ask('Resume',text('Back.'));
 rules(resumed);

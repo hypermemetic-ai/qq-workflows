@@ -12,7 +12,7 @@ Shared working methods and the tools that support them.
 | Work with the Claude OpenSpec Architect profile in T3 | [Profile and setup](docs/t3-openspec.md) |
 | Inspect a large batch of evidence inside Codex | [Temporary inspection](docs/inspection.md) |
 | Evaluate an instruction change or a model transition | [Workflow evaluation](skills/t3-openspec-architect/references/workflow-evaluation.md) |
-| Find the shared working agreements for Codex | [Codex working agreements](docs/codex-global-AGENTS.md) |
+| Find the active owner instructions for Codex | The user's private `~/.codex/AGENTS.md` |
 | Check a checkout's branch, upstream and pending changes | [Git status helper](scripts/git-status.mjs) — run it with Node from the checkout you want to inspect |
 | Run a resource-intensive job | [Job limits and placement](docs/agent-resource-protection.md) |
 | Keep live study inputs at their original paths | [Study holds](storage/study-hold.md) |
