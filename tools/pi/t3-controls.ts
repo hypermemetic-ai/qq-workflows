@@ -18,6 +18,69 @@ const names = [
   "ci_logs", "ci_rerun",
 ].map(name => "mcp__t3-code__" + name);
 
+// The bridge sends the raw MCP result to T3 at tool_execution_end. Change
+// only Pi's subsequent, newly finalized message, never a replayed prefix.
+function workflowsHistory(pi: ExtensionAPI, tool: ToolDefinition<any, any>) {
+  const {parameters} = tool;
+  if (parameters.type !== "object" || !parameters.properties?.threadId || "fullDetail" in parameters.properties)
+    return pi.registerTool({...tool, exposure:"model-only"});
+  pi.registerTool({
+    ...tool, exposure:"model-only",
+    parameters: {...parameters, properties: {...parameters.properties,
+      fullDetail: Type.Boolean({description:"Include full thread and run metadata."})}},
+    async execute(call, {fullDetail, ...args}, ...rest) {
+      const out = await tool.execute(call, args, ...rest);
+      if (fullDetail || out.isError || out.details?.server !== "t3-code" || out.details.tool !== "t3_thread_read") return out;
+      return {...out, details:{...out.details, compactFor:args.threadId}};
+    },
+  });
+  pi.on("message_end", ({message:m}) => {
+    if (m.role !== "toolResult" || m.toolName !== threadRead || !m.details || typeof m.details !== "object" ||
+        !("compactFor" in m.details) || typeof m.details.compactFor !== "string") return;
+    const {compactFor, ...details} = m.details;
+    const [block] = m.content;
+    if (!m.isError && m.content.length === 1 && block?.type === "text") {
+      const text = compactPage(block.text, compactFor);
+      if (text && text !== block.text)
+        return {message:{...m, details:{...details, rawThreadRead:block.text}, content:[{type:"text", text}]}};
+    }
+    return {message:{...m, details}};
+  });
+}
+
+function compactPage(raw: string, threadId: string) {
+  let page;
+  try {
+    page = JSON.parse(raw);
+    if (JSON.stringify(page) !== raw) return;
+  } catch { return; }
+  const t = page?.thread;
+  if (t?.threadId !== threadId || typeof t.status !== "string" || typeof page.hasMore !== "boolean" ||
+      (page.nextPosition !== null && !Number.isInteger(page.nextPosition)) || Object.keys(page).some(k =>
+        !["thread","recentRuns","items","nextPosition","hasMore","earlierPosition","note"].includes(k)) ||
+      !Array.isArray(page.recentRuns) || !Array.isArray(page.items)) return;
+  // Keep all IDs verbatim. Only local items can inherit their source. Never
+  // infer a sender from a message type, or parse the quoted text itself.
+  for (const i of page.items) {
+    if (typeof i?.itemId !== "string" || typeof i.sourceThreadId !== "string" || typeof i.status !== "string" ||
+        typeof i.type !== "string" || !["local","synthetic","inherited"].includes(i.visibility) ||
+        !Number.isInteger(i.position) || typeof i.textTruncated !== "boolean" ||
+        (typeof i.text !== "string" && i.text !== null)) return;
+    if (i.visibility === "local" && i.sourceThreadId === threadId) delete i.sourceThreadId;
+    for (const k of ["messageId","createdBy","creationSource","title"]) if (i[k] === null) delete i[k];
+  }
+  for (const r of page.recentRuns) {
+    if (typeof r?.runId !== "string" || typeof r.status !== "string") return;
+    for (const k of ["providerInstanceId","model"]) if (r[k] === t[k]) delete r[k];
+    if (r.executedModel === null) delete r.executedModel;
+  }
+  if (t.latestRunId === page.recentRuns[0]?.runId) delete t.latestRunId;
+  for (const k of ["runtimeMode","interactionMode","worktreePath","branch","pinned","runCount","itemCount"]) delete t[k];
+  for (const k of ["titleRegeneration","lastTitleRegeneration","parentThreadId","relationshipToParent",
+    "settledAt","snoozedUntil"]) if (t[k] === null) delete t[k];
+  return JSON.stringify(page);
+}
+
 // T3 handoffs list only some omitted IDs. Let a lead page its own local
 // dialogue or reopen one item, never select a peer, child or linked host.
 function projectHistory(pi: ExtensionAPI, read: ToolDefinition["execute"]) {
@@ -112,6 +175,7 @@ export default async function primary(pi: ExtensionAPI) {
       if (request) return;
       if (internal.includes(tool.name)) pi.registerTool({...tool, exposure:"deferred"});
       if (projectName && tool.name === threadRead) projectHistory(pi, tool.execute);
+      if (!projectName && tool.name === threadRead) return workflowsHistory(pi, tool);
       if (!projectName && names.includes(tool.name)) pi.registerTool({...tool, exposure: "model-only"});
     },
   } satisfies Omit<ExtensionAPI, "registerMcpServer">);
