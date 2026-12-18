@@ -166,13 +166,18 @@ T3's current projection. A schema change that breaks the check stops
 launch. Recheck invocation patterns and the projection on T3 upgrades.
 
 Full-access leads get the [background controls](background.ts) and
-[Git tools](controls.ts). This Pi profile replaces routine advisor consultation
-with an explicit `report_issue` fork. Other profiles and shared instructions
-are unchanged. Only a verified, single-use
+[Git tools](controls.ts). Only a verified, single-use
 [handoff](handoff.ts) enables the execution tool set in a full-access Pi
 child. Unrelated delegated checks and restricted sessions can only
 request inspection of [the execution guide](../../docs/execution.md) and
 [the Pi profile](PROFILE.md). These checks narrow tool access within Pi.
 They provide no operating-system isolation. Trust only the specified
-checkout and extension sources. Pi loads the project instructions, then the
-launcher appends the shared owner guidance and the Pi profile.
+checkout and extension sources.
+
+Pi keeps shared owner guidance and the Workflows checkout's project context.
+Standalone `QQ_NATIVE_T3_START` and `QQ_NATIVE_T3_END` HTML comments mark
+native-only instructions within each file. The extension omits these before
+recording the shared prompt. The [lead instructions](LEAD.md) and
+[Workflows profile](PROFILE.md) follow the shared context on the lead alone.
+Reopening a session replaces older instruction sections on the request copy.
+It leaves the original journal and existing signed worker snapshots intact.

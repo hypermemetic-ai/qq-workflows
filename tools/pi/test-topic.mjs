@@ -99,9 +99,22 @@ globalThis.forge=api=>{
   }});
 };
 async function register(){
-  const tools={},hooks={},api={registerTool:t=>tools[t.name]=t,on:(k,h)=>{if(k==="input" || env.QQ_PI_REQUEST || !hooks[k])hooks[k]=h;},
+  const tools={},hooks={},before=[],inputs=[],api={registerTool:t=>tools[t.name]=t,on:(k,h)=>{
+    if(k==="before_agent_start" && !env.QQ_PI_REQUEST)before.push(h);
+    if(k==="input" && !env.QQ_PI_REQUEST)inputs.push(h);
+    if(env.QQ_PI_REQUEST || !hooks[k])hooks[k]=h;},
     appendEntry:(k,v)=>lead.appendCustomEntry(k,v),setActiveTools:n=>api.active=n.filter(name=>name in tools),getActiveTools:()=>api.active};
   await primary(api);
+  if(inputs.length)hooks.input=(...args)=>inputs.forEach(h=>h(...args));
+  if(before.length)hooks.before_agent_start=(event,ctx)=>{
+    event.systemPromptOptions={skills:[],sections:{}};
+    for(const hook of before) {
+      const result=hook(event,ctx);
+      if(result?.systemPrompt)event.systemPrompt=result.systemPrompt;
+    }
+    assert.match(event.systemPrompt,/For PR delivery/);
+    assert.doesNotMatch(event.systemPrompt,/For direct main delivery/);
+  };
   assert.ok(!tools[prefix+checked]);
   return {api,tools,hooks};
 }

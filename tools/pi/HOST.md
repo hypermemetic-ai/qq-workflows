@@ -171,9 +171,10 @@ separates routed state and requests, with sessions per T3 thread. The Codex
 route and refresh owner are unchanged. This separates tools, journals and
 receipts, **not** OS access for trusted full-access execution.
 
-The [project profile](PROJECT.md) uses standing instructions and the
-registered seat's passages and method hashes at launch. Reconcile these
-with the project's required instructions first. Do not rely on automatic
+The launch pin covers the standing instructions, [lead instructions](LEAD.md),
+[project profile](PROJECT.md), skills and registered passages and methods.
+Check these against the project's requirements before registration. A
+source change requires a matching pin before the next launch. Do not rely on automatic
 AGENTS or CLAUDE file discovery: it includes ancestors and overrides even
 with `--no-approve`, so the pilot disables it. Register required excerpts
 explicitly. The lead can look up owner approval and, for an OpenSpec tree,

@@ -65,9 +65,12 @@ globalThis.historyTool = {name:threadRead,async execute(_,args) {
     sourceThreadId:actor,visibility:"local",type:"user_message",createdBy:"user"}));
   return {content:[{type:"text",text:json({thread,items:page,hasMore:false})}]};
 }};
-const tools = {}, hooks = {}, firstHook = {};
+const tools = {}, hooks = {}, firstHook = {}, before = [];
 let active;
-const api = {appendEntry:(key,data)=>session.appendCustomEntry(key,data),registerTool:t=>tools[t.name]=t,on:(k,h)=>{firstHook[k]??=h;hooks[k]=h;},setActiveTools:names=>active=names};
+const api = {appendEntry:(key,data)=>session.appendCustomEntry(key,data),registerTool:t=>tools[t.name]=t,on:(k,h)=>{
+  if(k==="before_agent_start")before.push(h);
+  firstHook[k]??=h;hooks[k]=h;
+},getActiveTools:()=>active??[],setActiveTools:names=>active=names};
 await primary(api);
 if (phase==="open") {
   assert.throws(()=>bindMail(ctx));
@@ -144,7 +147,13 @@ if (phase==="resume") {
       delegatedCompletion:{parentRunId:"run",taskIds:[taskId]}});
     return result({taskId,childNodeId:taskId,childThreadId:"child",model,providerInstanceId:instance,options:selection.options});
   };
-  firstHook.before_agent_start({systemPrompt:"Fixture"},ctx);
+  const event = {systemPrompt:"Fixture",systemPromptOptions:{skills:[],sections:{}}};
+  for(const hook of before) {
+    const out = hook(event,ctx);
+    if(out?.systemPrompt) event.systemPrompt=out.systemPrompt;
+  }
+  assert.match(event.systemPrompt,/# Pi lead/);
+  assert.doesNotMatch(event.systemPrompt,/For direct main delivery|For PR delivery/);
   const dispatch = await tools.execute.execute("check",input,ctx.signal,null,ctx);
   session.appendMessage({role:"toolResult",toolName:"execute",toolCallId:"check",...dispatch,isError:false,timestamp:5});
   const grant = dispatch.details, {request,taskId}=grant, store=new Handoff(request);
@@ -162,8 +171,13 @@ if (phase==="resume") {
   Object.assign(env,{T3CODE_THREAD_ID:"child",QQ_PI_REQUEST:request,QQ_PI_SEAT:"Shared"});delete env.QQ_PI_REVIEW;
   const worker = {...ctx,sessionManager:child};
   assert.throws(()=>bindMail(worker));
+  before.length=0;
   await primary(api);
   assert.equal(hooks.input({source:"rpc",text:"Task\n\n"+grant.prompt},worker).text,"Check marker\n\nConstraints: read-only");
+  const childPrompt = before.map(hook=>hook({systemPromptOptions:{}},worker)?.systemPrompt).filter(Boolean);
+  assert.equal(childPrompt.length,1);
+  assert.match(childPrompt[0],/^Fixture\n\nShared\n\[Architect\]/);
+  assert.doesNotMatch(childPrompt[0],/Pi lead|Lead-only guidance|Project architect|For PR delivery/);
   assert.ok(active.includes("read") && !active.includes("write") && !active.includes("message"));
   if (shared) {
     const strength = db.prepare(`UPDATE ${tables}provider_threads SET payload_json=json_set(payload_json,'$.nativeThreadRef.strength',?) WHERE thread_id=?`);

@@ -313,6 +313,13 @@ export function currentCall(m: AgentMessage): AgentMessage {
   return {...m, content: m.content.map(c => c.type === "toolCall" ? {...c, name: currentName(c.name)} : c)};
 }
 export function filterRetired(pi: ExtensionAPI) {
+  // Keep the loader's source selection and trust boundaries. Only remove
+  // native-only passages, independently in each file, before the snapshot.
+  const shared = (text: string) => text.replace(/^<!-- QQ_NATIVE_T3_START -->\r?\n[\s\S]*?^<!-- QQ_NATIVE_T3_END -->(?:\r?\n|$)/gm, "");
+  pi.on("before_agent_start", ({systemPromptOptions: options}) => {
+    if (options?.appendSystemPrompt) options.appendSystemPrompt = shared(options.appendSystemPrompt);
+    for (const file of options?.contextFiles ?? []) file.content = shared(file.content);
+  });
   // Native summaries skip the normal context hook. Don't change the raw journal.
   pi.on("session_before_compact", ({ preparation }) => {
     preparation.messagesToSummarize = preparation.messagesToSummarize.map(currentCall);
@@ -322,18 +329,25 @@ export function filterRetired(pi: ExtensionAPI) {
   // leave the old schema visible. Keep only the last active one on resume.
   // Edit the request copy, not the journal, signed grants or tool arguments.
   pi.on("context_with_system", ({ messages }) => {
+    // A native resume appends changed sections as developer messages.
+    // Replace old guidance in its original slot so only the current copy
+    // reaches Codex and the ordering of the shared prefix stays stable.
+    for (const key of ["addendum", "project_context", "pi_lead"]) {
+      let first: Record<string, string | null> | undefined;
+      for (const m of messages) {
+        if (m.role !== "system" || !m.sections || !(key in m.sections)) continue;
+        first ??= m.sections;
+        if (first !== m.sections) {
+          first[key] = m.sections[key];
+          delete m.sections[key];
+        }
+      }
+      if (first?.[key] === null) delete first[key];
+    }
     const active = new Set(pi.getActiveTools());
     for (let i = messages.length - 1; i >= 0; --i) {
       const m = messages[i];
       if (m.role === "system") {
-        if (m.sections?.addendum) {
-          m.sections.addendum = currentRules(m.sections.addendum);
-          // Only stale parent addenda. Never rewrite a still-loaded older
-          // parent's signed policy when a new worker inherits it.
-          if (!projectName && !process.env.QQ_PI_REQUEST) m.sections.addendum = m.sections.addendum
-            .replaceAll('If leading an enrolled programme, check `work_history({programme:"show",ref:"review"})`',
-              'Use `work_history({view:"open"})` for unfinished work. If enrolled, check `work_history({view:"review"})`');
-        }
         if (m.toolsAdded) m.toolsAdded = m.toolsAdded.filter(t => {
           if (retired(t.name)) return false;
           if (t.name === operation && !(t.parameters as typeof parameters).properties?.task) return false;

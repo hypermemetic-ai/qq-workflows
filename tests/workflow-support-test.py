@@ -116,6 +116,10 @@ class Support(unittest.TestCase):
         script.parent.mkdir(parents=True)
         shutil.copyfile(path, script)
         self.config["seats"]["a"][0]["seatOnly"] = True
+        private = self.home / "private"
+        private.write_text("start\nadvisor only\nend")
+        self.config["seats"]["a"].append(dict(self.config["seats"]["a"][0], scope="Private",
+                                               path=str(private), draftCheck="advisorOnly"))
         (self.home / "workflow-support/registry.json").write_text(json.dumps(self.config))
         installer = path.parents[3] / "scripts/install-workflow-hooks.py"
         command = [sys.executable, "-I", str(installer), "--check-access"]
@@ -129,6 +133,10 @@ class Support(unittest.TestCase):
                 return
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual([p.name for p in (self.home / "workflow-support").iterdir()], ["registry.json"])
+        self.assertNotIn("advisor only",support.render(self.home,"a",inbox_summary=True,strict=True))
+        private.unlink()
+        self.assertNotEqual(subprocess.run(command, env=env, capture_output=True).returncode, 0)
+        private.write_text("start\nadvisor only\nend")
         self.doc.unlink()
         result = subprocess.run(command, env=env, capture_output=True, text=True)
         self.assertNotEqual(result.returncode, 0)
@@ -355,6 +363,67 @@ class Support(unittest.TestCase):
             self.assertIn("revised", support.hook_context(self.home, None,
                           {**event, "hook_event_name": "SessionStart", "source": source}))
             self.assertEqual("", support.hook_context(self.home, None, event))
+
+    def test_native_workflows_gets_state_once_without_replaying_standing_policy(self):
+        codex = self.home / "codex"
+        codex.mkdir()
+        global_file = codex / "AGENTS.md"
+        global_file.write_text("Standing advisor\nDelegation\nStorage")
+        def policy(name):
+            return dict(path=str(global_file), start=name, end=name, scope=name)
+        profile = {"delegation":policy("Delegation"),
+                   "projectAdvisors":{"scratchProject":"scratch","passages":[policy("Standing advisor")]}}
+        self.config["architectProfile"] = profile
+        seats = self.config["seats"]
+        seats["a"].append(policy("Storage"))
+        (self.home / "workflow-support/registry.json").write_text(json.dumps(self.config))
+        (self.home / "userdata/settings.json").write_text(json.dumps({"providerInstances":{"primary":{"driver":"codex"}}}))
+        for name, project in [("qq",support.WORKFLOWS_PROJECT), ("a","art")]:
+            self.db.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,NULL,'{}',?,NULL,'primary',?)",
+                            (name,name,project))
+            ref = dict(driver="codex", nativeId=name, strength="strong")
+            self.db.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?,'primary')",
+                            (name,json.dumps({"nativeThreadRef":ref}),name))
+        self.add_case("unresolved")
+        event = dict(session_id="qq", hook_event_name="UserPromptSubmit")
+        with patch.dict(os.environ, CODEX_HOME=str(codex)):
+            for source in ("startup", "compact", "resume"):
+                result = support.hook_output(self.home, None, dict(event, hook_event_name="SessionStart", source=source))
+                self.assertTrue(result.startswith("1 open workflow case(s), oldest received 1. Details via "))
+                self.assertEqual(len(result.splitlines()), 3)
+                self.assertTrue(result.splitlines()[-1].startswith("Clock at this prompt:"))
+                self.assertEqual("", support.hook_context(self.home, None, event))
+            self.add_case("new")
+            self.assertTrue(support.hook_context(self.home,None,event).startswith("2 open workflow case(s), oldest received 1."))
+            # A method already supplied to the session counts as neither
+            # a second lifecycle passage nor a hook receipt for adoption.
+            with self.assertRaisesRegex(ValueError, "no delivered passage"):
+                support.hook_evidence(self.home,self.config,self.db,"qq",str(global_file),"Delegation")
+            self.assertEqual(support.architect_binding(self.home,self.db,"qq","qq",profile),
+                             ("advice", [policy("Standing advisor")]))
+            spec = importlib.util.spec_from_file_location("astra", path.with_name("astra_reply.py"))
+            astra = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(astra)
+            reporter = astra.CaseReporter.for_parent(self.home,"qq")
+            self.assertTrue(reporter.local_only and reporter.advice_only)
+            self.assertEqual(support.render(self.home,"a",inbox_summary=True), support.passage(seats["a"][0]))
+            self.assertIn("Storage", support.render(self.home,"a"))
+            seats["qq"].append(dict(seats["a"][0], scope="New evidence", seatOnly=True))
+            (self.home / "workflow-support/registry.json").write_text(json.dumps(self.config))
+            self.assertIn("New evidence", support.hook_context(self.home, None, event))
+            self.db.execute("""UPDATE orchestration_v2_projection_provider_threads
+                      SET payload_json=json_set(payload_json,'$.nativeThreadRef.driver','claudeAgent') WHERE thread_id='a'""")
+            self.db.commit()
+            self.assertIn("Storage", support.render(self.home,"a",inbox_summary=True))
+            # Keep fallback guidance if a different or absent file wins discovery.
+            (codex / "AGENTS.override.md").write_text("Different guidance")
+            self.assertIn("Delegation", support.render(self.home,"qq",inbox_summary=True))
+            (codex / "AGENTS.override.md").unlink()
+            global_file.write_text("Standing advisor\nStorage")
+            with self.assertRaisesRegex(ValueError, "Delegation"):
+                support.render(self.home,"qq",inbox_summary=True,strict=True)
+            global_file.unlink()
+            self.assertIn("decision unavailable", support.render(self.home,"qq",inbox_summary=True))
 
     def test_every_prompt_of_a_seat_or_its_worker_carries_the_time_last(self):
         now = datetime(2026, 1, 2, 3, 4, tzinfo=timezone.utc)
@@ -866,7 +935,8 @@ class Support(unittest.TestCase):
             support.queue_summary(self.home, "child")
         brief = support.render(self.home, "qq", inbox_summary=True)
         self.assertIn("2 open", brief)
-        self.assertIn("oldest alongside urgent", brief)
+        self.assertIn("cases --open", brief)
+        self.assertNotIn("oldest alongside urgent", brief)
         self.assertNotIn("private details", brief)
 
     def test_adoption_checks_all_current_receipts_and_source(self):

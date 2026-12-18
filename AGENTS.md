@@ -1,17 +1,17 @@
-# Workflow ownership
+# QQ Workflows
 
-This repository owns workflow machinery, including the native Git-status helper. Failures in that machinery are product defects here; prefer proportionate corrections.
+This repository owns workflow tools, including the Git status helper. Treat their failures as product defects. Keep existing consumers working until they drain. Leave the independent ISO and Music streams running. Exclude DecIQ and DecIQ Logic contract work from cleanup.
 
-## Native context
+## When the task calls for it
 
-In this repository the native Codex architect uses [design and execution](docs/execution.md). Answer from context here. For new evidence or changes spawn a full-history worker for one checked outcome. Keep required status, advisor and landing commands separate from investigation. Workers execute directly. The lead uses `python3 -IB tools/change_record.py commit -m 'Subject'` on staged work, then `check HEAD` before landing.
+- For a workflow failure or a proposed reusable method, start with the owner's words and the decision at risk. Follow the [case guide](skills/t3-openspec-architect/references/workflow-cases.md).
+- For explicit or already open OpenSpec work, use the stock skills and schema. The [T3 profile](docs/t3-openspec.md) has its own installer.
+- For [character modeling](docs/modeling/README.md) or [animation](docs/animation/README.md), pair the linked workflow with the project's private current-state note. Check animation against the played take and its reference.
 
-Use the stock OpenSpec skills and schema for explicit or already open OpenSpec work. The [T3 profile](docs/t3-openspec.md) has its own installer.
+<!-- QQ_NATIVE_T3_START -->
+## Native Codex leads only
 
-Preserve owned consumers until drained. Do not interrupt the independent ISO/Music native streams. DecIQ and DecIQ Logic are paid contract work, outside this cleanup.
+Answer known facts directly. For new evidence or changes, use `spawn_agent(fork_turns="all")` for one checkable outcome. Keep its investigation, edits, tests and corrections together. Keep status, advisor and landing calls separate from investigation.
 
-For character modeling work, start at [the modeling workflow](docs/modeling/README.md) and the project's private current-state note. The workflow routes to face, material, groom, clothing, review and automation guidance by the job at hand.
-
-For animation work, start at [the animation workflow](docs/animation/README.md) and the project's private current-state note. Use the played take and its reference to decide what needs changing.
-
-For a reported workflow failure or a proposed reusable method, use [the workflow case guide](skills/t3-openspec-architect/references/workflow-cases.md).
+For a substantial workflow case, ask the advisor to challenge the priority before choosing a fix. If enrolled, keep [the private work record](docs/work-programme.md) current. Use [the command guide](docs/execution.md) to commit staged work with `tools/change_record.py` and run `check HEAD` before landing.
+<!-- QQ_NATIVE_T3_END -->

@@ -1,41 +1,33 @@
 # Design and execution
 
-Decide what would change your answer here. Need evidence or action? Use native spawn_agent with fork_turns="all" for one outcome you can check. Keep its investigation, edits, tests and corrections together. Keep status and advisor calls separate from searches. The fork executes directly and returns the result, contrary evidence and pointers. Steer on changes. Check the latest owner direction before accepting. Use fresh context only for a justified blind read. Lead, use tools/change_record.py to record the change at commit.
+Decide what would change your answer. The [project instructions](../AGENTS.md) define when to fork. This guide covers how to test a decision and record the change at commit.
 
-## Choose the task
+## Frame a check
 
-Keep the purpose, alternatives, method, authority and final judgment in the conversation. Answer from known facts directly. A fork starts where an answer needs an observation, a calculation or a change. It ends when the result can inform the next decision. Give it the outcome, comparison and limits. If an assumption breaks, return what broke before building on it.
+For example, suppose two retreats differ in recovery. Can the longer one escape the original pursuing mid and still allow the first reply? Keep both fighters, the control and corrections in one fork. An independent check can establish whether the reference shows support during that same interval. Neither check authorizes drawing or a new design.
 
-For example, deciding whether two retreats should differ in recovery belongs here. Checking whether the longer one escapes the original pursuing mid and still allows the first reply belongs in one fork. Keep both fighters, the control and corrections together. A second fork can check independently whether the reference shows support during that same interval. Neither check authorizes drawing or a new design.
+A fork inherits a snapshot, including any prior compaction. Forward later corrections and recheck the affected result. If an assumption fails, bring the evidence back before building on it. Give concurrent writers disjoint files. For a blind review, supply the intent, constraints, work and reference without the maker's preferred answer.
 
-## Keep the work together
-
-Use the same model and effort. In Codex use full history explicitly. Earlier native versions use `fork_context=true` and can omit current tool output. Check what the harness provides. A task-only handoff cannot stand in for history. Keep required role, job, approval, status, steering and landing controls available. If the harness cannot fork, state the limitation and preserve existing controls.
-
-A fork inherits a snapshot, including any prior compaction. Forward corrections to the running fork and require a changed result or stop. Reopen the decisive evidence and compare it with the latest direction before adopting. Keep shared files and external effects in mind. Use disjoint edit scopes. Keep irreversible actions with the authorized lead. A failed check goes back to its maker while the premise holds.
-
-The maker opens the relevant procedure at the point of use. For a blind finished review supply the chosen design, constraints, actual work and reference without the maker’s preferred answer. Keep the lead responsible for integrating the result.
+Earlier versions use `fork_context=true` and can omit current tool output. If full history is unavailable, report the limitation and preserve existing controls.
 
 ## Reopen a decision from Git
 
-In Workflows, the ordinary Codex commit below or Pi's `git` commit automatically saves the description (the Git subject), design and checked work. There is no separate ticket, capture call or manual transcript selection. Only the subject, change and [Git trailer](https://git-scm.com/docs/git-interpret-trailers) belong in Git. Keep existing or explicitly requested OpenSpec work intact.
+The Codex commit command below and Pi's `git` commit save the design and checked work privately. Git receives the subject, change and [trailer](https://git-scm.com/docs/git-interpret-trailers).
 
-Stage only the intended files and inspect the staged diff. Run the following in the parent under the normal job guard. `--from` can still extend the native work range, and repeated `--work CHILD_UUID` can disambiguate native Codex workers. Neither is needed to follow a T3 handoff.
+Inspect the staged diff. Under the job guard, `--from` can extend the native work range and repeated `--work CHILD_UUID` can disambiguate workers. Neither is needed to follow a T3 handoff. Use the [scoped commands](#scoped-workflows-controls) to commit and verify. To inspect either part of a saved record, run the corresponding command.
 
 ```sh
-python3 -IB tools/change_record.py commit -m 'Describe the result'
-python3 -IB tools/change_record.py check HEAD
-python3 -IB tools/change_record.py show HEAD --section design
-python3 -IB tools/change_record.py show HEAD --section work
+SLOT_LANE=light ~/.local/bin/qq-job -- python3 -IB tools/change_record.py show HEAD --section design
+SLOT_LANE=light ~/.local/bin/qq-job -- python3 -IB tools/change_record.py show HEAD --section work
 ```
 
-Commit keeps normal Git hooks. It requires a finished fork with inherited owner input. It checks the saved owner messages before and after making the local commit. On changed direction, steer, recheck and reconcile before using the specific latest item ID the tool requests. Check the recorded commit again immediately before adoption. A failed check leaves any local commit for inspection. Never publish that result unchecked. Checks see persisted messages only. An explicit reconciliation records the lead's judgment, it cannot prove a correction worked.
+Commit keeps normal Git hooks. It requires a finished fork with inherited owner input. It checks saved owner messages before and after making the local commit. On changed direction, steer, recheck and reconcile before using the latest item ID the tool requests. A failed check leaves any local commit for inspection. Checks see persisted messages only. Reconciliation records the lead's judgment. It cannot prove a correction worked.
 
-`show` opens a recorded commit or a merge with one recorded change. It verifies the private archive against the trailer's SHA-256 digest and, for new commits, matches the subject and Git tree. `design.context` follows a unique native thread and turn to the original T3 messages, not a handoff summary. Its window starts at the latest inbound handoff's covered interval (otherwise the start of the same thread) and ends at the assignment. This is conversation context, not a guessed topic boundary. `design.events` and `work` follow the native assignment, side questions, corrections and worker results. Earlier discussion is never commit authority.
+`show` opens a recorded commit or a merge with one recorded change. It verifies the private archive against the trailer's SHA-256 digest and, for new commits, matches the subject and Git tree. `design.context` follows a unique native thread and turn to the original T3 messages. Its window starts at the latest inbound handoff's covered interval (otherwise the start of the same thread) and ends at the assignment. `design.events` and `work` follow the native assignment, side questions, corrections and worker results. Earlier discussion is never commit authority.
 
-`pinned: true` means the context survives offline in the private archive. Legacy records can recover **unpinned** context from local T3 without rewriting history. `unavailable` identifies missing or ambiguous sources or a window over 1,000 messages or two million characters. A passing `check` verifies the native receipt, not that every design decision was captured.
+`pinned: true` means the context survives offline in the private archive. Legacy records can recover **unpinned** context from local T3 without rewriting history. `unavailable` identifies missing or ambiguous sources or a window over 1,000 messages or two million characters. A passing `check` verifies the native receipt. Design decisions may still be missing.
 
-Back up `$XDG_DATA_HOME/qq-workflows/records` (default `~/.local/share/qq-workflows/records`) privately. A clone alone lacks the conversation. Keep sensitive content out of visible dialogue. Restricted text may be omitted. Tool bodies, reasoning and attachments are not copied; full traces still need their original storage.
+Back up `$XDG_DATA_HOME/qq-workflows/records` (default `~/.local/share/qq-workflows/records`) privately. A clone alone lacks the conversation. Keep sensitive content out of visible dialogue. Restricted text may be omitted. Tool bodies, reasoning and attachments remain in their original storage.
 
 ## Enforcement and portability
 
@@ -47,7 +39,7 @@ The guard redirects parent shell, edit and local image calls and rejects blank m
 
 ## Scoped Workflows controls
 
-Use the mandatory role check and standalone Git status helper unchanged. The scoped guard also admits `git status --short --branch`, `git diff --cached --stat` and `git diff --cached --check`. The maker checks the detailed diff and stages just its paths. Keep policy, approval and job limits in force. Retain an unresolved choice in the conversation.
+The scoped guard also admits `git status --short --branch`, `git diff --cached --stat` and `git diff --cached --check`. The maker checks the detailed diff and stages just its paths.
 
 On infer1 the following forms keep control calls separate. The advisor also accepts `--consult` and `--advise --finish`. Use the same quoted delimiter. The change command accepts an optional `--from` and then an optional `--reconciled` before the single-quoted subject. Run checks from the checkout.
 

@@ -27,6 +27,17 @@ writeFileSync(fast,'',{mode:0o600});
 process.chdir(root);
 Object.assign(env,{QQ_PI_PROJECT_ID:project,QQ_PI_WORKSPACE:'1',T3CODE_THREAD_ID:actor,T3_PI_MCP_EXTENSION_PATH:ext,T3_PI_RUNTIME_MODE:'full-access'});
 writeFileSync('example.txt','real read result');
+const native='<!-- QQ_NATIVE_T3_START -->\nNATIVE-ONLY\n<!-- QQ_NATIVE_T3_END -->';
+writeFileSync(home+'/global.md','OWNER-RULE\n'+native+'\nMACHINE-RULE');
+writeFileSync('AGENTS.md','CHECKOUT-RULE\n'+native);
+const policy = ['LEAD','PROFILE'].map(name=>readFileSync(home+'/../'+name+'.md','utf8').trim()).join('\n\n');
+function rules(packet,worker=false){
+  const prompt=packet.input.filter(m=>m.role==='developer').map(m=>m.content).join('\n');
+  assert.doesNotMatch(prompt,/NATIVE-ONLY|QQ_NATIVE_T3|STALE-POLICY/);
+  for(const rule of ['OWNER-RULE','MACHINE-RULE','CHECKOUT-RULE'])assert.equal(prompt.split(rule).length,2,rule);
+  for(const rule of ['# Pi lead','## Workflows on Pi'])assert.equal(prompt.split(rule).length,worker?1:2,rule);
+  return prompt;
+}
 writeFileSync(host+'/userdata/environment-id','fixture');
 const register=threadId=>writeFileSync(host+'/workflow-support/registry.json',json({environmentId:'fixture',seats:{[threadId]:[]},inbox:{threadId,environmentId:'fixture'}}),{mode:0o600});
 register(actor);
@@ -153,10 +164,12 @@ globalThis.fetch=async(url,init)=>{
 let loadExtension=programme;
 async function open(sessionManager){
   const settingsManager=SettingsManager.inMemory({retry:{enabled:false},compaction:{enabled:false}});
+  if(!env.QQ_PI_REQUEST)env.QQ_PI_SEAT=policy;
   const resourceLoader=new DefaultResourceLoader({cwd:root,agentDir:env.PI_CODING_AGENT_DIR,settingsManager,noExtensions:true,
-    noSkills:true,noPromptTemplates:true,noThemes:true,noContextFiles:true,
+    noSkills:true,noPromptTemplates:true,noThemes:true,appendSystemPrompt:[home+'/global.md'],noContextFiles:true,
+    agentsFilesOverride:()=>({agentsFiles:[{path:root+'/AGENTS.md',content:readFileSync('AGENTS.md','utf8')}]}),
     ...(loadExtension ? {additionalExtensionPaths:[home+'/../t3-controls.ts']} : {extensionFactories:[primary]}),
-    ...(programme ? {appendSystemPrompt:[root+'/tools/pi/PROFILE.md']} : {})});
+  });
   await resourceLoader.reload();
   const {session,extensionsResult}=await createAgentSession({modelRuntime:runtime,model:runtime.getModel(provider,id),thinkingLevel:'xhigh',
     sessionManager,settingsManager,resourceLoader,noTools:'builtin'});
@@ -262,7 +275,7 @@ init(Path(sys.argv[1]),"fixture",sys.argv[2],None,0,json.load(sys.stdin))
   assert.match(opened,/case-private \[active\]/);assert.match(checkedView,/What comes next/);
   assert.equal(result(first[2],listed),opened);
   assert.deepEqual(first[3].input.slice(0,first[2].input.length),first[2].input);
-  assert.match(first[0].input[1].content,/work_history\(\{view:"open"\}\)/);
+  assert.match(rules(first[0]),/work_history\(\{view:"open"\}\)/);
   assert.doesNotMatch(json(first),/If absent|read again to verify|programme/i);
   assert.doesNotMatch(json(first.slice(1)),/mail-private/);
   const schema=first[0].input[0].tools.find(t=>t.name==='work_history');
@@ -446,12 +459,14 @@ init(Path(sys.argv[1]),"fixture",sys.argv[2],None,0,json.load(sys.stdin))
 const [earlier]=await ask('Hold for correction.',text('Waiting.'));
 const correction='First genuine request, corrected. Inspect only.';
 const one=await ask(correction,call(bridge+'pull_request_read'),[text('Visible dispatch.'),dispatch('read-only')],text('One pending.'));
+for(const p of [earlier,...one])rules(p);
 assert.equal(jobs.length,1);assert.ok(jobs[0].store.read('snapshot').fork);
 const eligible=p=>p.input.findLastIndex(m=>m.role==='user'||m.type==='function_call_output');
 const boundary=eligible(one[0])+1;
 assert.deepEqual(one[0].input.slice(0,eligible(earlier)+1),earlier.input.slice(0,eligible(earlier)+1));
 assert.deepEqual(one[0].input[boundary-1],{role:'user',content:[{type:'input_text',text:correction}]});
 assert.equal(one[0].input[boundary].role,'developer');
+assert.ok(one[0].input.findIndex(m=>m.role==='developer'&&m.content?.includes('# Pi lead'))>=boundary);
 const historical=one[0].input.at(-1);
 assert.equal(historical.role,'assistant');
 const quoted=JSON.parse(historical.content[0].text.split('\n')[1]);
@@ -510,6 +525,7 @@ for(const [i,origin] of [one[1],two[0]].entries()){
   assert.ok(!json(front).includes(lead.getSessionId()));
   assert.match(first.input[n].content,i ? /Role: worker\. Only use: bash, edit/ : /Role: read-only\. Only use: (?:find, )?(?:grep, )?ls, read/);
   assert.ok(!first.input[n].content.includes('Only use: execute'));
+  for(const packet of result)rules(packet,true);
   assert.match(json(first),/Visible dispatch\./);assert.match(json(first),/Do not deploy\./);
   assert.equal(json(first).split('Earlier summary before').length,2);
   assert.equal(json(first).split('Negative check: not reproduced.').length,1+i);
@@ -549,6 +565,7 @@ assert.equal(packetsAtCut[0].prompt_cache_key,lead.getSessionId());
 assert.ok(packetsAtCut.some(p=>p.prompt_cache_key===undefined));
 assert.equal(packetsAtCut.at(-1).prompt_cache_key,cut.manager.getSessionId());
 assert.ok(!json(packetsAtCut.at(-1)).includes(long));assert.match(json(packetsAtCut.at(-1)),/Clean worker summary/);
+rules(packetsAtCut.at(-1),true);
 assert.ok(cut.store.read('result-0').receipt.digest);
 assert.deepEqual(cut.store.read('affinity'),{v:1,session:cut.manager.getSessionId(),cached:null});
 const inactive=jobs[3];
@@ -573,8 +590,12 @@ assert.deepEqual(calls.filter(n=>n==='delegate_task').length,6);
 console.log('Native roles, pending deltas, steering, scoped writing, denied tools, forged proof, displaced seat and worker cut verified.');
 register(actor);
 parent.dispose();
+lead.appendMessage({role:'system',content:'',timestamp:Date.now(),
+  sections:{addendum:'STALE-POLICY',project_context:'STALE-POLICY',pi_lead:'STALE-POLICY'}});
 lead=SessionManager.open(lead.getSessionFile());parent=await open(lead);
 const [resumed]=await ask('Resume',text('Back.'));
+rules(resumed);
+assert.ok(readFileSync(lead.getSessionFile(),'utf8').includes('STALE-POLICY'));
 assert.ok(json(resumed).includes(long));assert.doesNotMatch(json(resumed.input.slice(0,5)),/PRIVATE_|HOST_ONLY/);
 assert.ok(resumed.input[0].tools.some(t=>t.name==='read'));
 assert.equal(json(resumed).split('Earlier summary before').length,2);
@@ -603,6 +624,7 @@ parent.settingsManager.getCompactionKeepRecentTokens=()=>5;
 manager=lead;packets=[];await parent.compact();
 assert.ok(packets.length>0&&packets.every(p=>p.prompt_cache_key===undefined));
 const [cold]=await ask('Short after cut',text('Noted.'));
+rules(cold);
 assert.doesNotMatch(json(cold),/Long safe dialogue/);assert.match(json(cold),/Clean worker summary/);
 assert.ok(!cold.input[0].tools.some(t=>t.name==='read'));
 console.log('Real parent journal reopened without private prefix; short post-cut epoch returned to native declarations.');
