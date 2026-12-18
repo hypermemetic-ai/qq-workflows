@@ -406,7 +406,7 @@ async function answer(messages, signal) {
   }
   if (value.includes("BEGIN-CANARY:")) {
     const schema = getCurrentTools(messages).find(t => t.name === "execute").parameters;
-    check(Object.keys(schema.properties).sort().join() === "constraints,task" && schema.required.join() === "task");
+    check(Object.keys(schema.properties).sort().join() === "constraints,continues,task" && schema.required.join() === "task");
     if (mode === "legacy-parent" || compact === "legacy") return call("execute", legacy);
     if (mode === "repeat") return call("execute", {task:longTask});
     if (mode === "bad-copy") return call("execute", { task: "Don't display this", constraints: "Don't display this" });

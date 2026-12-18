@@ -6,7 +6,33 @@ area=$(mktemp -d "$QQ_JOB_TMP/pi.XXXXXXXX")
 cp "$(dirname "$0")"/{execution.ts,controls.ts,test-execution.mjs,test-controls.mjs} "$area"
 cp "$(dirname "$0")"/../change_record.py "$(dirname "$0")"/test-record.mjs "$area"
 cp "$(dirname "$0")"/{t3-controls.ts,mail.ts,test-t3-controls.mjs,background.ts,handoff.ts,audio.ts,worker.ts,checkpoint.ts,report.ts} "$area"
-ln -s "$base/node_modules" "$area/node_modules"
+mods=$(realpath "$base/node_modules")
+ln -s "$mods" "$area/node_modules"
+cp "$(dirname "$0")"/test-handoff.mjs "$area"
 cd "$area"
+if [[ ${1:-} == offline ]]; then
+  mkdir -p .git projects/qq-workflows/.git
+  env -i HOME="$area" PI_CODING_AGENT_DIR="$area/agent" PATH="$PATH" TMPDIR="$area" PI_OFFLINE=1 \
+    node --permission --allow-fs-read="$area" --allow-fs-read="$mods" --allow-fs-write="$area" test-execution.mjs
+  exec env -i HOME="$area" PATH="$PATH" TMPDIR="$area" python3 -IB - <<'PY'
+from pathlib import Path
+import os, sys
+root = Path.cwd()
+sys.path.insert(0, str(root))
+import change_record
+os.chdir(root/'projects/qq-workflows')
+path, = (root/'linked').glob('*.jsonl')
+design = change_record.pi_capture(path, detailed=True, publishing=True)
+job, = design['work']
+assert job['revision'] == 1 and job['continues'] != job['request']
+assert job['inherited'] == [design['design']['first']]
+original = path.read_text()
+path.write_text(original.replace('"continues":"'+job['continues'][:12]+'"', '"continues":"'+job['request']+'"'))
+try: change_record.pi_capture(path, detailed=True, publishing=True)
+except ValueError as e: assert 'continuation' in str(e)
+else: raise AssertionError('altered continuation accepted')
+print('Capture verified current owner, prior link, corrected receipt; altered link denied.')
+PY
+fi
 exec env -i HOME="$area" PI_CODING_AGENT_DIR="$area/agent" PATH="$PATH" TMPDIR="$area" \
   node test-execution.mjs

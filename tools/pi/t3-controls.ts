@@ -87,7 +87,7 @@ function compactPage(raw: string, threadId: string) {
 // dialogue or reopen one item, never select a peer, child or linked host.
 function projectHistory(pi: ExtensionAPI, read: ToolDefinition["execute"]) {
   pi.registerTool({
-    name: threadRead, label: "Thread history", exposure: "model-only",
+    name: threadRead, label: "thread history", exposure: "model-only",
     description: "This thread only. Find omitted items from afterPosition=-1, then nextPosition. Read by itemId; continue with textOffset=nextTextOffset.",
     parameters: Type.Object({
       threadId: Type.Optional(Type.String()), view: Type.Optional(Type.Literal("activity")),
@@ -131,7 +131,7 @@ function projectContext(pi: ExtensionAPI, guidance: string) {
   // With no general read tool Pi doesn't advertise skills. Use only its
   // explicitly loaded catalog, never a path selected by the model.
   pi.registerTool({
-    name: "skill", label: "Skill", exposure: "model-only", description: "Read a listed skill by name.",
+    name: "skill", label: "skill", exposure: "model-only", description: "Read a listed skill by name.",
     parameters: Type.Object({name: Type.String()}, {additionalProperties: false}),
     async execute(_id, {name}) {
       const skill = skills.find(s => s.name === name);
@@ -248,8 +248,9 @@ export default async function primary(pi: ExtensionAPI) {
   const {registerMcpServer: _unused, ...api} = pi;
   await bridge({
     ...api,
-    registerTool(tool) {
+    registerTool(source) {
       if (request) return;
+      const tool = { ...source, label: (source.label ?? source.name).toLowerCase() };
       if (internal.includes(tool.name)) pi.registerTool({...tool, exposure:"deferred"});
       if (projectName && tool.name === threadRead) projectHistory(pi, tool.execute);
       if (!projectName && tool.name === threadRead) return workflowsHistory(pi, tool);

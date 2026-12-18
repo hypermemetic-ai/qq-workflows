@@ -366,7 +366,7 @@ export default function execution(pi: ExtensionAPI, primary: readonly string[] =
     }
   });
   pi.registerTool({
-    name: operation, label: "Execute", exposure: "model-only", executionMode: "sequential",
+    name: operation, label: "execute", exposure: "model-only", executionMode: "sequential",
     description: "Check one task against the approved inputs. Returns a conclusion and trace.",
     ...executeInput,
     prepareLoadout({declared}) {
@@ -392,7 +392,7 @@ export default function execution(pi: ExtensionAPI, primary: readonly string[] =
       const tools: AgentTool[] = ctx.tools
         .filter(t => workspace ? ordinary.has(t.name) : t.name === "read")
         .map(({ name, description, label, parameters }) => ({
-          name, description, label, parameters,
+          name, description, label: (label ?? name).toLowerCase(), parameters,
           async execute(_id, args: any, nestedSignal) {
             if (changed() || denied) throw new Error("Superseded or denied.");
             if (!workspace && (!files.includes(args.path) || !approvedInputs(ctx.cwd).includes(args.path))) {

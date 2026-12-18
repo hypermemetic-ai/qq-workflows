@@ -7,6 +7,7 @@ import {choose, prefixes, readerWave} from "./checkpoint.ts";
 import {Handoff} from "./handoff.ts";
 
 if (process.env.HOME !== process.cwd() || !process.env.TMPDIR) throw new Error("Run test-execution.sh");
+if (process.permission) for (const p of ["net","child","addons"]) assert.equal(process.permission.has(p),false);
 globalThis.fetch = () => { throw new Error("Unexpected network request"); };
 const worktree = process.cwd() + "/projects/qq-workflows";
 mkdirSync(worktree, {recursive:true});
@@ -142,6 +143,7 @@ async function check(kind, expected) {
       return {block:true,reason:"permission test"};
     }
   }));
+  assert.equal(session.getToolDefinition("execute").label,"execute");
   let workerCount = 0, cancelled, aborted = false;
   const output = "fixture-" + kind + ".txt";
   answer = async (messages, options) => {
@@ -221,7 +223,7 @@ async function check(kind, expected) {
   }
   for (const marker of ["bad instruction","old omitted text",ref.call]) assert.ok(!initial.includes(marker),marker);
   if (status === "returned") {
-    if (kind === "write") await (await import("./test-record.mjs")).checkRecord(resumed,ref);
+    if (kind === "write" && !process.permission) await (await import("./test-record.mjs")).checkRecord(resumed,ref);
     assert.equal(worker.getEntry(ref.last).message.role,"assistant");
     assert.equal(worker.getEntry(ref.last).message.stopReason,"stop");
     assert.ok(JSON.stringify(seen.at(-2).messages).includes(privateText));
@@ -260,7 +262,7 @@ for (const [kind,status] of Object.entries({
   restricted:"not-started",blocked:"failed",bash:"failed",write:"returned",
   unverified:"failed",fix:"returned"
 })) await check(kind,status);
-const {testControls} = await import("./test-controls.mjs");
-await testControls({open, tool, text, set:f=>{answer=f;}});
-const {testBridge} = await import("./test-t3-controls.mjs");
-await testBridge({open,tool,text,set:f=>{answer=f;}});
+const helpers = {open,tool,text,set:f=>{answer=f;}};
+if (!process.permission) await (await import("./test-controls.mjs")).testControls(helpers);
+await (await import("./test-t3-controls.mjs")).testBridge(helpers);
+if (process.permission) await (await import("./test-handoff.mjs")).testHandoff(helpers);

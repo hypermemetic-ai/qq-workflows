@@ -81,8 +81,9 @@ class Rundown(unittest.TestCase):
         self.db.execute('''INSERT INTO orchestration_v2_projection_messages VALUES
             ('old',?,?,'user','2026-12-17T18:31:06Z',?)''',(run,msg,json.dumps(opener)))
 
-    def job(self, n, owner, status='completed', revoke=False, project=rd.PROJECT, title='PRIVATE TITLE', **refs):
-        key = str(uuid4())
+    def job(self, n, owner, status='completed', revoke=False, project=rd.PROJECT, title='PRIVATE TITLE',
+            revision=0, key=None, parent='native', **refs):
+        key = key or str(uuid4())
         folder = rd.PI/'requests'/key
         folder.mkdir(parents=True)
         def write(name, data):
@@ -100,17 +101,21 @@ class Rundown(unittest.TestCase):
             (f'run{n}',task,key,status,n,json.dumps(dict(createdBy='agent',title=title or 'Check outcome'))))
         self.db.execute('''INSERT INTO orchestration_v2_projection_runs VALUES
             (?,?,'sub','piWorkflows',1,?,'{}')''',(key,key,status))
-        grant = dict(thread='old',parent='native',parentFile='old-file',request=key,owner=f'{owner:08x}',
+        grant = dict(thread='old',parent=parent,parentFile='old-file',request=key,owner=f'{owner:08x}',
             taskId=task,childThreadId=key,callEntry=key,status='dispatched',prompt='PRIVATE ASSIGNMENT', **refs)
         if title:
             grant['presentation'] = dict(title=title, snapshotHash='a'*64)
         sign('grant',grant)
         if revoke:
             write('revoked',b'')
-        sign('result-0',dict(receipt=dict(grant,status='returned',digest=key,worker=key,last=key,revision=0),
-                             result='PRIVATE MAIL'))
+        for v in range(revision+1):
+            if v:
+                sign(f'steer-{v}',dict(revision=v,instruction='PRIVATE CORRECTION'))
+            sign(f'result-{v}',dict(receipt=dict(grant,status='returned',digest=key,worker=key,last=key,revision=v),
+                                    result='PRIVATE MAIL'))
         return dict(request=key,thread=key,taskId=task,childThreadId=key,inherited=[grant['owner']],
-                    digest=key,call=key,revision=0,review=f'{1000+n:08x}',finished=True,last=key)
+                    digest=key,call=key,revision=revision,review=f'{1000+n:08x}',finished=True,last=key,
+                    **({'continues': refs['continues']} if 'continues' in refs else {}))
 
     def land(self, number, work, version=2, title='PRIVATE SUBJECT'):
         tree = 'c'*40
@@ -167,9 +172,9 @@ class Rundown(unittest.TestCase):
         self.land(2,[question,followup])
         rd.authorize(self.db)
         view = rd.report(self.db)
-        self.assertIn('1 direct, 0 context only verified record',view)
+        self.assertIn('1 direct, 0 context only merged (verified record)',view)
         self.assertIn('0 direct, 1 context only',view)
-        self.assertIn('2 unique attempts: 2 verified record',view)
+        self.assertIn('2 unique attempts: 2 merged (verified record)',view)
         self.assertIn('1 shared with #1',view)
         self.assertIn('18:31:07Z',view)
         self.assertNotIn('PRIVATE',view)
@@ -197,7 +202,11 @@ class Rundown(unittest.TestCase):
         self.assertIn(edge,view)
         self.assertIn('1 direct, 0 context only',view)
         self.assertIn('0 direct, 1 context only',view)
-        self.assertIn(edge,rd.report(self.db,a['request']))
+        detail = rd.report(self.db,a['request'])
+        self.assertIn(edge,detail)
+        self.assertIn('reviewed',detail)
+        self.assertNotIn(follow['request'],detail)
+        self.assertNotIn('continues',detail)
         self.assertNotIn('PRIVATE',view)
         self.land(1,[a,follow])
         self.assertIn(edge,rd.report(self.db,follow['request']))
@@ -207,6 +216,61 @@ class Rundown(unittest.TestCase):
             self.assertNotIn('after review of',rd.report(self.db,other['request']))
         self.db.execute("DELETE FROM orchestration_v2_projection_messages WHERE run_id='run3'")
         self.assertNotIn('after review of',rd.report(self.db))
+
+    def test_explicit_links_only(self):
+        self.turn(1)
+        first = self.job(1,1,'failed',title=None)
+        self.turn(2)  # Status question, not an assignment or the start of a new chain.
+        self.turn(3)
+        second = self.job(3,3,continues=first['request'],revision=1)
+        independent = self.job(3,3)
+        self.turn(4,'agent')
+        last = self.job(4,3,'running',continues=second['request'])
+        self.land(81,[second,independent])
+        for job in (first,second,last):
+            detail = rd.report(self.db,job['request'][:12])
+            for member in (first,second,last):
+                self.assertIn(member['request'],detail)
+            self.assertIn('continues '+first['request'][:12],detail)
+            self.assertIn('failed',detail)
+            self.assertIn('pending',detail)
+            self.assertIn('merged (verified record) · rev 1',detail)
+            self.assertIn('Fulfillment unknown',detail)
+            self.assertNotIn(' r2 ',detail)
+            self.assertNotIn('PRIVATE',detail)
+            self.assertNotIn(independent['request'],detail)
+        self.assertNotIn(first['request'],rd.report(self.db,independent['request']))
+        # The still valid older receipt cannot take the place of a lost correction.
+        (rd.PI/'requests'/second['request']/'result-1').unlink()
+        detail = rd.report(self.db,second['request'])
+        self.assertIn('no receipt',detail)
+        self.assertNotIn('merged (verified record)',detail)
+        self.assertNotIn('returned',detail)
+
+    def test_bounded_linked_detail(self):
+        self.turn(1)
+        jobs = [self.job(1,1,title='Original work')]
+        for _ in range(rd.LIMIT - 1):
+            jobs.append(self.job(1,1,title='a'*64,continues=jobs[-1]['request']))
+        for n in range(16):
+            self.land(1000+n,jobs)
+        detail = rd.report(self.db,jobs[0]['request'])
+        self.assertIn('Original work',detail)
+        self.assertIn('Partial view',detail)
+        self.assertLess(len(detail.encode('utf-16-le'))//2,16384)
+
+    def test_untrusted_links(self):
+        self.turn(1)
+        first = self.job(1,1)
+        self.turn(2)
+        a,b,c = (str(uuid4()) for _ in range(3))
+        for job in [self.job(2,2,key=a,continues=a), self.job(2,2,key=b,continues=c),
+                    self.job(2,2,key=c,continues=b),self.job(2,2,continues='../private'),
+                    self.job(2,2,parent='other',continues=first['request'])]:
+            self.assertNotIn('continues',rd.report(self.db,job['request']))
+        later = self.job(2,2,continues=first['request'])
+        (rd.PI/'requests'/first['request']/'grant').write_bytes(b'bad')
+        self.assertNotIn('continues',rd.report(self.db,later['request']))
 
     def test_archived_parent_only(self):
         self.turn(1)
@@ -232,7 +296,7 @@ class Rundown(unittest.TestCase):
         view = rd.report(self.db)
         self.assertIn('1 revoked',view)
         self.assertIn('1 interrupted',view)
-        self.assertIn('2 unknown',view)
+        self.assertIn('2 returned',view)
         self.assertIn('1 unassigned (missing anchor)',view)
         self.assertNotIn('verified record',view)
         self.assertIn('unassigned',rd.report(self.db,retry['request']))

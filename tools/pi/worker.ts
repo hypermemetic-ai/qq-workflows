@@ -56,6 +56,7 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
   let staged: Receipt["staged"], share: ReturnType<typeof joinWave> | undefined;
   let revision = 0,
     checked = false,
+    lastError = false,
     denied = false,
     errors = 0;
   // Only a correction actually inserted into this child's context can
@@ -122,6 +123,7 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
         requireOk(
           (projectGuidance === undefined || !grant.inbox) && isDeepStrictEqual(snapshot.inbox, grant.inbox) &&
             snapshot.refs.inspection === grant.inspection &&
+            snapshot.refs.continues === grant.continues &&
             snapshot.thread === grant.thread &&
             snapshot.request === request &&
             Object.entries(snapshot.refs).every(([k, v]) => grant[k as keyof Grant] === v),
@@ -185,7 +187,8 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
     return {
       systemPrompt:
         currentRules(snapshot.system) + (projectGuidance ? "\n\n" + projectGuidance : "") + directionRule +
-        (issue ? reporting : scope + findingRule(2200)),
+        (issue ? reporting : scope + (grant.inspection ?
+          "\nFile tools: existing checkout paths only. Avoid .git, symlinks and outside paths; a blocked call ends authority." : "") + findingRule(2200)),
     };
   });
   // Label only the child's applied directions, never matching prose in
@@ -224,8 +227,9 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
     return { messages: [first, ...attributed([...missing, ...tail])] };
   });
   pi.on("tool_call", (e, ctx) => {
+    const blocked = { block: true, reason: "Execution superseded or unauthorized. Reconcile before continuing." };
+    try { authorized(ctx); } catch { return blocked; }
     try {
-      authorized(ctx);
       requireOk(!e.parentToolCallId && tools.has(e.toolName));
       if (e.toolName === "bash" && (e.input as {wav?: boolean}).wav) requireOk(take);
       if (grant.inspection && e.toolName !== "bash") {
@@ -241,10 +245,8 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
         input.path = path;
       }
     } catch {
-      return {
-        block: true,
-        reason: "Execution superseded or unauthorized. Reconcile before continuing.",
-      };
+      store.noteFailure(revision, ctx.sessionManager.getSessionFile()!, "scope-blocked");
+      return blocked;
     }
   });
   pi.on("tool_execution_end", (e) => {
@@ -262,10 +264,11 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
         pending.delete(text);
         revision = change.revision;
         issue?.reset();
-        checked = false;
+        checked = lastError = false;
       }
     }
     if (m.role === "toolResult") {
+      lastError = m.isError && m.durationMs !== undefined;
       if (m.isError) {
         errors++;
         // Keep arguments, filenames and raw error output in the execution trace.
@@ -291,7 +294,9 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
     let result = "No checked return. Reconcile before relying on side effects. Trace " + workerFile;
     try {
       authorized(ctx);
-      requireOk(answer && checked && !pending.size);
+      requireOk(!pending.size);
+      if (lastError) store.noteFailure(revision, ctx.sessionManager.getSessionFile()!, "final-check-failed");
+      requireOk(answer && checked);
       const record = {
         ...grant,
         status: "returned" as const,

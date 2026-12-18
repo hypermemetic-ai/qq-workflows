@@ -45,8 +45,9 @@ export function route(ctx: ExtensionContext) {
 }
 
 export type Inbox = { environmentId: string; threadId: string };
-export type Snapshot = Pick<ReturnType<typeof project>, "refs" | "history"> &
+export type Snapshot = Pick<ReturnType<typeof project>, "history"> &
   ReturnType<typeof route> & {
+    refs: ReturnType<typeof project>["refs"] & { continues?: string };
     thread: string;
     request: string;
     inbox?: Inbox;
@@ -67,6 +68,7 @@ export type Grant = Snapshot["refs"] & {
   status: "dispatched";
   effort: Snapshot["effort"];
 };
+export type Failure = "scope-blocked" | "final-check-failed";
 export type Correction = {
   revision: number;
   instruction: string;
@@ -182,6 +184,21 @@ export class Handoff {
   }
   read<T>(name: string): T {
     return this.readSigned<T>(name).value;
+  }
+  // A failure explains an absent result. It is never a receipt or a fallback for a damaged one.
+  noteFailure(revision: number, session: string, reason: Failure) {
+    try {
+      this.publish("failure-" + revision, { session: hash(session), reason });
+    } catch { /* Missing evidence stays generic. */ }
+  }
+  failure(revision: number, session: string, error: NodeJS.ErrnoException): Failure | undefined {
+    if (error.code !== "ENOENT" || error.path !== join(this.dir, "result-" + revision)) return;
+    try {
+      const proof = this.read<{ session: string; reason: Failure }>("failure-" + revision);
+      this.current();
+      if (this.revision() === revision && proof.session === hash(session) &&
+          (proof.reason === "scope-blocked" || proof.reason === "final-check-failed")) return proof.reason;
+    } catch { /* Invalid, stale or missing. */ }
   }
   hasResult(revision: number) { return existsSync(join(this.dir, "result-" + revision)); }
   retireMedia(revision: number) {
