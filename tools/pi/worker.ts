@@ -6,7 +6,8 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ExtensionAPI, ExtensionContext, SessionManager } from "@earendil-works/pi-coding-agent";
 import { reporter, reporting, reportTools } from "./report.ts";
 import { joinWave } from "./checkpoint.ts";
-import { createTrace, currentRules, direction, directionRule, filterRetired, findingRule, guardedBash, ordinary, familyPayload, summary } from "./execution.ts";
+import { audioAllowed, audioBash, foregroundPayload, publishAudio } from "./audio.ts";
+import { createTrace, currentRules, direction, directionRule, filterRetired, findingRule, guardedBash, ordinary, summary } from "./execution.ts";
 import {
   Handoff,
   hash,
@@ -92,13 +93,16 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
     );
     return task.runId;
   }
-  guardedBash(pi, () => grant?.inspection === "investigate");
+  const attach = foregroundPayload(pi, () => trace && !denied ? grant.thread : undefined);
+  const investigate = () => grant?.inspection === "investigate";
+  let take: (() => Buffer | undefined) | undefined;
+  pi.on("agent_settled", () => { take?.(); });
+  pi.on("session_shutdown", () => { take?.(); });
   pi.on("session_start", () => {
     pi.setActiveTools([]);
   });
-  pi.on("before_provider_request", (e, ctx) =>
-    familyPayload(e.payload, ctx.model, trace && !denied ? grant.thread : undefined));
   pi.on("input", (e, ctx) => {
+    take?.();
     try {
       store.current();
       requireOk(e.source === "rpc" && !e.images?.length && !denied);
@@ -138,6 +142,16 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
         } else if (grant.inbox) {
           issue = reporter(pi, snapshot, grant, trace.getSessionId());
           tools = new Set(reportTools);
+        }
+        // Register only the granted schema. No audio option on a restricted
+        // shell, reporting child, project seat or unclaimed worker.
+        if (tools.has("bash")) {
+          if (!audioAllowed(grant) || projectGuidance !== undefined || snapshot.audio !== "wav-v1") guardedBash(pi, investigate);
+          else take = audioBash(pi, store, ctx => {
+            authorized(ctx);
+            requireOk(audioAllowed(grant) && !pending.size);
+            return revision;
+          }, attach);
         }
         pi.setActiveTools([...tools]);
         return { action: "transform", text: snapshot.outcome };
@@ -213,6 +227,7 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
     try {
       authorized(ctx);
       requireOk(!e.parentToolCallId && tools.has(e.toolName));
+      if (e.toolName === "bash" && (e.input as {wav?: boolean}).wav) requireOk(take);
       if (grant.inspection && e.toolName !== "bash") {
         // No sibling journals, grants or symlink escapes. Give the built-in
         // tool the checked absolute path (no second ~ or @ expansion).
@@ -292,7 +307,9 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
       const receipt: Receipt = { ...record, digest: traceHash(workerFile) };
       const conclusion = issue ? issue.submit(() => authorized(ctx)) : answer;
       result = summary(conclusion, errors, workerFile, last, 2200, failures);
-      store.save("result-" + revision, { receipt, result });
+      const data = take?.();
+      if (data) publishAudio(store, {receipt,result}, data, () => authorized(ctx));
+      else store.save("result-" + revision, { receipt, result });
     } catch {
       /* A pending steer can still supply a new, checked answer. */
     }

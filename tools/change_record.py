@@ -415,7 +415,11 @@ def pi_capture(path, first=None, detailed=False, publishing=False):
             require(key in pending and key == control["request"], "Mismatched Pi task control")
             dispatch, corrections = pending[key]
             action = control["action"]
-            if action == "steer":
+            if action == "listen":
+                require(ref == {"status": "listening", "request": key} and not dispatch.get("inspection")
+                        and not dispatch.get("inbox") and key in notices
+                        and notices[key][1]["status"] == "returned", "Unverified Pi audio review")
+            elif action == "steer":
                 require(ref["status"] == "steered" and ref["revision"] == len(corrections)+1,
                         "Mismatched Pi correction")
                 corrections.append(pi_payload(f'Correction {ref["revision"]}: {control["instruction"]}'))

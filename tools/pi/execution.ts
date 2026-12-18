@@ -279,7 +279,10 @@ const shellQuote = (arg: string) => "'" + arg.replaceAll("'", "'\\''") + "'";
 // qq-job assigns scratch after dispatch. Give this call only its own empty
 // directory on that filesystem. Quoting keeps all user expansions, redirects
 // and children inside the read-only mount namespace. Network stays available.
-function investigationShell(command: string) {
+export function investigationShell(command: string, collector?: readonly string[]) {
+  // Only the trusted wrapper can add an outer collector. The entire model
+  // command is still one quoted argv element inside the namespace.
+  const wrapper = collector ? `${collector.map(shellQuote).join(" ")} "$d" ` : "";
   return `set -eu
 [[ "$QQ_JOB_TMP" == /scratch/qq-job-"$UID"/* && -O "$QQ_JOB_TMP" && -d "$QQ_JOB_TMP" &&
    "$(/usr/bin/realpath -e -- "$QQ_JOB_TMP")" == "$QQ_JOB_TMP" ]] || exit 125
@@ -292,7 +295,7 @@ for path in "$HOME/.local/share/qq-workflows/pi"/{agent,requests,projects,routed
             "\${T3CODE_HOME:-$HOME/.t3}/userdata" /var/lib/qq-t3/userdata; do
   if [[ -d "$path" ]]; then mask+=(--tmpfs "$path" --remount-ro "$path"); fi
 done
-exec /usr/bin/bwrap --unshare-user --disable-userns --unshare-pid --unshare-ipc \\
+exec ${wrapper}/usr/bin/bwrap --unshare-user --disable-userns --unshare-pid --unshare-ipc \\
   --new-session --die-with-parent --ro-bind / / --proc /proc --dev /dev --remount-ro /dev \\
   --tmpfs /run/user --remount-ro /run/user "\${mask[@]}" --bind "$d" "$d" --chdir "$PWD" \\
   --clearenv --setenv PATH "$PATH" --setenv HOME "$HOME" --setenv LANG C.UTF-8 \\
@@ -301,14 +304,17 @@ exec /usr/bin/bwrap --unshare-user --disable-userns --unshare-pid --unshare-ipc 
 }
 
 // Leave the requested command intact through permission checks and T3 cards.
-export function guardedBash(pi: ExtensionAPI, investigate = () => false) {
-  const bash = createBashTool(process.cwd(), {
+export function guardedShell(wrap = (command: string) => command) {
+  return createBashTool(process.cwd(), {
     exposeSessionEnvironment: false,
     spawnHook({command,cwd,env}) {
-      const quoted = shellGuard(investigate() ? investigationShell(command) : command).map(shellQuote);
+      const quoted = shellGuard(wrap(command)).map(shellQuote);
       return {cwd, env:scrub(env), command:"exec " + quoted.join(" ")};
     }
   });
+}
+export function guardedBash(pi: ExtensionAPI, investigate = () => false) {
+  const bash = guardedShell(command => investigate() ? investigationShell(command) : command);
   pi.registerTool({...bash, defaultActive:false,
     execute:(id,args,signal,update) => bash.execute(id,args,signal,update)});
 }
