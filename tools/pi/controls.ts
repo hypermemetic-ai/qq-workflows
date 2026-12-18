@@ -294,6 +294,19 @@ export function workHistory(pi: ExtensionAPI, seat: Seat) {
   });
 }
 
+// Only a clean attached topic qualifies for carrying a merge across a later
+// review. NUL records prevent a path from masquerading as a branch header.
+export async function cleanTopic(ctx: ExtensionContext, signal?: AbortSignal) {
+  const raw = await guarded("git topic", ["git","--no-optional-locks","--no-replace-objects","-c","core.fsmonitor=false",
+    "status","--porcelain=v2","--branch","--untracked-files=normal","--ignore-submodules=none","-z"],ctx,signal);
+  const [oid, name, ...rest] = raw.split("\0");
+  const head = /^# branch\.oid ([0-9a-f]{40})$/.exec(oid)?.[1], branch = /^# branch\.head ([^\s]+)$/.exec(name)?.[1];
+  requireCondition(head && branch && branch !== "main" && branch !== "(detached)" && raw.endsWith("\0") &&
+    rest.every(v => !v || /^# branch\.(upstream|ab) /.test(v)),
+    "Expected a clean topic branch.");
+  return {head,branch};
+}
+
 export default function controls(pi: ExtensionAPI) {
   const inspect = async (action: string, ctx: ExtensionContext, signal?: AbortSignal) =>
     status(await guarded(`git ${action}`, ["node",join(homedir(),"projects/qq-workflows/scripts/git-status.mjs"),
@@ -355,15 +368,18 @@ export default function controls(pi: ExtensionAPI) {
       if (action === "status" || action === "cached") return inspect(action,ctx,signal);
       const args = ["python3","-IB","tools/change_record.py","--pi-session",ctx.sessionManager.getSessionFile()!];
       if (action === "commit") {
-        requireReviewed(ctx);
+        const writer = requireReviewed(ctx);
         requireCondition(subject && subject.trim() && !/[\r\n\0]/.test(subject), "A single-line commit subject is required.");
         args.push("commit","-m",subject);
         if (from) args.push("--from",from);
-      } else {
-        requireCondition(action === "check", "Unknown Git action.");
-        args.push("check","HEAD");
+        const out = await guarded("git commit",args,ctx,signal);
+        // change_record finishes a successful commit with check(HEAD),
+        // printing its full oid and subject. Never infer it from a PR title.
+        const head = /^([0-9a-f]{40}) /.exec(out.split("\n").at(-1)!)?.[1];
+        return result(out,writer && head ? {head,writer:writer.request,digest:writer.digest} : {});
       }
-      return result(await guarded(`git ${action}`, args,ctx,signal));
+      requireCondition(action === "check", "Unknown Git action.");
+      return result(await guarded("git check", [...args,"check","HEAD"],ctx,signal));
     }
   });
 }

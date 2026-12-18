@@ -2,7 +2,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
-import type { ExtensionAPI, ExtensionContext, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, ExtensionToolContext, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { assignment, displayLine, executeInput, filterRetired, control, currentName, currentOwner, gitTool, operation, project, projectName, report, type Task } from "./execution.ts";
 import {
@@ -246,7 +246,82 @@ export function requireReviewed(ctx: ExtensionContext) {
   throw Error("No current reviewed execution.");
 }
 
-export default function background(pi: ExtensionAPI, primary: readonly string[], seat?: Seat) {
+const createPR = prefix + "pull_request_create", mergePR = prefix + "pull_request_merge", readPR = prefix + "pull_request_read";
+const repository = "hypermemetic-ai/qq-workflows";
+type Topic = {head: string; branch: string};
+type Approval = Topic & {
+  owner: string; payload: string; seat: string; writer: string; digest: string; call: string;
+  repository: string; number: number; base: string;
+};
+function identity(pr: Record<string, unknown>) {
+  return pr?.host === "github.com" && pr.repository === repository && typeof pr.number === "number" &&
+    Number.isSafeInteger(pr.number) && pr.number > 0 && pr.url === `https://github.com/${repository}/pull/${pr.number}`;
+}
+
+// A merge-only exception. Start at a successful, signed PR creation, not
+// at a reader's receipt. Every intervening dispatch needs its own current
+// delivery and acceptance. No crossing a different writer, report or steer.
+function reviewedMerge(ctx: ExtensionContext, seat: Seat, call: string, args: Record<string, unknown>) {
+  stable(ctx);
+  const branch = ctx.sessionManager.getBranch(), owner = currentOwner(branch);
+  const created = owner && branch.slice(branch.indexOf(owner) + 1).findLast(e => e.type === "message" &&
+    e.message.role === "toolResult" && !e.message.isError && e.message.toolName === createPR);
+  const after = created && branch.slice(branch.indexOf(created) + 1);
+  if (created?.type !== "message" || created.message.role !== "toolResult" ||
+      !after?.some(e => e.type === "message" && e.message.role === "toolResult" && isExecutionControl(e.message.toolName))) {
+    requireReviewed(ctx); // Ordinary writer path. No rights acquired by reviewing.
+    return;
+  }
+  const batch = branch.findLast(e => e.type === "message" && e.message.role === "assistant");
+  const calls = batch?.type === "message" && batch.message.role === "assistant" && batch.message.content.filter(c => c.type === "toolCall");
+  requireOk(owner?.type === "message" && owner.message.role === "user" && !pending(ctx).size &&
+    calls && calls.length === 1 && calls[0].id === call && calls[0].name === mergePR);
+  const writer = (created.message.details as {writer?: string})?.writer;
+  requireOk(writer);
+  const store = new Handoff(writer), pin = store.read<Approval>("merge-" + hash(created.message.toolCallId));
+  const {record:{receipt}} = verifiedDelivery(ctx,store.read<Grant>("grant"));
+  requireOk(pin.call === created.message.toolCallId && pin.writer === writer && receipt.request === writer &&
+    !receipt.inspection && !receipt.inbox && receipt.digest === pin.digest && receipt.effort === ctx.thinkingLevel && pin.seat === seat(ctx) &&
+    pin.owner === owner.id && pin.payload === hash(JSON.stringify(owner.message.content)) &&
+    pin.repository === repository && pin.base === "main" && args.number === pin.number &&
+    (args.repository ?? repository) === repository && args.expectedHeadSha === pin.head &&
+    Object.keys(args).every(k => ["number", "repository", "expectedHeadSha", "method", "auto", "stack"].includes(k)) &&
+    !args.auto && !args.stack);
+  const open = new Map<string,Grant>();
+  let reviewed = false;
+  for (const e of after) {
+    if (e.type !== "message") continue;
+    const m = e.message;
+    if (m.role === "user") {
+      const notices = deliveries(m);
+      requireOk(notices.length && notices.every(d => d.status === "returned" && open.has(d.request)));
+    }
+    if (m.role !== "toolResult") continue;
+    requireOk(m.toolName !== mergePR && m.toolName !== createPR);
+    if (!isExecutionControl(m.toolName)) continue;
+    requireOk(!m.isError);
+    const ref = m.details as Grant | Receipt;
+    if (m.toolName === operation) {
+      requireOk(ref.status === "dispatched" && !ref.inbox && ref.owner === owner.id && ref.call === m.toolCallId &&
+        ref.effort === receipt.effort && !open.has(ref.request) &&
+        (ref.inspection === "read-only" || ref.inspection === "review"));
+      open.set(ref.request,ref);
+    } else {
+      const grant = open.get(ref.request);
+      requireOk(m.toolName === control && grant);
+      const {record,delivery} = verifiedDelivery(ctx,grant);
+      requireOk(record.receipt.errors === 0 && isDeepStrictEqual(ref,{...record.receipt,
+        acceptedOwner:pin.owner,acceptedPayload:pin.payload,delivery:delivery.id}));
+      open.delete(ref.request);
+      reviewed = true;
+    }
+  }
+  requireOk(reviewed && !open.size);
+  return pin;
+}
+
+export default function background(pi: ExtensionAPI, primary: readonly string[], seat?: Seat,
+    checkout?: (ctx:ExtensionContext,signal?:AbortSignal) => Promise<Topic>) {
   const exposed = [operation, ...(projectName ? [] : [report]), control, gitTool, ...primary];
   const nested = new Map<string, string>();
   let discovered = false,
@@ -271,7 +346,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[],
   const witness = seat && architectFork(pi, seat, exposed, () => sharedSystem, (ctx,call,request) =>
     accepted?.call === call && accepted.request === request && !ctx.hasPendingMessages() && !pending(ctx).size);
   pi.on("tool_call", (e, ctx) => {
-    if ([prefix + "pull_request_create", prefix + "pull_request_merge"].includes(e.toolName)) requireReviewed(ctx);
+    if (e.toolName === createPR || (e.toolName === mergePR && (!seat || !checkout || projectName))) requireReviewed(ctx);
     const ok = e.parentToolCallId !== undefined ? nested.get(e.parentToolCallId) === e.toolName :
       exposed.includes(e.toolName) && (!seat || pi.getActiveTools().includes(e.toolName));
     if (!ok) return { block: true, reason: projectName ? "Use execute or manage_execution." : "Use execute, report_issue or manage_execution." };
@@ -665,4 +740,52 @@ export default function background(pi: ExtensionAPI, primary: readonly string[],
       return reply("Accepted.", ref);
     },
   });
+
+  if (!seat || !checkout || projectName) return;
+  async function verifyPR(ctx: ExtensionToolContext, call: string, pin: Approval, signal?: AbortSignal) {
+    const target = {repository,number:pin.number};
+    const pr = await invoke(ctx,call,"pull_request_read",target,signal);
+    requireOk(identity(pr) && pr.number === pin.number && pr.state === "open" && pr.isDraft === false &&
+      pr.headSha === pin.head && pr.headBranch === pin.branch && pr.baseBranch === pin.base);
+    return target;
+  }
+  return (tool: ToolDefinition<any,any>): ToolDefinition<any,any> => {
+    // Only these two wrappers can place a PR read in the nested map. Send
+    // it through Pi's normal validation and hooks, not directly to the MCP.
+    if (tool.name === readPR) return {...tool,exposure:"direct"};
+    if (tool.name === createPR) return {...tool,executionMode:"sequential",async execute(call,args,signal,update,ctx) {
+      const out = await tool.execute(call,args,signal,update,ctx);
+      try {
+        const part = out.content[0], pr = part?.type === "text" && JSON.parse(part.text);
+        requireOk(!out.isError && out.details?.server === "t3-code" && out.details.tool === "pull_request_create" &&
+          args.environmentId == null && !args.private && (args.base ?? "main") === "main" && identity(pr) && typeof pr.created === "boolean");
+        const entries = ctx.sessionManager.getBranch(), owner = currentOwner(entries);
+        const commit = entries.findLast(t => t.type === "message" && t.message.role === "toolResult" &&
+          t.message.toolName === gitTool && (t.message.details as {writer?: string})?.writer);
+        requireOk(commit?.type === "message" && commit.message.role === "toolResult" && !commit.message.isError &&
+          owner?.type === "message" && owner.message.role === "user");
+        const {head,branch} = await checkout(ctx,signal);
+        const writer = requireReviewed(ctx);
+        requireOk(writer && writer.effort === ctx.thinkingLevel && (args.head ?? branch) === branch && pr.headBranch === branch &&
+          isDeepStrictEqual(commit.message.details,{head,writer:writer.request,digest:writer.digest}));
+        const pin: Approval = {head, branch, owner:owner.id, payload:hash(JSON.stringify(owner.message.content)), seat:seat(ctx),
+          writer:writer.request, digest:writer.digest, repository, number:pr.number, base:"main", call};
+        await verifyPR(ctx,call,pin,signal);
+        requireOk(!signal?.aborted && pin.seat === seat(ctx) && requireReviewed(ctx)?.digest === pin.digest);
+        new Handoff(writer.request).save("merge-"+hash(call),pin);
+        return {...out,details:{...out.details,writer:writer.request}};
+      } catch { return out; } // Creation already happened. No proof, no exception.
+    }};
+    if (tool.name !== mergePR) return tool;
+    return {...tool,executionMode:"sequential",async execute(call,args,signal,update,ctx) {
+      const pin = reviewedMerge(ctx,seat,call,args);
+      if (pin) {
+        const target = await verifyPR(ctx,call,pin,signal);
+        requireOk(isDeepStrictEqual(await checkout(ctx,signal),{head:pin.head,branch:pin.branch}));
+        requireOk(!signal?.aborted && isDeepStrictEqual(reviewedMerge(ctx,seat,call,args),pin));
+        args = {...target,expectedHeadSha:pin.head,...(args.method ? {method:args.method} : {})};
+      }
+      return tool.execute(call,args,signal,update,ctx);
+    }};
+  };
 }

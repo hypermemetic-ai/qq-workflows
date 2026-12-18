@@ -85,8 +85,8 @@ runtime.registerProvider(provider, {
         const body = await options.onPayload?.(input,model) ?? input;
         routes.push(body?.service_tier);
         const message = await answer(context.messages, options, reply.usage);
-        reply.content.push(message);
-        if (message.type === "toolCall") reply.stopReason = "toolUse";
+        reply.content.push(...[message].flat());
+        if (reply.content.some(c=>c.type === "toolCall")) reply.stopReason = message.truncated ? "length" : "toolUse";
         stream.push({type:"start", partial:reply});
         stream.push({type:"done",reason:reply.stopReason,message:reply});
       } catch (error) {

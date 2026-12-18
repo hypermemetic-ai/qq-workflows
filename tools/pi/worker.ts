@@ -3,6 +3,7 @@ import { accessSync, constants, realpathSync, statSync } from "node:fs";
 import { delimiter, isAbsolute, join, relative, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import { validateToolArguments, type ToolCall } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext, SessionManager } from "@earendil-works/pi-coding-agent";
 import { reporter, reporting, reportTools } from "./report.ts";
 import { measureHead, workerFork, type Seat } from "./fork.ts";
@@ -265,7 +266,29 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
       return shaped;
     } catch { sources = undefined; }
   });
+  // Pi validates before tool_call. Its untimed errors also cover a hook
+  // denial, unavailable tool, cancellation or a truncated assistant reply.
+  // Track only complete, unambiguous built-in reads in the current batch.
+  type Read = { call: ToolCall; revision: number; stage: "issued" | "started" | "called" };
+  const reads = new Map<string, Read>(), seen = new Set<string>();
+  const retry: {path?: string; batch: number}[] = [];
+  let batch = 0;
+  function builtin() {
+    const read = pi.getAllTools().find(t => t.name === "read");
+    requireOk(read?.sourceInfo.source === "builtin" && read.sourceInfo.path === "builtin:read" &&
+      tools.has("read") && pi.getActiveTools().includes("read"));
+    return read;
+  }
+  pi.on("tool_execution_start", e => {
+    const item = reads.get(e.toolCallId);
+    if (!item || item.stage !== "issued" || e.parentToolCallId !== undefined || e.toolName !== "read" ||
+        !isDeepStrictEqual(e.args,item.call.arguments)) reads.delete(e.toolCallId);
+    else item.stage = "started";
+  });
   pi.on("tool_call", (e, ctx) => {
+    const item = reads.get(e.toolCallId);
+    if (item?.stage === "started" && e.toolName === "read" && e.parentToolCallId === undefined) item.stage = "called";
+    else reads.delete(e.toolCallId);
     const blocked = { block: true, reason: "Execution superseded or unauthorized. Reconcile before continuing." };
     try { authorized(ctx); } catch { return blocked; }
     try {
@@ -288,11 +311,53 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
       return blocked;
     }
   });
-  pi.on("tool_execution_end", (e) => {
-    if (e.isError && e.durationMs === undefined && !pending.size && revision === store.revision()) denied = true;
+  pi.on("tool_execution_end", (e,ctx) => {
+    const item = reads.get(e.toolCallId);
+    reads.delete(e.toolCallId);
+    const untimed = e.isError && e.durationMs === undefined;
+    if (!untimed && (e.isError || !retry.length || e.toolName !== "read")) return;
+    try {
+      // An in-flight call superseded by a steer cannot certify the next revision.
+      if (pending.size || revision !== store.revision()) return;
+      requireOk(item && item.revision === revision && e.toolName === "read" && e.parentToolCallId === undefined);
+      authorized(ctx);
+      const read = builtin(), path = item.call.arguments.path;
+      if (untimed) {
+        requireOk(item.stage === "started");
+        // Re-run Pi's own coercing validator, not a test of the error text
+        // alone. A successful parse or any other exception stays a denial.
+        try { validateToolArguments(read,item.call); }
+        catch (error) {
+          requireOk(error instanceof Error && error.message.startsWith('Validation failed for tool "read":\n') &&
+            isDeepStrictEqual(e.result.content,[{type:"text",text:error.message}]));
+          const target = typeof path === "string" ? path : undefined;
+          const prior = retry.find(r => r.path === target && r.batch < batch);
+          if (prior) prior.batch = batch;
+          else retry.push({path: target, batch});
+          return;
+        }
+        denied = true;
+      } else if (item.stage === "called" && e.durationMs !== undefined && typeof path === "string") {
+        // Parallel end events need not follow issue order. No sibling of
+        // the bad call, nor a different file when known, proves a retry.
+        const exact = retry.findIndex(r => r.path === path && r.batch < batch);
+        const index = exact >= 0 ? exact : retry.findIndex(r => r.path === undefined && r.batch < batch);
+        if (index >= 0) retry.splice(index, 1);
+      }
+    } catch { if (untimed) denied = true; }
   });
   pi.on("message_end", ({ message: m }, ctx) => {
     if (!trace || (m.role !== "user" && m.role !== "assistant" && m.role !== "toolResult")) return;
+    if (m.role === "assistant") {
+      reads.clear();
+      batch++;
+      for (const c of m.content) if (c.type === "toolCall") {
+        if (seen.has(c.id)) reads.delete(c.id);
+        else if (m.stopReason === "toolUse" && c.id && c.name === "read" && c.namespace === undefined && c.argumentsError === undefined)
+          reads.set(c.id, {call:c,revision,stage:"issued"});
+        seen.add(c.id);
+      }
+    }
     if (m.role === "user") {
       const text =
         typeof m.content === "string" ? m.content : m.content.map((c) => (c.type === "text" ? c.text : "")).join("");
@@ -335,7 +400,7 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
       authorized(ctx);
       requireOk(!pending.size);
       if (lastError) store.noteFailure(revision, ctx.sessionManager.getSessionFile()!, "final-check-failed");
-      requireOk(answer && checked);
+      requireOk(answer && checked && !retry.length);
       const record = {
         ...grant,
         status: "returned" as const,

@@ -34,7 +34,15 @@ independent reviewer. T3 and job limits still apply. End the turn when waiting.
 * Reconcile every task before publishing. Only an accepted ordinary worker
   can authorize publication. Accept concurrent results in either order.
   A new dispatch, failed control, cancellation, correction or owner input
-  after writer acceptance requires fresh writer review.
+  after writer acceptance requires fresh writer review, with one exception:
+  Workflows can carry a signed approval for an already opened PR through
+  later `read-only` or `review` tasks. Each must return without errors and
+  be accepted. This authorizes only `pull_request_merge` called alone with
+  that PR number and exact `expectedHeadSha`, never another commit, create,
+  automatic merge or stack. Creation checks the accepted writer's recorded
+  commit against the clean topic and GitHub PR targeting `main`. Merge
+  rechecks the PR, checkout, owner, permissions and all receipts. Only the
+  head SHA is also a merge precondition at the forge.
 
 ## Architect tools
 
@@ -489,6 +497,12 @@ and the linked `execution/` trace next to the parent. The trace contains the
 full answer even on overflow. A successful check after an edit or recoverable
 error permits a return with prior failures flagged. Successful shell exit
 alone does not establish that the check answered the right question.
+
+A worker can correct a malformed built-in `read` when Pi rejected its
+arguments before the permission hooks. The error stays in the trace and
+count. A successful read in a later assistant response is required, on the
+same path if known. A parallel sibling or unrelated check cannot clear it.
+Ambiguous calls and permission denials remain blocked.
 
 Pi does not use goals or schedule reminders. Historical entries stay on
 disk. A real background delivery can still wake the parent. Idle Stop may

@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { ExtensionAPI, ExtensionContext, Skill, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import controls, { workHistory } from "./controls.ts";
+import controls, { cleanTopic, workHistory } from "./controls.ts";
 import background, { internal } from "./background.ts";
 import worker from "./worker.ts";
 import { historyTool, mailTool, projectCheckout, projectName, reviewTool, threadRead, trustedWorkspace } from "./execution.ts";
@@ -246,12 +246,13 @@ export default async function primary(pi: ExtensionAPI) {
   delete process.env.QQ_PI_SEAT;
   if (projectName && guidance === undefined) throw Error("Missing project guidance.");
   const seat = !projectName && process.env.QQ_PI_PROJECT_ID === workflows ? prefixSeat : undefined;
+  let publication: ReturnType<typeof background>;
   if (request) worker(pi, request, guidance, seat);
   else {
     const history = seat && home === join(homedir(), ".t3");
     const tools = guidance === undefined ? [...names, ...(history ? [historyTool] : [])] :
       ["skill", threadRead, ...(process.env.QQ_PI_REVIEW ? [reviewTool] : [])];
-    background(pi, [...tools, mailTool], seat);
+    publication = background(pi, [...tools, mailTool], seat, cleanTopic);
     if (history) workHistory(pi, seat);
     if (guidance !== undefined) projectContext(pi, guidance);
     mailbox(pi, bindMail);
@@ -268,7 +269,10 @@ export default async function primary(pi: ExtensionAPI) {
       if (internal.includes(tool.name)) pi.registerTool({...tool, exposure:"deferred"});
       if (projectName && tool.name === threadRead) projectHistory(pi, tool.execute);
       if (!projectName && tool.name === threadRead) return workflowsHistory(pi, tool);
-      if (!projectName && names.includes(tool.name)) pi.registerTool({...tool, exposure: "model-only"});
+      if (!projectName && names.includes(tool.name)) {
+        const direct = {...tool, exposure: "model-only" as const};
+        pi.registerTool(publication ? publication(direct) : direct);
+      }
     },
   } satisfies Omit<ExtensionAPI, "registerMcpServer">);
 }
