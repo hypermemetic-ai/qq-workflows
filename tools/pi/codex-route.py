@@ -52,7 +52,8 @@ def access(router, home):
     return token, identity, expiry
 
 
-def request(router, rejected):
+def request(router, rejected, *, peek=False):
+    require(not peek or rejected is None)
     name, home = selected(router)
     token, account, expiry = access(router, home)
     # A rejection can trigger the router's refresh, never a retry on a
@@ -70,6 +71,7 @@ def request(router, rejected):
         return expires - time.time() < router['REFRESH_BEFORE']
 
     if needs_refresh(token, expiry):
+        require(not peek)  # Optional preparation must never take the refresh lock.
         # Same lock, spacing, app-server and sole auth.json writer as the
         # selector. Don't queue a model request behind its idle-session wait.
         with (Path(router['STATE']) / 'lock').open('a') as lock:
@@ -96,14 +98,14 @@ def main():
     if sys.argv[1:] == ['check']:
         selected(router)  # Discovery is metadata-only, even near expiry.
         return
-    require(sys.argv[1:] == ['request'])
+    require(sys.argv[1:] in (['request'], ['peek']))
     # Only the provider's private socket. Never stdout, arguments, a Pi
     # credential store, a tool result, or an environment variable.
     with socket.socket(fileno=3) as channel:
         require(channel.family == socket.AF_UNIX)
         channel.set_inheritable(False)
         previous = json.loads(sys.stdin.buffer.read(256))
-        channel.sendall(json.dumps(request(router, previous)).encode())
+        channel.sendall(json.dumps(request(router, previous, peek=sys.argv[1] == 'peek')).encode())
 
 
 if __name__ == '__main__':

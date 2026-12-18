@@ -50,6 +50,42 @@ test live auth.
 `openai-codex/gpt-6.3-astra` starts at xhigh. `QQ_PI_EFFORT` and T3’s RPC
 selection control thinking effort, not speed.
 
+## Workflows compaction pilot (off by default)
+
+[precompute.ts](precompute.ts) recognizes only the verified Workflows root’s
+project/thread digest, persistent full-access RPC session and pinned Astra xhigh
+model. It does not enroll a family, a project, a fork or a worker. After landing,
+use a fresh runtime **on the same conversation**. For an authorized baseline,
+create `~/.local/state/qq-workflows/pi-precompute/` (0700) and an owner-only
+regular file `mode` (0600) containing `measure` before starting that runtime.
+This observes ordinary automatic threshold cuts only. No extra inference.
+
+`cuts.json` (0600, atomic, last 12 cuts) holds numbers only. `growth` contains
+up to eight active `[elapsed ms, estimated context tokens, first text or completed
+tool call ms from turn start]` samples. `nativeMs` sums successful native streams
+matched by compaction signal, `cutMs` includes the whole hook-to-save interval,
+`replyMs` runs from that hook to the next text/tool response in the activity.
+`-1` means unavailable. Check `started`, `ready`, `hit`, `waste`, `prepareMs`
+and `tail` alongside these times. A hit is not evidence of a provider cache hit.
+
+Only after reviewing the baseline, set `mode` to `pilot` to permit a single
+attempt per cut interval. The last three comparable native timings provide the
+median required lead; two increasing active growth intervals predict the last
+turn start that still allows it. No estimate, no attempt. The immutable native
+summary request uses the selected route without refresh, retries or 401 recovery.
+The original foreground history stays intact. Only a ready exact prefix can
+replace the native request at threshold; the retained tail, including all later
+turns, must fit twice the configured keep budget and leave room for the summary
+and system prompt. Slow, stale or failed work never holds up a cut.
+
+Return to `measure` or remove `mode` to disable preparation. The extension
+rechecks before launch and adoption; use a fresh runtime for a fully uninstrumented
+session. Leave the file-list compatibility hook installed: Pi 1.10.0 skips hook
+metadata on the next cut, including after restart. Recheck this behavior and
+the pinned private `prepareCompaction` import before upgrading Pi. Run
+`qq-job -- tools/pi/test-precompute.sh` on Node 26 with network, child and addon
+permissions denied; it uses disposable data and scripted delays, not live auth.
+
 ## Service tier
 
 Standard is the default at either effort. On infer1 the owner-local
