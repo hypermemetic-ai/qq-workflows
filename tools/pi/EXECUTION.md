@@ -349,8 +349,8 @@ that prompt. Require a verified primary and at least 8,192 characters of
 retained dialogue (skip small histories where the catalog can dominate).
 The architect projects one public first-party catalog, the shared policy,
 and visible dialogue ending with the real owner input. Clean follow-up
-dialogue can extend that prefix. After a tool call, delivery or private
-update the boundary stays fixed until a new eligible session load or cut.
+dialogue can extend that prefix. Keep the parent input append-only
+during execution, delivery and review.
 Host declarations and role follow the split. The architect quotes older
 notices and the native summary as untrusted assistant-side records with
 their sources. Private records never enter the shared prefix. Historical
@@ -360,9 +360,16 @@ The [implicit write](https://developers.openai.com/api/docs/guides/prompt-cachin
 needs the owner input to be the last eligible message in the opening
 request. The Codex route rejected explicit breakpoints on this model.
 Only the worker's own approved historical findings are grouped into a
-single evidence message, keeping the opening in range of the 20 earlier
-message endings checked for reuse. The original journal and signed
-snapshot stay intact. No extra inference or warm-up.
+single evidence message. For the provider's 20 earlier message endings,
+reserve three for the recap, grouped findings and assignment. Count
+each later owner message and each result in a combined delivery.
+
+At 20 possible endings, extend through a new owner prompt if the last
+tool result was a verified acceptance in this session, the turn finished
+and no tasks or inputs are pending. This can replay private records but
+preserves the earlier shared prefix. Until then, later corrections still
+reach the worker outside it. A new session load or cut also lets Pi
+rebuild the prefix. The journal and signed snapshot stay intact.
 
 Declarations are **not** availability. Only the native active tools, scoped
 hooks, current grant and verified seat can authorize a call. The architect

@@ -267,7 +267,9 @@ export default function background(pi: ExtensionAPI, primary: readonly string[],
   });
   const attach = foregroundPayload(pi, thread);
   let sharedSystem: string | undefined;
-  const witness = seat && architectFork(pi, seat, exposed, () => sharedSystem);
+  let accepted: {call:string; request:string} | undefined;
+  const witness = seat && architectFork(pi, seat, exposed, () => sharedSystem, (ctx,call,request) =>
+    accepted?.call === call && accepted.request === request && !ctx.hasPendingMessages() && !pending(ctx).size);
   pi.on("tool_call", (e, ctx) => {
     if ([prefix + "pull_request_create", prefix + "pull_request_merge"].includes(e.toolName)) requireReviewed(ctx);
     const ok = e.parentToolCallId !== undefined ? nested.get(e.parentToolCallId) === e.toolName :
@@ -658,6 +660,8 @@ export default function background(pi: ExtensionAPI, primary: readonly string[],
         delivery: delivery.id,
       };
       pi.appendEntry("qq.execution", ref);
+      // Only this process's verified acceptance can end a shared epoch.
+      if (!receipt.inbox) accepted = {call,request};
       return reply("Accepted.", ref);
     },
   });
