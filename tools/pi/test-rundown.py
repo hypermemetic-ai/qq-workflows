@@ -82,7 +82,7 @@ class Rundown(unittest.TestCase):
             ('old',?,?,'user','2026-12-17T18:31:06Z',?)''',(run,msg,json.dumps(opener)))
 
     def job(self, n, owner, status='completed', revoke=False, project=rd.PROJECT, title='PRIVATE TITLE',
-            revision=0, key=None, parent='native', **refs):
+            revision=0, key=None, parent='native', parent_file='old-file', raw_child=None, **refs):
         key = key or str(uuid4())
         folder = rd.PI/'requests'/key
         folder.mkdir(parents=True)
@@ -101,7 +101,13 @@ class Rundown(unittest.TestCase):
             (f'run{n}',task,key,status,n,json.dumps(dict(createdBy='agent',title=title or 'Check outcome'))))
         self.db.execute('''INSERT INTO orchestration_v2_projection_runs VALUES
             (?,?,'sub','piWorkflows',1,?,'{}')''',(key,key,status))
-        grant = dict(thread='old',parent=parent,parentFile='old-file',request=key,owner=f'{owner:08x}',
+        if raw_child:
+            session, journal = raw_child
+            sign('claim',dict(session=session,thread=key))
+            self.db.execute('''INSERT INTO orchestration_v2_projection_provider_threads VALUES
+                (?,'sub','pi','piWorkflows',NULL,?)''',(key,json.dumps(dict(
+                    nativeThreadRef=dict(nativeId=journal,strength='strong')))))
+        grant = dict(thread='old',parent=parent,parentFile=parent_file,request=key,owner=f'{owner:08x}',
             taskId=task,childThreadId=key,callEntry=key,status='dispatched',prompt='PRIVATE ASSIGNMENT', **refs)
         if title:
             grant['presentation'] = dict(title=title, snapshotHash='a'*64)
@@ -319,6 +325,57 @@ class Rundown(unittest.TestCase):
         self.assertIn('T3 child',detail)
         (rd.PI/'requests'/context['request']/'grant').write_bytes(b'altered')
         self.assertNotIn('verified record',rd.report(self.db))
+
+    def test_cache_report(self):
+        root = rd.PI/'agent/sessions/fixture'
+        root.mkdir(parents=True)
+        def journal(*events):
+            key = str(uuid4())
+            file = root/f'time_{key}.jsonl'
+            header = dict(type='session',id=key,cwd=str(Path.cwd()))
+            file.write_text(''.join(json.dumps(r)+'\n' for r in (header,*events)))
+            file.chmod(0o600)
+            return key,str(file)
+        def response(read, stop='toolUse'):
+            return dict(type='message',message=dict(role='assistant',provider='openai-codex',
+                api='openai-codex-responses',model='gpt-6.3-astra',content='PRIVATE',stopReason=stop,
+                usage=dict(input=9,cacheWrite=1,cacheRead=read)))
+        parent, path = journal(response(40))
+        first = journal(response(0),response(90),dict(type='compaction'),response(10),
+                        dict(type='usage',usage=dict(cacheRead=99999)))
+        failed = journal(response(0,'error'),response(99999),response(30))
+        invalid = journal(response(-1),response(0))
+        for n,child in enumerate((first,failed,invalid,first),1):
+            self.turn(n)
+            job = self.job(n,n,parent=parent,parent_file=path,raw_child=child)
+        self.db.execute('''UPDATE orchestration_v2_projection_provider_turns
+            SET payload_json=json_set(payload_json,'$.nativeThreadRef.nativeId',?)''',(path,))
+        self.assertNotIn('Cache ·',rd.report(self.db))  # another actor
+        with patch.dict(os.environ,dict(T3CODE_THREAD_ID='old',QQ_PI_SESSION_FILE=path)):
+            view = rd.report(self.db)
+            self.assertIn('first: 0/1 · median read 0 · 0/10',view)
+            self.assertIn('later: 2/3 · median read 30 · 120/150',view)
+            self.assertIn('after cut: 1/1 · median read 10 · 10/20',view)
+            self.assertIn('parent: 1/1 · median read 40 · 40/50',view)
+            detail = rd.report(self.db,job['request'])
+            self.assertIn('later: 1/1 · median read 90 · 90/100',detail)
+            self.assertNotIn('failed/retry',detail)
+            for marker in ('invalid 1','failed/retry 2','unavailable 1','zero may be unreported'):
+                self.assertIn(marker,view)
+            for marker in ('PRIVATE',path,first[0],'99999'):
+                self.assertNotIn(marker,view)
+            # A swapped native projection, forged claim or linked journal is not a sample.
+            self.db.execute('''UPDATE orchestration_v2_projection_provider_threads
+                SET payload_json=json_set(payload_json,'$.nativeThreadRef.nativeId',?) WHERE provider_thread_id='sub' ''',
+                (invalid[1],))
+            self.assertNotIn('first:',rd.report(self.db))
+            for claim in (rd.PI/'requests').glob('*/claim'):
+                claim.write_text('forged')
+            self.assertIn('unavailable 4',rd.report(self.db))
+            alias = root/f'alias_{first[0]}.jsonl'
+            alias.symlink_to(first[1])
+            with self.assertRaises(ValueError):
+                rd.cache_sample(alias,first[0])
 
     def test_scope(self):
         self.turn(1)

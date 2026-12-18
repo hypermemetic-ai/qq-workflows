@@ -394,19 +394,20 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
     const delivery = markers.length === 1 ? markers[0] : markers;
     return { message: { ...m, content: [text(note)], ...(markers.length ? { qqDelivery: delivery } : { qqOwnerHold: true }) } };
   });
-  // Capture the common instructions before the per-actor project guidance
-  // and T3 bridge run. The child loads its own registered passages.
+  // Snapshot before parent-only reminders, project guidance and T3's bridge.
+  // The worker loads its own bridge and registered passages exactly once.
   let sharedSystem: string | undefined;
   pi.on("before_agent_start", (e, ctx) => {
     sharedSystem = e.systemPrompt;
     const jobs = pending(ctx);
     if (!jobs.size) return;
     for (const job of jobs.values()) revokeIfStopped(ctx, job);
-    return {
-      systemPrompt:
-        e.systemPrompt +
-        `\nExecution ${[...jobs.keys()].join(", ")} pending. Use manage_execution for corrections, cancellation or review. Do not poll.`,
-    };
+    const reminder = `Execution ${[...jobs.keys()].join(", ")} pending. Use manage_execution for corrections, cancellation or review. Do not poll.`;
+    // A forced prompt folds all updates into the head of the next request.
+    // Use Pi's native developer-section delta instead, including on removal.
+    // Project leads already force a private prompt outside the shared journal.
+    if (projectName) return { systemPrompt: e.systemPrompt + "\n" + reminder };
+    e.systemPromptOptions.sections.pending_executions = reminder;
   });
   pi.registerTool({
     name: operation,
@@ -493,7 +494,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
       }
       requireOk(!signal?.aborted && isDeepStrictEqual(route(ctx), selected));
       const request = store.id;
-      const system = projectName ? sharedSystem : ctx.getSystemPrompt();
+      const system = sharedSystem;
       requireOk(system);
       const tag = store.save("snapshot", {
         ...selected,
@@ -507,8 +508,8 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
         request,
         system,
       } satisfies Snapshot);
-      if (inspection && sharedSystem) {
-        try { registerReader(store, jobs, ctx, sharedSystem, refs.callEntry); } catch { /* optional checkpoint */ }
+      if (inspection) {
+        try { registerReader(store, jobs, ctx, system, refs.callEntry); } catch { /* optional checkpoint */ }
       }
       const snapshotHash = snapshotDigest(tag, inspection);
       const task = await invoke(

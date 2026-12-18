@@ -1,4 +1,4 @@
-"""On-demand, read-only view of Workflows Pi. No prompt bodies or mailbox reads."""
+"""On-demand, read-only view of Workflows Pi. No prompt disclosure or mailbox reads."""
 from collections import Counter, defaultdict
 from contextlib import closing
 from hashlib import sha256
@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+from statistics import median
 import subprocess
 import sys
 
@@ -140,7 +141,8 @@ def attempts(db):
         SELECT s.thread_id, s.run_id, s.subagent_id, s.child_thread_id,
           s.status, j.status, r.ordinal, json_extract(v.payload_json,'$.nativeThreadRef.nativeId'),
           json_extract(m.payload_json,'$.delegatedCompletion.parentRunId'),
-          json_extract(m.payload_json,'$.delegatedCompletion.taskIds[0]'), json_extract(s.payload_json,'$.title')
+          json_extract(m.payload_json,'$.delegatedCompletion.taskIds[0]'), json_extract(s.payload_json,'$.title'),
+          json_extract(a.payload_json,'$.nativeThreadRef.nativeId')
         FROM recent c CROSS JOIN orchestration_v2_projection_subagents s ON c.thread_id=s.child_thread_id
         CROSS JOIN orchestration_v2_projection_threads t ON t.thread_id=s.thread_id AND c.project_id=t.project_id
         CROSS JOIN orchestration_v2_projection_runs r ON r.thread_id=t.thread_id AND r.run_id=s.run_id
@@ -153,6 +155,9 @@ def attempts(db):
           AND json_extract(v.payload_json,'$.nativeThreadRef.strength')='strong'
           AND NOT coalesce(json_extract(v.payload_json,'$.promptDropped'),0)
         LEFT JOIN orchestration_v2_projection_runs j ON j.thread_id=c.thread_id AND j.ordinal=1
+        LEFT JOIN orchestration_v2_projection_provider_threads a ON a.thread_id=j.thread_id
+          AND a.provider_thread_id=j.provider_thread_id AND a.provider_instance_id=s.provider_instance_id
+          AND a.driver='pi' AND json_extract(a.payload_json,'$.nativeThreadRef.strength')='strong'
         WHERE t.runtime_mode='full-access' AND t.deleted_at IS NULL AND t.archived_at IS NULL
           AND c.deleted_at IS NULL AND c.runtime_mode=t.runtime_mode
           AND json_extract(t.payload_json,'$.lineage.relationshipToParent') IS NULL
@@ -163,7 +168,7 @@ def attempts(db):
           AND json_extract(s.payload_json,'$.createdBy')='agent'
         ORDER BY s.started_at DESC, s.subagent_id LIMIT ?''', (PROJECT, LIMIT+1)).fetchall()
     result, sources = {}, {}
-    for thread, run, task, child, status, initial, ordinal, path, wake_run, wake_task, title in rows[:LIMIT]:
+    for thread, run, task, child, status, initial, ordinal, path, wake_run, wake_task, title, journal in rows[:LIMIT]:
         match = re.fullmatch(f'(?:qq-exec-({UUID})-([0-9a-f]{{64}})|({UUID}))', task.partition('%3Adelegate-task%3A')[2])
         if not match:
             continue
@@ -205,11 +210,100 @@ def attempts(db):
             continue
         # As in handoff.ts, the projected title must equal the signed presentation.
         public = g and match[2] and g['presentation'].get('title') == title
-        result[request] = dict(thread=thread, run=ordinal, source=source, grant=g, state=state, receipt=receipt,
+        result[request] = dict(thread=thread, run=ordinal, source=source, grant=g, state=state, receipt=receipt, journal=journal,
                                title=label(title, 64) if public else '',
                                task=(run, task), wake=(wake_run, wake_task),
                                complete=status == initial == 'completed', direct=bool(source and source['run'] == run))
     return result, len(rows) > LIMIT
+
+
+def cache_sample(path, session, *, parent=False):
+    # Native journals, NOT execution/ traces (which copy prior assistants).
+    # Never search directories or take a filename from a tool argument.
+    primary = Path(os.environ['QQ_PI_SESSION_FILE'])
+    require(path.parent == primary.parent and path.parent.parent == PI/'agent/sessions'
+            and path.name.endswith('_'+session+'.jsonl') and (path == primary) == parent, 'Wrong journal')
+    st = path.lstat()
+    require(path.resolve() == path and path.is_file() and st.st_uid == os.getuid()
+            and not st.st_mode & 0o077, 'Invalid journal')
+    limit = 2 << 20
+    with path.open('rb') as stream:
+        header = json.loads(stream.readline(16384))
+        require(header['type'] == 'session' and header['id'] == session and not header.get('parentSession')
+                and header['cwd'] == str(Path.cwd()), 'Wrong session')
+        if parent and st.st_size > limit:
+            stream.seek(st.st_size-limit-1)
+            stream.readline(limit+1)  # begin on a record boundary
+        # Freeze the extent even when the current session is still appending.
+        data = stream.read(min(limit, max(0, st.st_size-stream.tell())))
+    samples = []
+    first, retry, cut = True, False, False
+    for line in data.split(b'\n')[:-1]:
+        event = json.loads(line)
+        if event['type'] == 'compaction':
+            cut = True
+        if event['type'] != 'message' or event['message']['role'] != 'assistant':
+            continue
+        message = event['message']
+        cohort = 'parent' if parent else 'first' if first else 'after cut' if cut else 'later'
+        # Never promote the second call after a missing/failed first one.
+        failed = message.get('stopReason') not in ('stop','toolUse','length')
+        exclude, retry, first, cut = failed or retry, failed, False, False
+        if exclude:
+            samples.append('failed/retry')
+            continue
+        usage = message.get('usage') or {}
+        values = [usage.get(k) for k in ('input','cacheRead','cacheWrite')]
+        if (message.get('provider'), message.get('api'), message.get('model')) != (
+                'openai-codex','openai-codex-responses','gpt-6.3-astra') or not all(
+                type(v) is int and 0 <= v < 2**31 for v in values) or sum(values) == 0:
+            samples.append('invalid')
+            continue
+        samples.append((cohort, values[1], sum(values)))
+    return samples
+
+
+def cache_report(items):
+    primary = os.environ.get('QQ_PI_SESSION_FILE')
+    grants = [item for item in items if (g := item['grant']) and g['parentFile'] == primary
+              and g['thread'] == os.environ.get('T3CODE_THREAD_ID')][:16]
+    if not grants:
+        return []
+    groups, skipped, seen = defaultdict(list), Counter(), set()
+    for item in [None, *grants]:
+        try:
+            if item is None:
+                samples = cache_sample(Path(primary), grants[0]['grant']['parent'], parent=True)
+            else:
+                g = item['grant']
+                claim = signed(PI/'requests'/g['request'], 'claim')
+                session = claim['session']
+                require(claim['thread'] == g['childThreadId'] and session not in seen
+                        and re.fullmatch(UUID, session), 'Wrong claim')
+                samples = cache_sample(Path(item['journal']), session)
+                seen.add(session)
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
+            skipped['unavailable'] += 1
+            continue
+        if not samples:
+            skipped['unavailable'] += 1
+        for sample in samples:
+            if isinstance(sample, str):
+                skipped[sample] += 1
+            else:
+                name, read, prompt = sample
+                groups[name].append((read, prompt))
+    lines = [f'Cache · this Pi session, Astra, workers: {len(grants)} (first 2 MiB each), parent tail 2 MiB. '
+             'Positive/valid replies; zero may be unreported. No source attribution.']
+    for name in ('first','later','after cut','parent'):
+        if group := groups[name]:
+            reads, prompts = zip(*group)
+            lines.append(f'{name}: {sum(r>0 for r in reads)}/{len(group)} · median read {median(reads):g} · '
+                         f'{sum(reads)}/{sum(prompts)} prompt tokens read ({100*sum(reads)/sum(prompts):.2f}%)'
+                         f' · remainder {sum(prompts)-sum(reads)}')
+    if skipped:
+        lines.append('Excluded: ' + ', '.join(f'{k} {n}' for k,n in skipped.items()))
+    return lines
 
 
 def git(*args):
@@ -357,6 +451,7 @@ def report(db, ref=''):
             lines.append(f"Owner source {src['key']} · run {src['ordinal']} · message {src['message']} · Pi {src['entry']}")
         if focus in items and (g := info['grant']):
             lines.append(f"Pi {g['parent']} · dispatch {g['callEntry']} · T3 child {g['childThreadId']}")
+            lines.extend(cache_report([info]))
         for key in selected:
             item = items[key]
             mark = 'direct' if item['direct'] else 'unassigned'
@@ -371,6 +466,7 @@ def report(db, ref=''):
     else:
         counts = Counter(i['state'] for i in items.values())
         lines.append(f"{len(items)} unique attempts: " + ', '.join(f'{n} {k}' for k, n in counts.items()))
+        lines.extend(cache_report(items.values()))
         title_start = len(lines)
         lines.append('Owner sources (ref → work_history). Context only = unassigned, NOT work on that request.')
         for key, jobs in groups.items():
