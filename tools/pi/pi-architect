@@ -1,6 +1,7 @@
 #!/usr/bin/python3 -I
 """The Pi commands issued by T3 on infer1. Reject unknown invocation shapes."""
 from contextlib import closing
+from functools import cache
 from hashlib import sha256
 import hmac
 import json
@@ -58,6 +59,7 @@ def trusted_source(path):
     return target
 
 
+@cache
 def support_api():
     return runpy.run_path(str(HERE.parents[1] / 'skills/t3-openspec-architect/scripts/workflow_support.py'))
 
@@ -98,21 +100,20 @@ def shared_route(args):
     with closing(sqlite3.connect(uri, uri=True, timeout=1)) as db:
         db.execute('BEGIN')
         rows = db.execute("""SELECT t.project_id, json_extract(t.payload_json,'$.lineage.parentThreadId'),
-                       p.workspace_root, json_extract(t.payload_json,'$.modelSelection.options')
+                       p.workspace_root, t.payload_json->'$.modelSelection'
                 FROM orchestration_v2_projection_threads t JOIN projection_projects p ON t.project_id=p.project_id
                 WHERE t.thread_id=? AND p.deleted_at IS NULL AND p.archived_at IS NULL LIMIT 2""", (thread,)).fetchall()
         require(len(rows) == 1, 'unexpected T3 identity.')
-        project, parent, root, options = rows[0]
+        project, parent, root, selection = rows[0]
         if project == WORKFLOWS:
             return
+        require(HERE == HOME / 'projects/qq-workflows/tools/pi' and env.get('QQ_PI_EFFORT') == 'xhigh'
+                and env.get('QQ_PI_WORKSPACE') == '1', 'wrong shared provider.')
+        api = support_api()
         seat = parent or thread
-        selected = json.loads(options)
-        effort = selected[0]['value'] if selected else None
-        require(effort in ('high','xhigh') and selected == [dict(id='thinking',value=effort)], 'wrong shared effort.')
+        effort = api['pi_shared_effort'](db, thread, json.loads(selection or 'null'), primary=parent is None)
+        require(effort, 'wrong shared effort.')
         original_journal(db, seat, effort)
-    require(HERE == HOME / 'projects/qq-workflows/tools/pi' and env.get('QQ_PI_EFFORT') == 'xhigh'
-            and env.get('QQ_PI_WORKSPACE') == '1', 'wrong shared provider.')
-    api = support_api()
     cfg = api['registry'](T3)
     NAME = Path(root).name
     ROOT = HOME / 'projects' / NAME
@@ -131,7 +132,7 @@ def shared_identity(db, thread, worktree, task, session):
     # T3 may start a child before returning its grant to the parent. The
     # signed snapshot already exists; only the later grant enables tools.
     project, effort = os.environ['QQ_PI_PROJECT_ID'], os.environ['QQ_PI_EFFORT']
-    rows = db.execute("""SELECT json_extract(t.payload_json,'$.modelSelection.options'),
+    rows = db.execute("""SELECT t.payload_json->'$.modelSelection',
                    json_extract(p.payload_json,'$.nativeThreadRef')
             FROM orchestration_v2_projection_threads t JOIN orchestration_v2_projection_provider_threads p
               ON t.thread_id=p.thread_id AND t.active_provider_thread_id=p.provider_thread_id
@@ -148,10 +149,11 @@ def shared_identity(db, thread, worktree, task, session):
               AND json_extract(t.payload_json,'$.delegatedFrom') IS NULL AND json_extract(t.payload_json,'$.forkedFrom') IS NULL
               AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_subagents WHERE child_thread_id=t.thread_id)
             LIMIT 2""", (SHARED, project, PROVIDER + '/' + MODEL, worktree)).fetchall()
-    require(len(rows) == 1 and json.loads(rows[0][0]) == [dict(id='thinking',value=effort)], 'wrong shared parent.')
+    require(len(rows) == 1 and support_api()['pi_shared_effort'](
+        db, SHARED, json.loads(rows[0][0]), primary=True, launching=not task) == effort, 'wrong shared parent.')
     if not task:
         require(thread == SHARED, 'wrong lead.')
-        require(bool(session) == bool(rows[0][1]), 'wrong shared journal.')
+        require((session is None) == (rows[0][1] is None), 'wrong shared journal.')
         if session:
             native = json.loads(rows[0][1])
             require(native['driver'] == 'pi' and native['strength'] == 'strong' and native['nativeId'] == session,
@@ -309,7 +311,8 @@ def registration(seat, shared=False):
     project = os.environ['QQ_PI_PROJECT_ID']
     effort = os.environ['QQ_PI_EFFORT']
     with closing(sqlite3.connect((T3 / 'userdata/statev2.sqlite').as_uri() + '?mode=ro', uri=True, timeout=1)) as db:
-        rows = db.execute('''SELECT t.provider_instance_id, json_extract(t.payload_json,'$.modelSelection'),
+        db.execute('BEGIN')
+        rows = db.execute('''SELECT t.provider_instance_id, t.payload_json->'$.modelSelection',
                                      json_extract(t.payload_json,'$.worktreePath')
             FROM orchestration_v2_projection_threads t JOIN projection_projects p ON p.project_id=t.project_id
             WHERE t.thread_id=? AND t.project_id=? AND p.workspace_root=?
@@ -317,26 +320,31 @@ def registration(seat, shared=False):
               AND t.runtime_mode='full-access' AND json_extract(t.payload_json,'$.id')=t.thread_id
               AND json_extract(t.payload_json,'$.projectId')=t.project_id
               AND json_extract(t.payload_json,'$.settledAt') IS NULL
+              AND json_extract(t.payload_json,'$.lineage.parentThreadId') IS NULL
               AND json_extract(t.payload_json,'$.lineage.relationshipToParent') IS NULL
               AND json_extract(t.payload_json,'$.delegatedFrom') IS NULL
               AND json_extract(t.payload_json,'$.forkedFrom') IS NULL
               AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_subagents WHERE child_thread_id=t.thread_id)
             LIMIT 2''', (seat, project, str(ROOT))).fetchall()
+        require(len(rows) == 1, 'wrong project or seat.')
+        instance, selection = rows[0][0], json.loads(rows[0][1])
         if shared:
             original_journal(db, seat, effort)
+        if shared and instance == instance_id:
+            require(support_api()['pi_shared_effort'](db, seat, selection, primary=True) == effort,
+                    'unexpected provider, model or effort.')
+        else:
+            option = 'thinking' if instance == instance_id else 'reasoningEffort'
+            def selected(key):
+                return [i['value'] for i in selection['options'] if i['id'] == key]
+            require(instance in ('codex', instance_id) and selection['instanceId'] == instance and
+                    selection['model'] == (PROVIDER + '/' + MODEL if instance == instance_id else MODEL) and
+                    effort in ('high', 'xhigh') and selected(option) == [effort] and
+                    selected('serviceTier') in ([], ['default']),
+                    'unexpected provider, model or effort.')
         bound = db.execute('''SELECT 1 FROM orchestration_v2_projection_threads WHERE provider_instance_id=?
             UNION ALL SELECT 1 FROM orchestration_v2_projection_provider_threads WHERE provider_instance_id=?
             LIMIT 1''', (instance_id, instance_id)).fetchone() is not None
-    require(len(rows) == 1, 'wrong project or seat.')
-    instance, selection = rows[0][0], json.loads(rows[0][1])
-    option = 'thinking' if instance == instance_id else 'reasoningEffort'
-    def selected(key):
-        return [i['value'] for i in selection['options'] if i['id'] == key]
-    require(instance in ('codex', instance_id) and selection['instanceId'] == instance and
-            selection['model'] == (PROVIDER + '/' + MODEL if instance == instance_id else MODEL) and
-            effort in ('high', 'xhigh') and selected(option) == [effort] and
-            selected('serviceTier') in ([], ['default']),
-            'unexpected provider, model or effort.')
     print(json.dumps(dict(project_guidance(seat, True, rows[0][2], planning=True, shared_plan=shared), referenced=bound)))
 
 
@@ -424,7 +432,9 @@ def verify_session(extension, session=None):
     if NAME:
         require(env.get('QQ_PI_WORKSPACE') == '1' and mode == 'full-access' and settled is None
                 and ((lead and not lineage) or env.get('QQ_PI_REQUEST')), 'unsupported project role.')
-        require(thinking == env.get('QQ_PI_EFFORT', 'xhigh'), 'project effort mismatch.')
+        # shared_identity checked the primary's entire selection in this read.
+        if not (SHARED and lead):
+            require(thinking == env.get('QQ_PI_EFFORT', 'xhigh'), 'project effort mismatch.')
         try:
             project_guidance(thread if lead else parent_thread, lead, worktree, resume=session is not None)
         except (KeyError, OSError, ValueError, TypeError, AttributeError):

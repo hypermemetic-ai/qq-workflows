@@ -77,6 +77,17 @@ private review and a verified Git checkout. A dedicated registration, project
 disable, missing or ambiguous identity, fork, excluded project or different
 checkout fails closed. No title matching or fallback to Workflows.
 
+T3 can omit the shared provider's default Thinking option. Only the exact
+shared Astra **primary** may use that omission for **xhigh**, with a matching
+completed Codex selection and a matching current run at launch. **High**
+requires an explicit matching option. Workers still require an explicit
+signed selection. Pi can restore local defaults on `set_model`; the verified
+lead reapplies the pinned effort before its prompt, without writing settings.
+A different model or effort on the serialized request stops before transport.
+Immediately before each send, including a retry after a 401, shared leads
+and workers must still have the registered checkout, a strong current
+journal binding and a matching active run.
+
 Only a selected primary's first launch records a private continuity pin in
 `projects/bindings/<thread hash>` under Pi's data root. It binds the project,
 checkout, effort and instructions; it does not grant access. Session files,
@@ -180,9 +191,13 @@ canonical seats on dedicated and shared routes with disposable Git branches,
 synthetic T3 projections and an actual Pi journal. It exercises launcher
 arguments, advice binding, mail eligibility, scoped history reads, signed
 dispatch, a worker read, server notification and acceptance. A fresh shared
-seat launched with umask 022 runs a state-only Pi RPC, then the SDK fixture
-uses the actual controls, local Git and a synthetic T3 forge. Node denies
-network, subprocesses and addons; the Python parent supplies the Git and
+seat launched with umask 022 runs a state-only Pi RPC. A separate isolated
+RPC fixture recovers a failed first launch, resumes the same journal with
+conflicting local defaults and checks serialized requests against a fake
+endpoint. It withdraws the seat before a prompt and during a 401, and
+changes the run and journal after startup. The SDK fixture uses the actual
+controls, local Git and a synthetic T3 forge. Node denies network,
+subprocesses and addons; the Python parent supplies the Git and
 control operations. This does **not** exercise a host switch, the host's
 handoff text, live forge or consultation.
 

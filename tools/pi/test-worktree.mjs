@@ -80,6 +80,21 @@ assert.deepEqual(tools.git.parameters.properties.action.enum,["status","cached"]
 assert.ok(tools.review && tools.skill && tools.message && !tools.report_issue && !tools.work_history);
 assert.ok(!Object.keys(tools).some(name=>/pull_request|request_secret|ci_rerun/.test(name)));
 assert.equal(bindMail(ctx).me,"pi1:"+hash(json(["fixture",pid,actor])));
+if (shared) {
+  const pick={instanceId:instance,model};
+  for (const table of ["threads","runs"]) {
+    const update=db.prepare(`UPDATE ${tables+table} SET payload_json=json_set(payload_json,'$.modelSelection',json(?))
+      WHERE thread_id=? ${table==="runs" ? "AND run_id='run'" : ""}`);
+    for (const options of [null,[],[{id:"thinking",value:"high"}]]) {
+      update.run(json({...pick,options}),actor);
+      assert.equal(trustedWorkspace(cwd),false);
+      assert.throws(()=>route(ctx));assert.throws(()=>bindMail(ctx));
+    }
+    update.run(json({...pick,options:[{id:"thinking",value:"xhigh"}]}),actor);
+    assert.equal(route(ctx).effort,"xhigh");
+    update.run(json(pick),actor);
+  }
+}
 assert.ok(!trustedWorkspace(env.HOME+"/projects/qq-workflows"));
 await withdrawn(async()=>{
   assert.throws(()=>bindMail(ctx));
@@ -120,7 +135,7 @@ if (phase==="resume") {
     insert("threads","child",pid,instance,"full-access",null,null,"worker",{id:"child",projectId:pid,activeProviderThreadId:"worker",worktreePath:cwd,
       modelSelection:selection,lineage:{relationshipToParent:"subagent",parentThreadId:actor},forkedFrom:{nodeId:taskId}});
     insert("provider_threads","child","worker","pi",null,instance,{nativeThreadRef:{driver:"pi",strength:"strong",nativeId:child.getSessionFile()}});
-    insert("runs","child","job","worker",instance,"running",1,{userMessageId:"opening"});
+    insert("runs","child","job","worker",instance,"running",1,{userMessageId:"opening",modelSelection:selection});
     insert("messages","child","job","user","opening",{createdBy:"agent",creationSource:"mcp",senderThreadId:actor,text:args.task});
     insert("subagents",actor,"child","run",taskId,instance,"app_owned","pi",{...thread,id:taskId,title:args.title,prompt:args.task,
       model,modelSelection:selection,driver:"pi",origin:"app_owned",createdBy:"agent",parentNodeId:"root",runId:"run",
@@ -153,6 +168,18 @@ if (phase==="resume") {
   if (shared) {
     const strength = db.prepare(`UPDATE ${tables}provider_threads SET payload_json=json_set(payload_json,'$.nativeThreadRef.strength',?) WHERE thread_id=?`);
     strength.run("weak",actor);assert.throws(()=>route(worker));strength.run("strong",actor);
+    const canSend = () => trustedWorkspace(cwd,child.getSessionFile(),true);
+    assert.ok(canSend());
+    db.exec(`UPDATE ${tables}runs SET payload_json=json_remove(payload_json,'$.modelSelection.options') WHERE run_id='job'`);
+    assert.equal(canSend(),false);
+    db.prepare(`UPDATE ${tables}runs SET payload_json=json_set(payload_json,'$.modelSelection',json(?)) WHERE run_id='job'`).run(json(selection));
+    assert.ok(canSend());
+    for (const [table,where] of [["threads","thread_id='child'"],["subagents","child_thread_id='child'"]]) {
+      db.exec(`UPDATE ${tables+table} SET payload_json=json_remove(payload_json,'$.modelSelection.options') WHERE ${where}`);
+      if (table==="threads") assert.throws(()=>route(worker));
+      assert.throws(()=>projection(grant));
+      db.prepare(`UPDATE ${tables+table} SET payload_json=json_set(payload_json,'$.modelSelection',json(?)) WHERE ${where}`).run(json(selection));
+    }
     assert.equal(route(worker).project,pid);
   }
   const call={toolName:"read",input:{path:"dirty"}};

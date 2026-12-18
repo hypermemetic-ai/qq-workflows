@@ -78,6 +78,18 @@ const forkConflict = "Codex fork identity mismatch. Stopped before sending.";
 function requestHooks(route: Route, options?: StreamOptions): Pick<StreamOptions, "onPayload" | "onProviderStreamEvent"> {
   const { QQ_PI_PROJECT_ID: project, T3CODE_THREAD_ID: thread } = process.env;
   const onPayload = options?.onPayload;
+  // Pi catches extension hook errors. Check the final serialized request here,
+  // outside that boundary, so a settings reset can never silently downgrade it.
+  if (process.env.QQ_PI_SHARED_SEAT) return {
+    async onPayload(payload, model) {
+      const changed = await onPayload?.(payload, model);
+      const body = (changed === undefined ? payload : changed) as { model?: string; reasoning?: { effort?: string } };
+      const effort = process.env.QQ_PI_EFFORT;
+      if ((effort !== "high" && effort !== "xhigh") || body?.model !== "gpt-6.3-astra" || body.reasoning?.effort !== effort)
+        throw Error("Pi: shared project effort or model changed. Stopped before sending.");
+      return changed;
+    },
+  };
   if (!project || process.env.QQ_PI_PROJECT_NAME || !onPayload) return {};
   return {
     async onPayload(payload, model) {
@@ -138,7 +150,7 @@ function requestHooks(route: Route, options?: StreamOptions): Pick<StreamOptions
   };
 }
 
-async function routed<T extends StreamOptions>(baseUrl: string, options?: T, peek = false) {
+async function routed<T extends StreamOptions>(baseUrl: string, options?: T, peek = false, shared?: (id?:string) => boolean) {
   if (baseUrl !== endpoint) throw new Error(unavailable);
   const access = (await lookup(peek ? "peek" : "request", options?.signal))!;
   const route: Route = {};
@@ -162,6 +174,9 @@ async function routed<T extends StreamOptions>(baseUrl: string, options?: T, pee
         headers.set("x-codex-turn-metadata", metadata);
       }
       try { route.measure?.(headers); } catch { /* observations only */ }
+      // Recheck after all hooks and credential waits, including a 401 retry.
+      if (shared && !shared(options?.sessionId))
+        throw Error("Pi: shared project binding changed. Stopped before sending.");
       return globalThis.fetch(url, { ...init, headers, redirect: "error" });
     };
     const response = await send(access);
@@ -184,6 +199,16 @@ export default function codexRoute(pi: ExtensionAPI) {
   const streams: ProviderStreams = builtin;
   const dir = pilotDirectory();
   const observe = dir ? precompute(pi, dir) : undefined;
+  let current: ((id?:string) => boolean) | undefined;
+  const shared = process.env.QQ_PI_SHARED_SEAT ? (id?:string) => current?.(id) === true : undefined;
+  if (shared) {
+    pi.on("session_start", async (_, ctx) => {
+      const { trustedWorkspace } = await import("./execution.ts");
+      current = id => (id === undefined || id === ctx.sessionManager.getSessionId()) &&
+        trustedWorkspace(ctx.cwd, ctx.sessionManager.getSessionFile(), true);
+    });
+    pi.on("session_shutdown", () => { current = undefined; });
+  }
   pi.registerProvider({
     ...builtin,
     auth: {
@@ -203,7 +228,7 @@ export default function codexRoute(pi: ExtensionAPI) {
       },
     },
     stream(model, context, options) {
-      return lazyStream(model, async () => streams.stream(model, context, await routed(model.baseUrl, options)), undefined, options?.signal);
+      return lazyStream(model, async () => streams.stream(model, context, await routed(model.baseUrl, options, false, shared)), undefined, options?.signal);
     },
     streamSimple(model, context, options) {
       const probe = observe?.(options?.signal);
@@ -213,7 +238,7 @@ export default function codexRoute(pi: ExtensionAPI) {
         const peek = model.baseUrl === "qq-no-refresh:" + endpoint;
         if (peek !== !!probe?.peek) throw new Error(unavailable);
         const target = peek ? {...model, baseUrl: endpoint} : model;
-        return streams.streamSimple(target, context, await routed(target.baseUrl, options, peek));
+        return streams.streamSimple(target, context, await routed(target.baseUrl, options, peek, shared));
       }, undefined, options?.signal);
       const finish = probe?.finish;
       if (finish) void stream.result().then(result => finish(result.stopReason === "stop"), () => finish(false));
