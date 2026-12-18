@@ -11,12 +11,12 @@ ln -s "$mods" "$area/node_modules"
 cp "$(dirname "$0")"/{test-fork,test-handoff}.mjs "$area"
 mkdir "$area/fork"
 cp "$(dirname "$0")"/{codex-route,precompute}.ts "$area/fork"
-if [[ ${1:-} == programme ]]; then
+if [[ ${1:-} == work || ${1:-} == programme ]]; then
   # Already inside a job. Only this fixture can start the real local reader.
   root="$area/fork/projects/qq-workflows"
   mkdir -p "$root"/{.git,tools/pi,skills/t3-openspec-architect/scripts} "$area/fork"/{.git,.local/bin}
   cp "$area/change_record.py" "$root/tools"
-  cp "$(dirname "$0")"/rundown.py "$root/tools/pi"
+  cp "$(dirname "$0")"/{rundown.py,PROFILE.md} "$root/tools/pi"
   cp "$(dirname "$0")"/../../skills/t3-openspec-architect/scripts/work_programme.py "$root/skills/t3-openspec-architect/scripts"
   cd "$area/fork"
   cat > .local/bin/qq-job <<'SH'
