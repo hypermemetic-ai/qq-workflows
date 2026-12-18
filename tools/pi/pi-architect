@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 HOME = Path.home()
 T3 = Path(os.environ.get("T3CODE_HOME") or HOME / ".t3")
 BASE = HOME / ".local/share/qq-workflows/pi"
-PI = BASE / "runtime/1.10.0/node_modules/.bin/pi"
+MODULES = BASE / "runtime/1.10.0/node_modules"
 PROVIDER, MODEL = "openai-codex", "gpt-6.3-astra"
 # Only a separately configured provider can enter the project pilot. The
 # existing registration, paths and in-flight Workflows grants stay unchanged.
@@ -331,4 +331,14 @@ if __name__ == "__main__":
             and not auth.is_symlink() and (not auth.exists() or auth.read_bytes().strip() == b"{}"),
             "routed profile must have no provider or credential overrides.")
     os.environ["PI_CODING_AGENT_DIR"] = str(profile)
-    os.execv(PI, [str(PI), *build(sys.argv[1:])])
+    args = build(sys.argv[1:])
+    if os.name == 'nt':
+        # Discovery only. Windows needs the package entry, not npm's shell shim.
+        require(args == ['--version'] or '--no-session' in args, 'Windows sessions are not supported.')
+        nodes = (Path(d) / 'node.exe' for d in os.get_exec_path() if Path(d).is_absolute())
+        node = next((p for p in nodes if p.is_file()), None)
+        require(node, 'missing node.exe on PATH.')
+        cli = MODULES / '@earendil-works/pi-coding-agent/dist/bundle/cli.js'
+        sys.exit(subprocess.run([node, cli, *args]).returncode)
+    pi = MODULES / '.bin/pi'
+    os.execv(pi, [str(pi), *args])
