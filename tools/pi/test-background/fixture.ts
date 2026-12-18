@@ -1,5 +1,6 @@
 // Offline provider for an actual Pi RPC pair. Reads no credentials or user data.
 import { createAssistantMessageEventStream, getCurrentTools, getCurrentSystemPrompt } from "@earendil-works/pi-ai";
+import { serializeConversation } from "@earendil-works/pi-coding-agent";
 import { appendFileSync, existsSync, watch } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { compactionProbe } from "./compaction.ts";
@@ -13,6 +14,7 @@ const log = (...a) => appendFileSync(`${root}/events`, JSON.stringify([tid, ...a
 const text = (value) => ({ type: "text", text: value });
 const call = (name, args) => ({ type: "toolCall", id: randomUUID(), name, arguments: args });
 const compact = process.env.QQ_PI_TEST_COMPACT;
+const checkpoint = process.env.QQ_PI_TEST_CHECKPOINT;
 const focus = compact ? "Use the second source." : "Trace how Pi labels corrections";
 const longTask = focus + " while the worker inherits a long conversation";
 const limits = "Private fixture: check source 27.\nKeep the example intact.";
@@ -44,7 +46,7 @@ async function gate(signal, prefix = "go-") {
   log("released");
 }
 log("runtime", process.pid);
-let request,
+let request, checkpointReader,
   probe,
   corrected = false,
   replay = false,
@@ -404,10 +406,43 @@ async function answer(messages, signal) {
     instruction: "Reviewed intervening input and checked trace.",
   });
 }
+// Exercise native threshold cuts with actual requests; only the model and
+// its token readings are scripted. Hold the first shared summary for waiters.
+async function checkpointAnswer(messages, signal, usage) {
+  const value = body(messages.filter(m => m.role !== 'system').at(-1));
+  if (!child) {
+    const fork = /PART-([A-E]+)/.exec(value);
+    if (fork) return [...fork[1]].map(id => call('execute', {task:`Inspect ${id}`, constraints:'read-only'}));
+    if (value === 'CHANGE' || value === 'STOP') {
+      const job = messages.findLast(m => m.details?.status === 'dispatched');
+      return call('manage_execution', {request:job.details.request, action:value === 'CHANGE' ? 'steer' : 'cancel',
+        instruction:'Private correction E.'});
+    }
+    return text('Recorded');
+  }
+  const job = body(messages.find(m => m.role === 'user' && body(m).startsWith('[Architect] Assignment: Inspect ')))
+    .split('Inspect ')[1][0];
+  if (!turns++) {
+    checkpointReader = job;
+    log('reader',job);
+    await gate(signal);
+  }
+  if (checkpoint === 'early' && job === 'B' && turns === 2) return text('Finished before cut');
+  // The next read and result stay recent. Everything visible before them
+  // must enter this reader's first summary exactly once, in this order.
+  if (turns === 3) log('expected',serializeConversation(messages));
+  if (turns === 3 || turns === 5) {
+    usage.input = 9000;
+    usage.totalTokens = 9001;
+  }
+  return turns < 6 ? call('read',{path:'large'}) : text('Finished ' + job);
+}
+
 export default function fixture(pi) {
   let routeCase;
   if (child && process.env.QQ_PI_TEST_COMPACT) probe = compactionProbe(pi, log, body);
-  const wire = process.env.QQ_PI_TEST_PARALLEL ? compactionProbe(pi, log, body).wire : undefined;
+  const wire = process.env.QQ_PI_TEST_PARALLEL || checkpoint ? compactionProbe(pi, log, body).wire : undefined;
+  if (checkpoint && child) pi.on('session_before_compact', ({preparation:p}) => log('boundary',p.settings.keepRecentTokens));
   pi.on("turn_end", async (e, ctx) => {
     if (child && e.message.stopReason === "stop" && existsSync(root + "/hold-receipt")) {
       log("receipt");
@@ -496,16 +531,32 @@ export default function fixture(pi) {
           content: [],
         };
         try {
-          const summary = probe?.observe(ctx.messages, m.usage);
+          let summary = probe?.observe(ctx.messages, m.usage);
+          if (checkpoint) {
+            const users = ctx.messages.filter(m => m.role === 'user').map(body);
+            if (users.length === 1 && /^(<conversation>|# Conversation)/.test(users[0])) {
+              const common = !checkpoint.endsWith('native') && !['tiny','early'].includes(checkpoint) && users[0].includes('PART-A') &&
+                (checkpoint === 'stagger' ? users[0].includes('PART-B') && !users[0].includes('PART-C') :
+                  !users[0].includes('PART-B') && (['race','close'].includes(checkpoint) || checkpointReader === 'B')) &&
+                !users[0].includes('[Architect]') && !users[0].includes('LOCAL-FACT');
+              summary = common ? 'Shared checkpoint.' : users[0].includes('PART-A') ? 'Ordinary history.' : 'Local checkpoint.';
+            }
+          }
           const capture = wire ?? probe?.wire;
           const payload = capture ? await capture(model, ctx, options, !!summary) : await options.onPayload?.({ model: model.id }, model);
-          if (wire) log("tier",payload.model,payload.reasoning.effort,payload.service_tier ?? "default");
+          if (wire && !checkpoint) log("tier",payload.model,payload.reasoning.effort,payload.service_tier ?? "default");
           check(
             (wire || payload?.service_tier === undefined) && process.env.QQ_PI_PRIORITY === undefined &&
               (summary || options.reasoning === process.env.QQ_PI_EFFORT),
           );
           stream.push({ type: "start", partial: m });
-          const q = summary ? text(summary) : await answer(ctx.messages, options.signal);
+          if (checkpoint && summary === 'Shared checkpoint.') {
+            log('producing');
+            await gate(options.signal, 'publish-');
+            if (checkpoint === 'fail') throw Error('synthetic failure');
+          }
+          const q = summary ? text(summary) : checkpoint ? await checkpointAnswer(ctx.messages, options.signal, m.usage)
+            : await answer(ctx.messages, options.signal);
           m.content.push(...(Array.isArray(q) ? q : [q]));
           if (m.content[0].type === "toolCall") {
             m.stopReason = "toolUse";

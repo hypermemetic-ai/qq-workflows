@@ -16,7 +16,7 @@ export function compactionProbe(pi, log, body) {
   let cancelled = false, cuts = 0, prompts = 0;
   let prefix = [];
   pi.on("session_before_compact", () => {
-    if (!cancelled) {
+    if (!cancelled && !process.env.QQ_PI_TEST_CHECKPOINT) {
       cancelled = true;
       log("compact", "cancelled");
       return { cancel: true };
@@ -40,7 +40,9 @@ export function compactionProbe(pi, log, body) {
       }).result();
       assert.ok(payload, result.errorMessage);
       const items = payload.input.map(m => [m.role || m.type, m.content ? body(m) : m.output || m.name]);
-      appendFileSync(`${process.env.HOME}/wire`, JSON.stringify([cuts, summary, items]) + "\n");
+      const row = [cuts, summary, items];
+      if (process.env.QQ_PI_TEST_CHECKPOINT) row.push(process.env.QQ_PI_REQUEST);
+      appendFileSync(`${process.env.HOME}/wire`, JSON.stringify(row) + "\n");
       return payload;
     },
     more: () => {

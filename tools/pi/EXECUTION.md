@@ -221,6 +221,27 @@ checkpoint starts the next prefix. The worker restores the exact assignment
 and applied corrections that left the retained tail. The signed snapshot
 and full trace stay available for audit.
 
+Overlapping readers can share one inherited checkpoint. At startup they
+advertise only signed prefix hashes, positions and size estimates. At the
+first automatic cut, consider active siblings from the same parent branch,
+project, agent, model and effort. A branch change, parent edit or compaction,
+restart or existing plan starts a new group. Score complete tool exchanges
+only: Pi's serialized characters / 4 (rounded up) × (readers sharing that
+exact prefix − 1). Take the maximum, preferring the later boundary then the
+smaller hash on a tie. Require at least Pi's effective `keepRecentTokens`
+in projected savings. A shorter outlier can take an ordinary cut.
+
+Only a reader needing that prefix can claim the plan. It summarizes just
+that history with Pi's summarizer on the registered route. Peers verify the
+plan, settings, producer and signed result. The result is kept verbatim as
+Pi's history summary; its split-turn request gets the ordered unshared
+suffix and older local work. The local cut, recent messages and subsequent
+compactions stay native. No shared assignment, correction or worker tool
+result. Manual cuts, incompatible inputs, failure, revocation or timeout
+(one default HTTP idle budget) leave ordinary compaction available. A
+reader may finish without needing a cut, so projected savings aren't assured.
+The extra producer request has a separate `shared-compaction` usage entry.
+
 This trades a fresh summary request and cache rebuild at the cut for a
 stable, smaller prefix afterwards. Cache hits depend on the provider.
 Pi still needs enough local work to choose a cut. This cannot rescue an
@@ -303,6 +324,14 @@ serializer: five readers and the reviewer, an owner side question, targeted
 control, a staggered fork, out-of-order acceptance and publication refusal.
 It also toggles the real family preference in its disposable home and checks
 serialized tiers for the architect, running workers and a later worker.
+
+With `--checkpoint MODE`, compare `race` with `race-native` (five simultaneous
+readers) and `stagger` with `native` (reverse order, short outlier, private
+correction). The native controls withhold the optional prefix list. `close`,
+`tiny`, `early`, `cancel` and `fail` cover nearby boundaries, the floor,
+early completion and producer loss. Check the exact ordered inputs to the
+first cut against each pre-cut request, then a second local cut. These are
+scripted responses, not a measure of summary quality or latency.
 
 `--compact` reruns the history case with a long inherited conversation and
 a synthetic token meter. The fixture cancels the first cut, then lets Pi

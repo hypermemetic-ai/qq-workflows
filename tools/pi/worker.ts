@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ExtensionAPI, ExtensionContext, SessionManager } from "@earendil-works/pi-coding-agent";
 import { reporter, reporting, reportTools } from "./report.ts";
+import { joinWave } from "./checkpoint.ts";
 import { createTrace, currentRules, direction, directionRule, filterRetired, guardedBash, ordinary, familyPayload, summary } from "./execution.ts";
 import {
   Handoff,
@@ -51,7 +52,7 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
   const failures: string[] = [];
   const store = new Handoff(request);
   let grant: Grant, snapshot: Snapshot, trace: SessionManager;
-  let staged: Receipt["staged"];
+  let staged: Receipt["staged"], share: ReturnType<typeof joinWave> | undefined;
   let revision = 0,
     checked = false,
     denied = false,
@@ -125,6 +126,7 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
         trace.appendCustomEntry("qq.execution", grant);
         if (grant.inspection) {
           requireOk(grant.presentation && !grant.inbox && !snapshot.cleanBase);
+          try { share = joinWave(store, snapshot, ctx, projectGuidance); } catch { /* old parent or unavailable cache */ }
           tools = new Set([...tools].filter(t => ["read", "ls", "grep", "find"].includes(t)));
         } else if (grant.inbox) {
           issue = reporter(pi, snapshot, grant, trace.getSessionId());
@@ -181,6 +183,10 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
       preparation.messagesToSummarize = [...structuredClone(snapshot.history), ...preparation.messagesToSummarize];
   });
   filterRetired(pi); // after adding inherited history to native compaction
+  pi.on("session_before_compact", async (event, ctx) => {
+    if (!share) return;
+    try { await share(pi, event, ctx, () => authorized(ctx)); } catch { /* retain the complete native input */ }
+  });
   pi.on("context", ({ messages }) => {
     // A resumed process cannot reclaim a worker. Don't replay its raw
     // journal as owner input alongside the denial.
