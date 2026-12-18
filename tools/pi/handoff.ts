@@ -53,6 +53,7 @@ export type Snapshot = Pick<ReturnType<typeof project>, "history"> &
     inbox?: Inbox;
     outcome: string;
     system: string;
+    fork?: import("./fork.ts").Prefix; // Signed wire witness, never authority.
     audio?: "wav-v1"; // Parent understands, verifies and retires private audio.
     cleanBase?: { base: string; authorization: string };
   };

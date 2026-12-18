@@ -82,7 +82,7 @@ class Rundown(unittest.TestCase):
             ('old',?,?,'user','2026-12-17T18:31:06Z',?)''',(run,msg,json.dumps(opener)))
 
     def job(self, n, owner, status='completed', revoke=False, project=rd.PROJECT, title='PRIVATE TITLE',
-            revision=0, key=None, parent='native', parent_file='old-file', raw_child=None, **refs):
+            revision=0, key=None, parent='native', parent_file='old-file', raw_child=None, shared=False, **refs):
         key = key or str(uuid4())
         folder = rd.PI/'requests'/key
         folder.mkdir(parents=True)
@@ -104,6 +104,8 @@ class Rundown(unittest.TestCase):
         if raw_child:
             session, journal = raw_child
             sign('claim',dict(session=session,thread=key))
+            if shared:
+                sign('prefix',dict(v=1,session=session))
             self.db.execute('''INSERT INTO orchestration_v2_projection_provider_threads VALUES
                 (?,'sub','pi','piWorkflows',NULL,?)''',(key,json.dumps(dict(
                     nativeThreadRef=dict(nativeId=journal,strength='strong')))))
@@ -347,7 +349,7 @@ class Rundown(unittest.TestCase):
         invalid = journal(response(-1),response(0))
         for n,child in enumerate((first,failed,invalid,first),1):
             self.turn(n)
-            job = self.job(n,n,parent=parent,parent_file=path,raw_child=child)
+            job = self.job(n,n,parent=parent,parent_file=path,raw_child=child,shared=n == 4)
         self.db.execute('''UPDATE orchestration_v2_projection_provider_turns
             SET payload_json=json_set(payload_json,'$.nativeThreadRef.nativeId',?)''',(path,))
         self.assertNotIn('Cache ·',rd.report(self.db))  # another actor
@@ -359,6 +361,9 @@ class Rundown(unittest.TestCase):
             self.assertIn('parent: 1/1 · median read 40 · 40/50',view)
             detail = rd.report(self.db,job['request'])
             self.assertIn('later: 1/1 · median read 90 · 90/100',detail)
+            self.assertIn('Shared prefix prepared: 1. Not proof of cache reuse.',detail)
+            (rd.PI/'requests'/job['request']/'prefix').write_bytes(b'forged')
+            self.assertNotIn('Shared prefix prepared:',rd.report(self.db,job['request']))
             self.assertNotIn('failed/retry',detail)
             for marker in ('invalid 1','failed/retry 2','unavailable 1','zero may be unreported'):
                 self.assertIn(marker,view)

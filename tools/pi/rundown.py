@@ -270,6 +270,7 @@ def cache_report(items):
     if not grants:
         return []
     groups, skipped, seen = defaultdict(list), Counter(), set()
+    shared = 0
     for item in [None, *grants]:
         try:
             if item is None:
@@ -282,6 +283,11 @@ def cache_report(items):
                         and re.fullmatch(UUID, session), 'Wrong claim')
                 samples = cache_sample(Path(item['journal']), session)
                 seen.add(session)
+                try:
+                    if signed(PI/'requests'/g['request'], 'prefix') == {'v':1, 'session':session}:
+                        shared += 1
+                except (OSError, ValueError, TypeError):
+                    pass
         except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
             skipped['unavailable'] += 1
             continue
@@ -295,6 +301,8 @@ def cache_report(items):
                 groups[name].append((read, prompt))
     lines = [f'Cache · this Pi session, Astra, workers: {len(grants)} (first 2 MiB each), parent tail 2 MiB. '
              'Positive/valid replies; zero may be unreported. No source attribution.']
+    if shared:
+        lines.append(f'Shared prefix prepared: {shared}. Not proof of cache reuse.')
     for name in ('first','later','after cut','parent'):
         if group := groups[name]:
             reads, prompts = zip(*group)
