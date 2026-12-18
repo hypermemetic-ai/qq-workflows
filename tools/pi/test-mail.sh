@@ -8,7 +8,9 @@ mods=$(realpath "${QQ_PI_RUNTIME:-$HOME/.local/share/qq-workflows/pi/runtime/1.1
 cp "$(dirname "$0")"/{mail,execution,t3-controls,controls,background,handoff,audio,worker,checkpoint,report}.ts "$(dirname "$0")"/test-mail.mjs "$area"
 cd "$area"
 ln -s "$mods" node_modules
-mkdir -p projects/qq-workflows/.git .t3/{caches,userdata} .local/share/qq-workflows/pi/mail
+mkdir -p projects/{qq-workflows,alpha,beta}/.git .t3/{caches,userdata,workflow-support}
+# Each launcher binds a different immutable project profile at module load.
+for project in alpha beta; do mkdir "$project"; cp ./*.ts "$project"; done
 run() {
   env -i HOME="$area" PATH="$PATH" TMPDIR="$area" PI_OFFLINE=1 PI_CODING_AGENT_DIR="$area/agent" \
     node --permission --allow-fs-read="$area" --allow-fs-read="$mods" --allow-fs-write="$area" test-mail.mjs "$1"

@@ -118,8 +118,9 @@ with `--no-approve`, so the pilot disables it. Register required excerpts
 explicitly. The lead can look up owner approval and, for an OpenSpec tree,
 the vendored skills by name. A signed worker loads its own shared passages,
 not the lead's private instructions or raw skill and history tool exchanges.
-No local Pi packages, Workflows private history, issue reports or messaging.
-One execution at a time.
+No local Pi packages, Workflows private history or issue reports. Registered
+leads get [private Pi messages](EXECUTION.md#private-messages), not general
+T3 messaging. One execution at a time.
 
 ### Reversible handoff rehearsal
 
