@@ -330,10 +330,6 @@ def report(db, ref=''):
     installed = git('rev-parse','HEAD')
     clean = not git('diff','--no-ext-diff','--name-only','HEAD','--','tools/pi')
     lines.append(f"Installed checkout {installed[:12]} · tracked Pi files {'match' if clean else 'differ'}; runtime activation unknown.")
-    try:
-        (PI/'mail/peers.json').lstat()
-    except FileNotFoundError:
-        lines.append('No live mail enrollment file.')
     if not ref:
         # Keep attempt titles separate from owner groups, especially for context-only links.
         # Reserve space for all references under the controls.ts 16K output guard.

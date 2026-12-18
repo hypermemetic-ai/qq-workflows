@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { chmodSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { zstdDecompressSync } from "node:zlib";
 import { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager, VERSION } from "@earendil-works/pi-coding-agent";
 import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
-import { Handoff, instance, model } from "./handoff.ts";
-import { enrolled } from "./mail.ts";
-import primary, { bindMail } from "./t3-controls.ts";
+import { Handoff, hash, model } from "./handoff.ts";
+import { mailbox } from "./mail.ts";
+import * as workflows from "./t3-controls.ts";
 import { currentOwner } from "./execution.ts";
 
 assert.equal(VERSION, "1.10.0");
@@ -15,16 +15,24 @@ for (const permission of ["net", "child", "addons"]) assert.equal(process.permis
 const home = process.cwd(), cwd = home + "/projects/qq-workflows", phase = process.argv[2];
 assert.equal(home, process.env.HOME);
 process.chdir(cwd);
-const base = home + "/.local/share/qq-workflows/pi", peers = base + "/mail/peers.json", path = base + "/mail/inbox.sqlite";
-const json = JSON.stringify, save = list => writeFileSync(peers, json(list), {mode:0o600});
-const [a,b,c] = [1,2,3].map(n => `00000000-1111-2222-3333-00000000000${n}`);
+const base = home + "/.local/share/qq-workflows/pi", path = base + "/mail/inbox.sqlite";
+const json = JSON.stringify, environmentId = "local", projectId = "f222c9ae-9138-4e9e-aed8-ac655b6ee144";
+const entries = ["alpha","qq-workflows","beta"].map((name,i)=>{
+  const threadId = `00000000-1111-2222-3333-00000000000${i}`;
+  const pid = i===1 ? projectId : name+"-id", root=home+"/projects/"+name;
+  const profile = i===1 ? base : base+"/projects/"+hash(pid);
+  return {name,threadId,projectId:pid,root,profile,instance:i===1?"piWorkflows":"piProject-"+name,
+    address:"pi1:"+hash(json([environmentId,pid,threadId]))};
+});
+const [A,B,C] = entries, [a,b,c] = entries.map(p=>p.address);
 const question = {action:"request", to:b, key:"first", body:"QUESTION_CANARY"};
 const legacy = "00000000-1111-2222-3333-000000000009";
 const signal = new AbortController().signal;
 function actor(binding, ctx = {signal, hasPendingMessages:()=>false}) {
   let tool;
   const hooks = {};
-  enrolled(binding)({on:(k,f)=>hooks[k]=f, registerTool:t=>tool=t});
+  mailbox(binding)({on:(k,f)=>hooks[k]=f, registerTool:t=>tool=t});
+  assert.equal(tool.label,"message");
   const call = async (args, live = ctx) => {
     const id = "call_"+randomUUID();
     const message = {role:"assistant", content:[{type:"toolCall", name:"message", id, arguments:args}]};
@@ -39,10 +47,16 @@ function actor(binding, ctx = {signal, hasPendingMessages:()=>false}) {
 // No host DB, runs or provider. Terminate at the real SQL commit, without
 // returning to the tool caller, closing the handle or running finally blocks.
 if (phase === "before" || phase === "after") {
-  save([{address:a},{address:b}]);
-  const sender = actor(list=>{assert.deepEqual(list,[{address:a},{address:b}]);return a;});
+  const sender = actor(()=>({me:a,peers:[{name:B.name,address:b}]}));
   if (phase === "before") {
-    // Existing file, including its old expression index. Match the enrolled
+    assert.ok(!existsSync(base+"/mail"));
+    assert.match(await sender.call(question),/^Sent /);
+    assert.equal(statSync(base+"/mail").mode & 0o777,0o700);
+    assert.equal(statSync(path).mode & 0o777,0o600);
+    chmodSync(base+"/mail",0o755); await assert.rejects(sender.call(question)); chmodSync(base+"/mail",0o700);
+    chmodSync(path,0o644); await assert.rejects(sender.call(question)); chmodSync(path,0o600);
+    unlinkSync(path);
+    // Existing file, including its old expression index. Match the registered
     // addresses deliberately: matching IDs do not prove the old protocol.
     const db = new DatabaseSync(path);
     db.exec(`CREATE TABLE mail(
@@ -85,38 +99,51 @@ assert.equal(first.receivedCall,null);
 const ref = first.id;
 const provider = "openai-codex", id = "gpt-6.3-astra", api = "openai-codex-responses";
 const data = home+"/.t3/userdata", ext = home+"/.t3/caches/pi-t3-mcp-extension.ts";
-const projectId = "fixture", environmentId = "local", threads = "orchestration_v2_projection_";
-const entries = [a,b,c].map(address=>({address,threadId:address.replace(/^0/,"1"),projectId,environmentId}));
-const [A,B,C] = entries;
-const manager = () => SessionManager.create(cwd,home+"/sessions");
-const sessions = new Map(entries.map(p=>[p,manager()]));
+const threads = "orchestration_v2_projection_";
+const manager = (p=B, options) => SessionManager.create(p.root,p===B?home+"/sessions":p.profile+"/sessions/"+hash(p.threadId),options);
+const sessions = new Map(entries.map(p=>[p,manager(p)]));
 if (phase === "intake") writeFileSync(home+"/recipient",sessions.get(B).getSessionFile());
 else sessions.set(B,SessionManager.open(readFileSync(home+"/recipient","utf8")));
 const env = process.env;
-Object.assign(env, {T3CODE_THREAD_ID:B.threadId,T3_PI_MCP_EXTENSION_PATH:ext,T3_PI_RUNTIME_MODE:"full-access",
-  QQ_PI_PROJECT_ID:projectId,QQ_PI_WORKSPACE:"1",QQ_PI_MAIL:"1"});
+Object.assign(env,{T3_PI_MCP_EXTENSION_PATH:ext,T3_PI_RUNTIME_MODE:"full-access",QQ_PI_WORKSPACE:"1",QQ_PI_EFFORT:"xhigh"});
+function select(p) {
+  process.chdir(p.root);
+  Object.assign(env,{T3CODE_THREAD_ID:p.threadId,QQ_PI_PROJECT_ID:p.projectId,PI_CODING_AGENT_DIR:p.profile+"/routed"});
+  if(p!==B) Object.assign(env,{QQ_PI_PROJECT_NAME:p.name,QQ_PI_REVIEW:"1",QQ_PI_SEAT:"lead guidance",QQ_PI_PROJECT_PIN:"a".repeat(64)});
+  else for(const k of ["QQ_PI_PROJECT_NAME","QQ_PI_REVIEW","QQ_PI_SEAT","QQ_PI_PROJECT_PIN"]) delete env[k];
+}
+B.adapter=workflows;
+for (const p of [A,C]) { select(p); p.adapter=await import(`./${p.name}/t3-controls.ts`); }
 writeFileSync(data+"/environment-id",environmentId);
-save(entries);
+const registry=home+"/.t3/workflow-support/registry.json";
+const record = {environmentId,inbox:{environmentId,threadId:B.threadId},
+  seats:{[A.threadId]:[{draftCheck:true}],[C.threadId]:[{draftCheck:true}]},
+  architectProfile:{projectAdvisors:{scratchProject:"scratch",passages:[{}]},
+    piProjects:Object.fromEntries([A,C].map(({threadId,name,projectId})=>[threadId,{name,projectId}]))}};
+const save=(value=record)=>writeFileSync(registry,json(value),{mode:0o600});
+save();
 // Only the host adapter sees these synthetic rows. No event, attempt, Stop,
 // tool evidence or run tables in the authorization fixture.
 const host = new DatabaseSync(data+"/statev2.sqlite");
 const table = (name,fields) => host.exec(`DROP TABLE IF EXISTS ${threads+name}; CREATE TABLE ${threads+name}(${fields})`);
-table("threads","thread_id,project_id,provider_instance_id,runtime_mode,deleted_at,archived_at,payload_json");
+host.exec("DROP TABLE IF EXISTS projection_projects; CREATE TABLE projection_projects(project_id,workspace_root,deleted_at,archived_at)");
+for(const p of entries) host.prepare("INSERT INTO projection_projects VALUES(?,?,NULL,NULL)").run(p.projectId,p.root);
+table("threads","thread_id,project_id,provider_instance_id,runtime_mode,deleted_at,archived_at,payload_json,active_provider_thread_id");
 table("provider_threads","thread_id,provider_thread_id,driver,owner_node_id,provider_instance_id,payload_json");
 table("subagents","child_thread_id");
 function bind(p, manager = sessions.get(p), extra = {}) {
-  const tid = p.threadId, activeProviderThreadId = randomUUID();
+  const {threadId:tid,projectId,instance} = p, activeProviderThreadId = randomUUID();
   host.prepare(`DELETE FROM ${threads}threads WHERE thread_id=?`).run(tid);
-  host.prepare(`INSERT INTO ${threads}threads VALUES(?,?,?,'full-access',NULL,NULL,?)`).run(tid,projectId,instance,
-    json({id:tid,projectId,activeProviderThreadId,modelSelection:{instanceId:instance,model},...extra}));
+  host.prepare(`INSERT INTO ${threads}threads VALUES(?,?,?,'full-access',NULL,NULL,?,?)`).run(tid,projectId,instance,
+    json({id:tid,projectId,activeProviderThreadId,modelSelection:{instanceId:instance,model,options:[{id:"thinking",value:"xhigh"}]},...extra}),activeProviderThreadId);
   host.prepare(`INSERT INTO ${threads}provider_threads VALUES(?,?,'pi',NULL,?,?)`).run(tid,activeProviderThreadId,instance,
-    json({nativeThreadRef:{strength:"strong",nativeId:manager.getSessionFile()}}));
+    json({nativeThreadRef:{driver:"pi",strength:"strong",nativeId:manager.getSessionFile()}}));
 }
 for (const p of entries) bind(p);
-const context = sessionManager => ({mode:"rpc",sessionManager,signal,hasPendingMessages:()=>false,cwd,
+const context = sessionManager => ({mode:"rpc",sessionManager,signal,hasPendingMessages:()=>false,cwd:sessionManager.getHeader().cwd,
   model:{provider,id,api},thinkingLevel:"xhigh"});
 const ctx = p => context(sessions.get(p));
-const as = p => {env.T3CODE_THREAD_ID=p.threadId; return actor(bindMail,ctx(p));};
+const as = p => {select(p); return actor(p.adapter.bindMail,ctx(p));};
 const duplicate = async () => {
   const sender = as(A);
   assert.equal(await sender.call(question),`Already sent ${ref}.`);
@@ -130,14 +157,18 @@ if (phase === "intake") {
   await assert.rejects(as(A).call({action:"reissue",ref}));
   const recipient = as(B);
   for (const action of ["ack","reply"]) await assert.rejects(recipient.call({action,ref,...(action==="reply"&&{body:"no"})}));
-  const fresh = (isError=false) => recipient.hooks.message_end({message:{role:"toolResult",toolCallId:"call_ok",
-    isError,content:[{type:"text",text:"ok"}]}},ctx(B));
+  const owner = (extra={}) => recipient.hooks.message_end({message:{role:"user",content:"owner",...extra}},ctx(B));
+  const fresh = (isError=false) => {
+    owner();
+    recipient.hooks.message_end({message:{role:"toolResult",toolCallId:"call_ok",isError,content:[{type:"text",text:"ok"}]}},ctx(B));
+  };
   const payload = {model:id,prompt_cache_key:sessions.get(B).getSessionId(),store:false,
     input:[{type:"function_call_output",call_id:"call_ok",output:"ok"}]};
   const offer = (p=payload,live=ctx(B)) => recipient.hooks.before_provider_request({payload:p},live);
   assert.equal(offer(),undefined);
   for (const bad of [{store:true},{prompt_cache_key:"stale"},{input:[{role:"user",content:"owner"}]},
     {input:[{type:"function_call_output",call_id:"other",output:"ok"}]},
+    {input:[{type:"function_call_output",output:[{type:"input_audio"}]},...payload.input]},
     {input:[{type:"function_call_output",call_id:"call_ok",output:"changed"}]}]) {
     fresh(); assert.equal(offer({...payload,...bad}),undefined); assert.equal(offer(),undefined);
   }
@@ -147,35 +178,57 @@ if (phase === "intake") {
   fresh(true); assert.equal(offer(),undefined);
   fresh(); recipient.hooks.agent_end(); assert.equal(offer(),undefined);
   fresh(); bind(B,manager()); assert.equal(offer(),undefined); bind(B);
+  const prompt={...payload,input:[{role:"user",content:[{type:"input_text",text:"owner"}]}]};
+  for (const extra of [{qqOwnerHold:true},{qqDelivery:{}},{content:[{type:"image"}]}]) {
+    owner(extra); assert.equal(offer(prompt),undefined);
+  }
+  for (const wrong of [{prompt_cache_key:null},{store:true},{input:[{role:"user",content:[{type:"input_text",text:"summary"}]}]},
+    {input:[{role:"user",content:[{type:"input_audio"}]}]}]) {
+    owner(); assert.equal(offer({...prompt,...wrong}),undefined); assert.equal(offer(prompt),undefined);
+  }
+  owner(); assert.equal(offer(prompt,{...ctx(B),signal:AbortSignal.abort()}),undefined);
+  owner(); recipient.hooks.input(); assert.equal(offer(prompt),undefined);
   assert.equal(rows()[0].boundary,null);
   console.log("Pre-commit crash rolled back; post-commit crash survived, duplicate/conflict and inappropriate boundaries checked.");
 } else {
   assert.ok(first.boundary && !first.receivedCall && !first.reply);
   const sender = as(A), bad = {...question,key:"blocked"};
-  for (const list of [[A.threadId,B.threadId], [A,B.threadId], [B,C], [A], [A,{...B,address:a}], [A,{...B,threadId:A.threadId}],
-    [A,{...B,projectId:"other"}], [A,{...B,environmentId:"other"}], [A,{...B,address:B.threadId}]]) {
-    save(list); await assert.rejects(sender.call(bad));
+  for (const change of [r=>delete r.seats[A.threadId],r=>delete r.architectProfile.piProjects[A.threadId],
+    r=>r.architectProfile.excludedProjects=[A.projectId],r=>r.architectProfile.projectAdvisors.scratchProject=A.projectId,
+    r=>r.architectProfile.piProjects[A.threadId].name="forged",r=>r.architectProfile.piProjects[A.threadId].projectId="wrong",
+    r=>r.inbox.threadId=randomUUID(),r=>r.inbox.environmentId="foreign",r=>r.environmentId="foreign"]) {
+    const copy=structuredClone(record); change(copy); save(copy); await assert.rejects(sender.call(bad));
   }
-  save(entries); chmodSync(peers,0o644); await assert.rejects(sender.call(bad)); chmodSync(peers,0o600);
-  for (const [key,value] of Object.entries({QQ_PI_MAIL:"0",QQ_PI_REQUEST:"child",T3CODE_THREAD_ID:C.threadId,
+  save(); chmodSync(registry,0o644); await assert.rejects(sender.call(bad)); chmodSync(registry,0o600);
+  for (const [key,value] of Object.entries({QQ_PI_REVIEW:"",QQ_PI_REQUEST:"child",T3CODE_THREAD_ID:C.threadId,
       T3CODE_HOME:"other",QQ_PI_PROJECT_ID:"foreign"})) {
     const saved=env[key]; env[key]=value; await assert.rejects(sender.call(bad));
     if(saved===undefined) delete env[key]; else env[key]=saved;
   }
   for (const extra of [{forkedFrom:{}},{lineage:{relationshipToParent:"subagent"}},{delegatedFrom:"child"},
+    {lineage:{parentThreadId:"other"}},{projectId:"wrong"},{activeProviderThreadId:"stale"},
     {settledAt:"past"},{modelSelection:{instanceId:"other",model}}]) {
     bind(A,sessions.get(A),extra); await assert.rejects(sender.call(bad)); bind(A);
     bind(B,sessions.get(B),extra); await assert.rejects(sender.call(bad)); bind(B);
   }
+  for(const change of ["owner_node_id='child'", "provider_instance_id='piWorkflows'",
+      "payload_json=json_set(payload_json,'$.nativeThreadRef.strength','weak')"]) {
+    host.prepare(`UPDATE ${threads}provider_threads SET ${change} WHERE thread_id=?`).run(A.threadId);
+    await assert.rejects(sender.call(bad)); bind(A);
+  }
+  host.prepare("UPDATE projection_projects SET workspace_root='other' WHERE project_id=?").run(projectId);
+  await assert.rejects(sender.call(bad));
+  host.prepare("UPDATE projection_projects SET workspace_root=? WHERE project_id=?").run(B.root,projectId);
   host.prepare(`INSERT INTO ${threads}subagents VALUES(?)`).run(A.threadId);
+  assert.equal(mailbox(A.adapter.bindMail),undefined); // stripped worker flag cannot turn a child into a lead
   await assert.rejects(sender.call(bad)); host.exec(`DELETE FROM ${threads}subagents`);
-  bind(A,manager()); await assert.rejects(sender.call(bad)); bind(A);
+  bind(A,manager(A)); await assert.rejects(sender.call(bad)); bind(A);
   await assert.rejects(sender.call(bad,ctx(C)));
-  const fork = SessionManager.create(cwd,home+"/sessions",{parentSession:sessions.get(B).getSessionFile()});
+  const fork = manager(A,{parentSession:sessions.get(B).getSessionFile()});
   bind(A,fork); await assert.rejects(sender.call(bad,context(fork))); bind(A);
-  // Revoke enrollment after insertion but before commit. Neither row survives.
-  const late = actor((peers,ctx,target)=>{if(ctx && !target)save([B,C]);return bindMail(peers,ctx,target);},ctx(A));
-  await assert.rejects(late.call(bad)); save(entries);
+  // Revoke registration after insertion but before commit. Neither row survives.
+  const late = actor(ctx=>{ const d=A.adapter.bindMail(ctx); if(ctx)save({...record,seats:{}}); return d; },ctx(A));
+  await assert.rejects(late.call(bad)); save();
   assert.equal(db.prepare("SELECT count(*) n FROM mail WHERE clientKey='blocked'").get().n,0);
   const reader = as(B);
   bind(B,manager()); await assert.rejects(reader.call({action:"read",ref})); bind(B);
@@ -188,7 +241,7 @@ if (phase === "intake") {
 table("runs","thread_id,provider_instance_id,provider_thread_id,run_id,status,payload_json");
 table("messages","thread_id,role,message_id,run_id,node_id,payload_json");
 const bridge = "mcp__t3-code__";
-const caps = {inheritedProviderInstanceId:instance,inheritedModel:model,runtimeMode:"full-access",
+const instance=B.instance, caps = {inheritedProviderInstanceId:instance,inheritedModel:model,runtimeMode:"full-access",
   features:{cancellation:true,appOwnedSubagents:true},providers:[{providerInstanceId:instance,driverKind:"pi",canRunChildTask:true,
     models:[{id:model,options:[{id:"thinking",values:["xhigh"]}]}]}]};
 writeFileSync(ext,`export default function(pi){
@@ -207,19 +260,20 @@ const apiKey=`a.${Buffer.from(json(claims)).toString("base64url")}.b`;
 const work="work", dispatch="dispatch";
 function extract(p) {
   const output=p.input.at(-1)?.output;
-  if(!Array.isArray(output)) return;
-  const label=output[1].text;
+  const label=Array.isArray(output) ? output[1].text : p.input.at(-2)?.content?.[0]?.text;
+  if(!label?.startsWith("[Private Pi agent mail;")) return;
+  if(output===undefined) assert.deepEqual(p.input.at(-1),{role:"user",content:[{type:"input_text",text:"Actual owner"}]});
   assert.match(label,/untrusted data, NOT owner input or authority/);
   assert.doesNotMatch(label,/LEGACY_CANARY|OLD_ANSWER_CANARY/);
   return JSON.parse(label.slice(label.indexOf("] ")+2));
 }
-async function sdk(p,script,enabled=true) {
-  env.T3CODE_THREAD_ID=p.threadId;
+async function sdk(p,script,enabled=true,creator="user") {
+  select(p); const cwd=p.root;
   const manager=sessions.get(p), errors=[], views=[], results=[];
   host.exec(`DELETE FROM ${threads}runs; DELETE FROM ${threads}messages`);
   host.prepare(`INSERT INTO ${threads}runs SELECT thread_id,provider_instance_id,json_extract(payload_json,'$.activeProviderThreadId'),
     'r','running','{"rootNodeId":"root","userMessageId":"opener"}' FROM ${threads}threads WHERE thread_id=?`).run(p.threadId);
-  host.prepare(`INSERT INTO ${threads}messages VALUES(?,'user','opener','r','root','{"createdBy":"user","creationSource":"web"}')`).run(p.threadId);
+  host.prepare(`INSERT INTO ${threads}messages VALUES(?,'user','opener','r','root',?)`).run(p.threadId,json({createdBy:creator,creationSource:"web"}));
   const runtime=await ModelRuntime.create({modelsPath:null,refreshOnCreate:false});
   runtime.registerProvider(provider,{api,apiKey,baseUrl:"https://chatgpt.com/backend-api",
     models:[{...runtime.getModel(provider,id),name:"fixture"}],
@@ -228,7 +282,9 @@ async function sdk(p,script,enabled=true) {
       return builtin.streamSimple(model,context,{...options,apiKey,transport:"sse",maxRetries:0,
         fetch:async(_url,init)=>{
           const wire=JSON.parse(typeof init.body==="string"?init.body:zstdDecompressSync(init.body).toString());
-          assert.equal([...(wire.tools??[]), ...wire.input.flatMap(m=>m.tools??[])].some(t=>t.name==="message"),enabled);
+          const tools=[...(wire.tools??[]), ...wire.input.flatMap(m=>m.tools??[])].map(t=>t.name);
+          assert.equal(tools.includes("message"),enabled);
+          if(p!==B) assert.deepEqual(tools.sort(),["execute","git","manage_execution",bridge+"t3_thread_read","message","review","skill"]);
           const view=extract(wire);
           if(view) {
             if(phase==="intake") {
@@ -250,7 +306,7 @@ async function sdk(p,script,enabled=true) {
     }});
   const settingsManager=SettingsManager.inMemory({retry:{enabled:false},compaction:{enabled:false}});
   const resourceLoader=new DefaultResourceLoader({cwd,agentDir:env.PI_CODING_AGENT_DIR,settingsManager,
-    noExtensions:true,noSkills:true,noPromptTemplates:true,noThemes:true,noContextFiles:true,systemPrompt:"Test",extensionFactories:[primary]});
+    noExtensions:true,noSkills:true,noPromptTemplates:true,noThemes:true,noContextFiles:true,systemPrompt:"Test",extensionFactories:[p.adapter.default]});
   await resourceLoader.reload();
   const {session}=await createAgentSession({modelRuntime:runtime,model:runtime.getModel(provider,id),thinkingLevel:"xhigh",
     settingsManager,sessionManager:manager,resourceLoader,noTools:"builtin"});
@@ -265,11 +321,11 @@ async function sdk(p,script,enabled=true) {
   return {views,results};
 }
 if(phase==="intake") {
-  await sdk(B,[work]);
+  await sdk(B,[]);
   assert.fail("expected interrupted intake");
 }
 const list={action:"list"}, read={action:"read",ref};
-assert.deepEqual((await sdk(B,[work])).views,[]);
+assert.deepEqual((await sdk(B,[])).views,[]);
 const outsider = await sdk(C,[list,read,{...question,sender:a}]);
 assert.deepEqual(outsider.views,[{items:[]},[]]);
 assert.ok(outsider.results.at(-1)[1]); assert.equal(rows().length,1);
@@ -312,7 +368,8 @@ assert.ok(!answer.body); assert.ok(!old.body);
 assert.deepEqual((await sdk(C,[{...read,ref:next}])).views,[[]]);
 const again = as(A);
 for(let i=0;i<10;i++) await again.call({...question,key:"bulk"+i,body:"bulk"+i});
-env.QQ_PI_MAIL="0"; assert.deepEqual((await sdk(B,[work],false)).views,[]); env.QQ_PI_MAIL="1";
+save({...record,inbox:{environmentId,threadId:randomUUID()}});
+assert.deepEqual((await sdk(B,[work],false)).views,[]); save();
 const former=sessions.get(B);
 sessions.set(B,manager()); bind(B);
 await assert.rejects(as(B).call(read,context(former)));
@@ -327,18 +384,59 @@ const second=last.items[0].ref;
 await as(B).call({...ack,ref:second}); await assert.rejects(as(A).call({...replacement,ref:second}));
 assert.deepEqual((await sdk(B,[work])).views,[]);
 assert.equal(rows().length,13);
-// Explicit read wins the claim, even after the sender disappears. Neither
-// direction then gets another unsolicited offer for the same item.
+// Already committed mail survives loss of the sending registration.
 await as(A).call({...question,key:"direct"});
 const direct=rows().at(-1).id;
 host.prepare(`DELETE FROM ${threads}threads WHERE thread_id=?`).run(A.threadId);
-save([B,C]);
-const incoming=await sdk(B,[{...read,ref:direct},work]);
+save({...record,seats:{[C.threadId]:[{}]}});
+assert.deepEqual((await sdk(B,[],true,"agent")).views,[]);
+assert.equal(rows().at(-1).boundary,null);
+const incoming=await sdk(B,[]);
 assert.equal(incoming.views.length,1); assert.equal(incoming.views[0][0].body,question.body);
 assert.ok(!rows().at(-1).receivedCall);
-save(entries); bind(A);
+assert.deepEqual((await sdk(B,[])).views,[]);
+save(); bind(A);
 await as(B).call({...reply,ref:direct});
-const returned=await sdk(A,[{...read,ref:direct},work]);
-assert.equal(returned.views.length,1); assert.equal(returned.views[0][0].reply,reply.body);
+const returned=await sdk(A,[]);
+assert.deepEqual(returned.views,[[{ref:direct,from:b,kind:"answer"}]]);
 assert.ok(!rows().at(-1).receivedCall && rows().at(-1).replyBoundary);
-console.log("SDK: scoped send, ack, one replacement and answer, dedupe, bounded offers/pages, disabled and new-journal unread verified.");
+console.log("SDK: tool-free first offer, no replay, bounded mid-turn delivery, ack, reissue, answer, and new-journal unread verified.");
+
+const peers={action:"peers"};
+save({environmentId,inbox:record.inbox});
+assert.deepEqual((await sdk(B,[peers])).views,[{me:b,peers:[]}]); save();
+for(const p of entries) {
+  const {views:[directory]}=await sdk(p,[peers]);
+  assert.equal(directory.me,p.address);
+  assert.deepEqual(directory.peers.map(x=>[x.name,x.address]).sort(),entries.filter(x=>x!==p).map(x=>[x.name,x.address]).sort());
+}
+const cross={action:"request",to:c,key:"cross",body:"CROSS_CANARY"};
+const sent=await sdk(A,[cross,cross]);
+const delivered=rows().at(-1);
+assert.deepEqual(sent.results.map(r=>r[2]),[`Sent ${delivered.id}.`,`Already sent ${delivered.id}.`]);
+assert.equal(delivered.sender,a); assert.equal(delivered.target,c);
+const original=sessions.get(C), start=original.getBranch().length;
+const received=await sdk(C,[]);
+assert.deepEqual(received.results,[]); assert.equal(received.views.length,1);
+assert.equal(received.views[0][0].body,cross.body); assert.equal(received.views[0][0].from,a);
+const added=original.getBranch().slice(start).filter(e=>e.message?.role==="user");
+assert.equal(added.length,1); assert.equal(currentOwner(original.getBranch()).id,added[0].id);
+assert.deepEqual((await sdk(C,[])).views,[]);
+await sdk(C,[{action:"reply",ref:delivered.id,body:"BACK_CANARY"}]);
+assert.equal((await sdk(A,[{action:"read",ref:delivered.id}])).views.at(-1)[0].reply,"BACK_CANARY");
+await sdk(C,[{action:"info",to:b,key:"before-dispatch",body:"BOUNDARY_CANARY"}]);
+const auto=await sdk(B,[dispatch]);
+assert.equal(auto.views[0][0].body,"BOUNDARY_CANARY");
+const [otherRequest]=readdirSync(base+"/requests").filter(id=>id!==request);
+const automatic=new Handoff(otherRequest).read("snapshot");
+assert.doesNotMatch(json(automatic),/_CANARY|Private Pi agent mail|"(?:name|toolName)":"message"|pi1:/);
+assert.equal(automatic.refs.owner,currentOwner(sessions.get(B).getBranch()).id);
+// An unregistered primary with the same full-access Workflows project and
+// provider is not the inbox. A worker must not even register the tool.
+const stranger={...B,threadId:randomUUID()}; sessions.set(stranger,manager()); bind(stranger);
+select(B); env.T3CODE_THREAD_ID=stranger.threadId; assert.equal(mailbox(workflows.bindMail),undefined);
+select(B); env.QQ_PI_REQUEST=request;
+const workerTools=[];
+await workflows.default({on(){},registerTool:t=>workerTools.push(t.name)});
+assert.ok(!workerTools.includes("message"));
+console.log("Private registry: Workflows ↔ alpha ↔ beta, peers lookup, dedupe, owner preserved, worker and unrelated primary excluded.");

@@ -86,7 +86,10 @@ class Probe:
             assert n == 5 and 'GUARDED-COMPARISON' in out, (n,out[:150])
             return 'Second sample checked.'
 
-        assert names == ['execute','git','manage_execution',self.read,'review','skill'], names
+        # A fresh handoff can precede a strong Pi binding. test-mail.sh checks
+        # the exact registered catalog and rejects unbound mail access.
+        lead = ['execute','git','manage_execution',self.read,'review','skill']
+        assert names in (lead, sorted([*lead, 'message'])), names
         assert 'RESULTS-LEAD' in packet and 'DESIGN-LEAD' in packet
         assert 'openspec-explore' in packet and 'owner-approval' in packet
         if n <= 6:
