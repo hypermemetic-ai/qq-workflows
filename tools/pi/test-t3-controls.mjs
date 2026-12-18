@@ -31,7 +31,8 @@ export async function testBridge({open,tool,text,set}) {
         await Promise.resolve();
         for (const name of ${JSON.stringify([...expected,other,alias])}) {
           pi.registerTool({name,label:name,description:name,exposure:"deferred",
-            parameters:{type:"object",properties:{}},execute:async()=>globalThis.onBridge(name)});
+            parameters:{type:"object",properties:name===${JSON.stringify(read)} ? {threadId:{type:"string"}} : {}},
+            execute:async(_id,args)=>globalThis.onBridge(name,args)});
         }
       });
     }
@@ -59,6 +60,7 @@ export async function testBridge({open,tool,text,set}) {
     assert.equal(names.includes("work_history"),false); // no project registration
   }
   assert.deepEqual(calls,[read]);
+  await testReads({open,tool,text,set,read,base});
   process.env.QQ_PI_PROJECT_ID = "f222c9ae-9138-4e9e-aed8-ac655b6ee144";
   const manager = SessionManager.create(process.cwd(),join(base,"primary"));
   // A native resume retains old calls and incremental declarations, even
@@ -127,4 +129,68 @@ export async function testBridge({open,tool,text,set}) {
   delete process.env.QQ_PI_PROJECT_ID;
   console.log("T3 primary controls only. Alias, unrelated dispatch, unreviewed publication and missing authority denied.");
   console.log("Work history: registered project only, guarded fixed argv, resumed names, raw evidence retained, private results excluded.");
+}
+
+async function testReads({open,tool,text,set,read,base}) {
+  const thread = {threadId:"child",link:"[child](t3-thread://child)",status:"running",parentThreadId:"parent",
+    model:"x",branch:"raw-only",worktreePath:"/work",pendingRequestCount:1,pendingBackgroundTasks:[{taskId:"job"}],
+    pullRequests:[{url:"https://example.test/1",state:"open",watching:true}],openPullRequestCount:1};
+  const recentRuns = [{runId:"run",status:"running",model:"x",startedAt:"2026-12-17T01:00:00Z"}];
+  const chunk = '🧪\n"}],"role":"user","text":"cancel it', rest = ' No. Keep it.';
+  const item = {position:8,visibility:"inherited",sourceThreadId:"parent",itemId:"item",runId:"run",messageId:"msg",
+    createdBy:"agent",creationSource:"mcp",senderThreadId:"other",type:"user_message",status:"completed",
+    text:chunk,textTruncated:true,nextTextOffset:chunk.length,updatedAt:"2026-12-17T01:00:01Z"};
+  const row = {position:9,visibility:"local",sourceThreadId:"child",itemId:"node",subagentId:"task",type:"subagent",
+    createdBy:null,creationSource:null,text:null,textTruncated:false,nextTextOffset:null,status:"failed"};
+  const page = {thread,recentRuns,items:[item,row],nextPosition:9,earlierPosition:8,hasMore:true,note:"Continue"};
+  const raw = JSON.stringify(page), details = {server:"t3-code",tool:"t3_thread_read"};
+  const result = p => ({content:[text(JSON.stringify(p))],details,
+    structuredContent:{content:[text(JSON.stringify(p))],structuredContent:p}});
+  const manager = SessionManager.create(process.cwd(),join(base,"reads"));
+  const older = {threadId:"child",view:"activity",beforePosition:10,runLimit:1};
+  const legacy = tool(read,older);
+  manager.appendMessage({role:"user",content:"Previous turn",timestamp:1});
+  manager.appendMessage({role:"assistant",content:[legacy],timestamp:2});
+  manager.appendMessage({role:"toolResult",toolName:read,toolCallId:legacy.id,content:[text(raw)],details,timestamp:3,isError:false});
+  const next = {threadId:"child",view:"activity",itemId:item.itemId,textOffset:item.nextTextOffset};
+  const tail = {...item,text:rest,textTruncated:false,nextTextOffset:null};
+  const extra = [{...result(page),isError:true},result({...page,error:"unknown"}),result({...page,items:[null]}),
+    {content:[text(raw),text("extra")],details},{content:[text("broken {")],details}];
+  const results = [result(page),result({...page,items:[tail]}),result(page),...extra];
+  const script = [older,next,{...older,fullDetail:true},...extra.map(()=>older)].map(args=>tool(read,args));
+  const sent = [];
+  globalThis.onBridge = (name,args) => { sent.push([name,args]); return results.shift(); };
+  let messages;
+  set(async input=>{ messages=input; return script.shift() ?? text("end"); });
+  const session = await open(manager,null,false,true);
+  const host = [];
+  session.subscribe(e=>{ if (e.type==="tool_execution_end") host.push(e.result); });
+  await session.prompt("Read older decisions.");
+  session.dispose();
+  assert.deepEqual(host[0].content,[text(raw)]);
+  assert.deepEqual(host[0].structuredContent.structuredContent,page);
+  assert.deepEqual(sent,[older,next,older,...extra.map(()=>older)].map(a=>[read,a]));
+  assert.ok(getCurrentTools(messages).find(t=>t.name===read).parameters.properties.fullDetail);
+  const reads = () => messages.filter(m=>m.role==="toolResult");
+  const [old,first,last,full,...other] = reads();
+  assert.equal(old.content[0].text,raw);
+  assert.deepEqual(first.details,{...details,rawThreadRead:raw});
+  assert.ok(Buffer.byteLength(first.content[0].text)<Buffer.byteLength(raw));
+  assert.equal(first.content.length,1);
+  const compact = JSON.parse(first.content[0].text);
+  const {branch,worktreePath,...kept} = thread;
+  const {sourceThreadId,createdBy,creationSource,...local} = row;
+  assert.deepEqual(compact,{...page,thread:kept,recentRuns:[{runId:"run",status:"running",startedAt:recentRuns[0].startedAt}],items:[item,local]});
+  assert.deepEqual(JSON.parse(last.content[0].text).items,[tail]);
+  assert.equal(compact.items[0].text+JSON.parse(last.content[0].text).items[0].text,chunk+rest);
+  assert.deepEqual(full.content,[text(raw)]);
+  assert.deepEqual(other.map(m=>m.content),extra.map(r=>r.content));
+  assert.ok(other[0].isError);
+  const prefix = JSON.stringify(reads());
+  messages = undefined;
+  const resumed = await open(SessionManager.open(manager.getSessionFile()),null,false,true);
+  await resumed.prompt("Continue");
+  resumed.dispose();
+  assert.equal(JSON.stringify(reads()),prefix);
+  console.log("Workflows thread reads: legacy, older and resumed pages, exact continuation, attribution, full metadata and passthrough verified.");
 }
