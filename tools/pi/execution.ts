@@ -5,7 +5,7 @@ import { createReadStream, lstatSync, mkdirSync, realpathSync, statSync } from "
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { homedir } from "node:os";
 import { Agent, type AgentMessage, type AgentTool } from "@earendil-works/pi-agent-core";
-import { convertToLlm, createBashTool, SessionManager, type ExtensionAPI, type ExtensionToolContext } from "@earendil-works/pi-coding-agent";
+import { convertToLlm, createBashTool, SessionManager, type ExtensionAPI, type ExtensionToolContext, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import { type Static, Type } from "typebox";
 
 export const operation = "execute", report = "report_issue", control = "manage_execution",
@@ -174,6 +174,14 @@ export function filterRetired(pi: ExtensionAPI) {
   });
 }
 
+export function currentOwner(branch: SessionEntry[]) {
+  const entry = branch.findLast(e => e.type === "message" && e.message.role === "user" && !("qqDelivery" in e.message));
+  // Never turn a restart or an unmatched wake into authority, or look
+  // through it to authorize work on a possibly interrupted request.
+  if (entry?.type !== "message" || entry.message.role !== "user" || "qqOwnerHold" in entry.message) return;
+  return entry;
+}
+
 export type Inspection = "read-only" | "review" | "investigate";
 export function project(ctx: ExtensionToolContext, call: string, name: string = operation, inspection?: Inspection) {
   const manager = ctx.sessionManager;
@@ -186,8 +194,13 @@ export function project(ctx: ExtensionToolContext, call: string, name: string = 
   const source = callEntry.type === "message" && callEntry.message.role === "assistant" &&
     callEntry.message.content.find(c => c.type === "toolCall" && c.id === call && c.name === name);
   if (!source || source.type !== "toolCall") throw Error("Missing original dispatch.");
-  const owner = entries.slice(0,index).findLast(e => e.sourceEntry.type === "message" &&
-    e.sourceEntry.message.role === "user" && !("qqDelivery" in e.sourceEntry.message) && e.messages.length)?.sourceEntry.id;
+  const branch = manager.getBranch(), input = currentOwner(branch);
+  const dispatchAt = branch.findIndex(e => e.id === callEntry.id);
+  const ownerAt = input ? branch.indexOf(input) : -1;
+  if (!input || ownerAt >= dispatchAt) throw new Error("No current owner on the dispatch branch.");
+  const owner = input.id;
+  if (branch.some(e => e.type === "context_edit" && e.targetId === owner))
+    throw new Error("Missing or edited owner input. Reconcile in a fresh turn.");
   // Use the resolved projection, not the raw JSONL. This respects branch edits
   // and compactions. The assistant message making this call is still unresolved.
   // Keep private work history and message metadata out of worker context.
@@ -196,9 +209,21 @@ export function project(ctx: ExtensionToolContext, call: string, name: string = 
   if (projectName) { privateTools.add("skill"); privateTools.add(threadRead); privateTools.add(reviewTool); }
   // Parallel readers share the design, not sibling instructions or results.
   if (inspection) for (const tool of [operation, report, control]) privateTools.add(tool);
-  const messages = entries.slice(0, index).flatMap(e =>
+  const prefix = entries.slice(0, index);
+  const messages = prefix.flatMap(e =>
     inspection && e.sourceEntry.type === "message" && "qqDelivery" in e.sourceEntry.message ? [] : e.messages,
   ).filter(keep);
+  if (!prefix.some(e => e.sourceEntry.id === owner && e.messages.length)) {
+    // Git evidence requires the fork to have inherited the actual input.
+    // Restore just that message before the summary, only for a proven cut.
+    const cut = prefix[0]?.sourceEntry, header = manager.getHeader();
+    const cutAt = branch.findLastIndex(e => e.id === cut?.id);
+    const keptAt = cut?.type === "compaction" ? branch.findIndex(e => e.id === cut.firstKeptEntryId) : -1;
+    if (keptAt <= ownerAt || keptAt > cutAt || cutAt >= dispatchAt || branch[0].parentId !== null ||
+        !header || header.parentSession || header.id !== manager.getSessionId())
+      throw new Error("Missing or edited owner input. Reconcile in a fresh turn.");
+    messages.unshift(input.message);
+  }
   const history = convertToLlm(messages.flatMap<typeof messages[number]>(m => {
     if (m.role === "toolResult" && privateTools.has(currentName(m.toolName))) return [];
     if (m.role !== "assistant" || !m.content.some(c => c.type === "toolCall" && privateTools.has(currentName(c.name)))) return [m];
@@ -212,7 +237,6 @@ export function project(ctx: ExtensionToolContext, call: string, name: string = 
     if (m.role === "toolResult" && !open.delete(m.toolCallId)) throw new Error("Unpaired result in design history.");
   }
   if (open.size || !history.some(m => m.role === "user")) throw new Error("Incomplete design history.");
-  if (!owner) throw new Error("No owner in the current projection.");
   // Pin just the immediate Pi parent in the existing signed dispatch. A wake
   // may lead to unrelated work; neither its run nor its last owner is a link.
   const prev = entries[index-1]?.sourceEntry;

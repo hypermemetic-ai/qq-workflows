@@ -1,7 +1,10 @@
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import type { ExtensionAPI, ExtensionContext, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { assignment, displayLine, executeInput, filterRetired, control, currentName, gitTool, operation, project, projectName, report, familyPayload, type Task } from "./execution.ts";
+import { assignment, displayLine, executeInput, filterRetired, control, currentName, currentOwner, gitTool, operation, project, projectName, report, familyPayload, type Task } from "./execution.ts";
 import {
   Handoff,
   hash,
@@ -31,6 +34,36 @@ const isDispatch = (name: string) => currentName(name) === operation || name ===
 const isExecutionControl = (name: string) => isDispatch(name) || currentName(name) === control;
 const text = (text: string) => ({ type: "text" as const, text });
 const reply = (body: string, details: unknown) => ({ content: [text(body)], details });
+
+// RPC omits authorship. While running, the host knows the opener but not
+// yet its native turn ID. For an input already on disk at startup (including
+// legacy, unmarked restarts), require the exact completed turn binding.
+function ordinaryOpener(ctx: ExtensionContext, previous?: string) {
+  const home = process.env.T3CODE_HOME || join(homedir(), ".t3");
+  const db = new DatabaseSync(join(home, "userdata/statev2.sqlite"), { readOnly: true });
+  try {
+    const match = previous ? `r.status='completed' AND json_extract(m.payload_json,'$.createdBy')='user'
+      AND EXISTS (SELECT 1 FROM orchestration_v2_projection_provider_turns v
+        WHERE v.run_attempt_id=json_extract(r.payload_json,'$.activeAttemptId')
+          AND +v.thread_id=r.thread_id AND v.provider_thread_id=p.provider_thread_id
+          AND json_extract(v.payload_json,'$.nativeThreadRef.nativeId')=json_extract(p.payload_json,'$.nativeThreadRef.nativeId')
+          AND json_extract(v.payload_json,'$.nativeThreadRef.strength')='strong'
+          AND json_extract(v.payload_json,'$.nativeTurnRef.strength')='strong'
+          AND json_extract(v.payload_json,'$.nativeTurnRef.nativeId')=?
+          AND NOT coalesce(json_extract(v.payload_json,'$.promptDropped'),0))` : "r.status='running'";
+    return db.prepare(`SELECT 1 FROM orchestration_v2_projection_runs r
+      CROSS JOIN orchestration_v2_projection_provider_threads p ON p.thread_id=r.thread_id AND p.provider_thread_id=r.provider_thread_id
+      CROSS JOIN orchestration_v2_projection_messages m ON m.thread_id=r.thread_id AND m.run_id=r.run_id
+        AND m.message_id=json_extract(r.payload_json,'$.userMessageId') AND m.role='user'
+      WHERE r.thread_id=? AND r.provider_instance_id=?
+        AND json_extract(p.payload_json,'$.nativeThreadRef.nativeId')=?
+        AND json_extract(r.payload_json,'$.restartContinuationOfRunId') IS NULL
+        AND json_extract(m.payload_json,'$.creationSource') <> 'server' AND ${match} LIMIT 2`)
+      .all(thread(), instance, ctx.sessionManager.getSessionFile()!, ...(previous ? [previous] : [])).length === 1;
+  } finally {
+    db.close();
+  }
+}
 
 // Rebuild from successful calls on the selected branch, including legacy
 // grants. A correction, review or cancellation belongs to just one request.
@@ -137,7 +170,7 @@ export function requireReviewed(ctx: ExtensionContext) {
   // Sibling deliveries and their reviews can arrive in different orders.
   // Only contiguous acceptances under the current owner input qualify.
   // Never look through a new dispatch, failed control, steer or cancellation.
-  const owner = branch.findLast(e => e.type === "message" && e.message.role === "user" && !("qqDelivery" in e.message));
+  const owner = currentOwner(branch);
   let writer: Receipt | undefined, current = false;
   for (const entry of controls.reverse()) {
     if (entry.type !== "message" || entry.message.role !== "toolResult" || entry.message.isError ||
@@ -162,7 +195,11 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
   let discovered = false,
     launching = false;
   filterRetired(pi);
-  pi.on("session_start", () => pi.setActiveTools(exposed));
+  let priorOwner: string | undefined;
+  pi.on("session_start", (_, ctx) => {
+    priorOwner = ctx.mode === "rpc" ? currentOwner(ctx.sessionManager.getBranch())?.id : undefined;
+    pi.setActiveTools(exposed);
+  });
   // Sequential calls in one assistant batch may not see sibling results
   // until turn_end. Reserve each successful launch and control immediately.
   const started = new Map<string, Grant>(), controlled = new Set<string>();
@@ -197,15 +234,22 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
       nested.delete(call);
     }
   }
+  let opener = false;
   pi.on("message_end", ({ message: m }, ctx) => {
     if (m.role === "toolResult" && isExecutionControl(m.toolName)) {
       const { nestedCalls, ...compact } = m;
       return { message: compact };
     }
     if (m.role !== "user") return;
+    const checkOpener = opener;
+    opener = false;
     const body =
       typeof m.content === "string" ? m.content : m.content.map((c) => (c.type === "text" ? c.text : "")).join("");
-    if (!body.startsWith("Delegated task node:delegated-task:")) return;
+    if (!body.startsWith("Delegated task node:delegated-task:")) {
+      if (!checkOpener) return;
+      try { if (ordinaryOpener(ctx)) return; } catch { /* Missing provenance is a hold. */ }
+      return { message: { ...m, qqOwnerHold: true } };
+    }
     // T3's wake is the only delivery path. Never use its free text or an
     // assistant's claimed task id as proof of a result or a new owner turn.
     const markers: Delivery[] = [], notes: string[] = [];
@@ -237,13 +281,14 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
     }
     const note = notes.join("\n\n") || "Unverified or stale T3 completion. Do not rely on it; reconcile the task.";
     const delivery = markers.length === 1 ? markers[0] : markers;
-    return { message: { ...m, content: [text(note)], ...(markers.length ? { qqDelivery: delivery } : {}) } };
+    return { message: { ...m, content: [text(note)], ...(markers.length ? { qqDelivery: delivery } : { qqOwnerHold: true }) } };
   });
   // Capture the common instructions before the per-actor project guidance
   // and T3 bridge run. The child loads its own registered passages.
   let sharedSystem: string | undefined;
   pi.on("before_agent_start", (e, ctx) => {
     sharedSystem = e.systemPrompt;
+    opener = ctx.mode === "rpc" && e.messageType === "user";
     const jobs = pending(ctx);
     if (!jobs.size) return;
     for (const job of jobs.values()) revokeIfStopped(ctx, job);
@@ -294,6 +339,8 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
     requireOk(jobs.size < 5 || (jobs.size === 5 && inspection === "review"),
       "Five outstanding checks; only one additional reviewer is allowed.");
     const { refs, history, raw } = project(ctx, call, reporting ? report : operation, inspection);
+    if (refs.owner === priorOwner)
+      requireOk(ordinaryOpener(ctx, priorOwner), "Unverified prior input. Reconcile in a fresh turn.");
     const { title, prompt, outcome } = reporting
       ? { title: "Report a workflow issue", prompt: "Check the evidence and file one private workflow report if supported.", outcome: input.issue }
       : assignment(input, raw);
@@ -420,9 +467,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
       }
       store.current();
       const branch = ctx.sessionManager.getBranch();
-      const owner = branch.findLast(
-        (e) => e.type === "message" && e.message.role === "user" && !("qqDelivery" in e.message),
-      );
+      const owner = currentOwner(branch);
       if (action === "steer") {
         try {
           stable(ctx, signal);
