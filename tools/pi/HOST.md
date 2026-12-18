@@ -255,16 +255,20 @@ can use `ci_logs`, `watch_pull_request` and `unwatch_pull_request` by number.
 Only a server monitor stamp for the approved head can carry its merge past
 a watch wake. It grants no new work. Read again after the wake.
 
-**Merge is blocked on T3 `606a112d63`.** PR lists can replay a 30-second-old
-review decision. Detail can replay checks and base for 60 seconds and omits
-the review decision. The server refreshes the head only for its merge guard.
-A green read or watch wake is not proof. Keep the existing provider until
-the host enforces current readiness on merge. Do not bypass the hold.
+The lead calls `pull_request_merge` alone with the PR number and exact
+`expectedHeadSha`. Pi binds the signed repository, number, head SHA, head
+branch and base branch to T3's `pull_request_merge_checked_v1`. Only this
+versioned operation may submit the shared topic. It must check fresh PR
+state, branches, CI, review and unresolved threads; a cached detail, list or
+watch wake cannot authorize a merge. GitHub pins the head, not the other
+preflight conditions. Keep forge protections in place.
 
-The [approval rules](EXECUTION.md) still apply. Only a signed local hold for
-pending checks permits another attempt: watch, read the matching PR again
-and revalidate everything. A submission or uncertain outcome must not be
-repeated, even if the response is lost.
+The [approval rules](EXECUTION.md) still apply. On T3 `606a112d63` the
+checked operation is absent. Keep the existing provider until support is
+verified. A signed local hold for missing host support or pending checks
+reserves no submission. After host upgrade or a checks wake, read the
+matching PR again and revalidate everything. Never repeat a submission
+or uncertain outcome, even if the response is lost.
 
 After a confirmed merge, a deleted upstream can make status fail. Have one
 execution confirm the remote topic is gone, tracked files and index are clean,

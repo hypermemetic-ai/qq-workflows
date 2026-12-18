@@ -322,9 +322,10 @@ function reviewedMerge(ctx: ExtensionContext, seat: Seat, call: string, args: Re
     }
     if (m.role !== "toolResult") continue;
     if (m.toolName === mergePR) {
-      // Only our own signed, pre-send checks hold is recoverable. Neither
-      // a bridge error nor its text can attest that no merge was attempted.
-      const wait = (m.details as {waitingForChecks?:string})?.waitingForChecks;
+      // Only a signed local preflight hold can establish no merge was sent.
+      // Keep older pending-check holds valid across an adapter upgrade.
+      const hold = m.details as {waitingForChecks?:string; waitingForHost?:string};
+      const wait = hold?.waitingForChecks ?? hold?.waitingForHost;
       requireOk(topicRepository && m.isError && wait);
       const proof = store.readSigned<string>("merge-wait-" + hash(m.toolCallId));
       requireOk(proof.tag === wait && proof.value === pin.call);
@@ -795,25 +796,13 @@ export default function background(pi: ExtensionAPI, primary: readonly string[],
     const pr = await invoke(ctx,call,"pull_request_read",target,signal);
     requireOk(identity(pr) && pr.number === pin.number && pr.state === "open" && pr.isDraft === false &&
       pr.headSha === pin.head && pr.headBranch === pin.branch && pr.baseBranch === pin.base);
-    if (merge && topicRepository) {
-      requireOk(pr.mergeability === "mergeable" && (pr.autoMergeEnabled === false || pr.autoMergeEnabled === null) &&
-        (pr.behindBy === null || pr.behindBy === 0) &&
-        pr.unresolvedThreads === 0 && !pr.unresolvedThreadsTruncated && !pr.checks?.incomplete &&
-        Array.isArray(pr.checks?.failed) && !pr.checks.failed.length, "PR checks or review unresolved.");
-      if (Number.isSafeInteger(pr.checks.pending) && pr.checks.pending > 0) return;
-      requireOk(pr.checks.pending === 0, "PR checks or review unresolved.");
-      // A cached list can veto, never authorize. The adapter must also
-      // enforce current readiness on the final action.
-      const page = await invoke(ctx,call,"pull_request_list",{state:"open",limit:100},signal);
-      const rows = page.pullRequests.filter((r:any) => r.number === pr.number && r.url === pr.url);
-      requireOk(rows.length === 1 && rows[0].state === "open" && rows[0].isDraft === false &&
-        rows[0].headBranch === pin.branch && rows[0].baseBranch === pin.base &&
-        [null,"approved"].includes(rows[0].reviewDecision) && [null,"passing"].includes(rows[0].checksState),
-        "PR checks or review unresolved.");
-    }
+    // A pending read can avoid a submission. Cached detail and list results
+    // cannot authorize one: the checked host action verifies fresh readiness.
+    if (merge && topicRepository && Number.isSafeInteger(pr.checks?.pending) && pr.checks.pending > 0) return;
     return target;
   }
-  return (tool: ToolDefinition<any,any>): ToolDefinition<any,any> => {
+  return (tool: ToolDefinition<any,any>,
+      checkedMerge?: () => ToolDefinition<any,any>["execute"] | undefined): ToolDefinition<any,any> => {
     // Nested calls use Pi's validation and hooks, not a second forge client.
     if (topicRepository && tool.name !== createPR && tool.name !== mergePR) return {
       ...tool,exposure:tool.name === readPR || tool.name === listPR ? "direct" : "model-only",
@@ -846,7 +835,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[],
       if (topicRepository) {
         stable(ctx,signal);
         const active = pi.getActiveTools();
-        requireOk([createPR,readPR,listPR,mergePR].every(name => active.includes(name)), "T3 PR tools unavailable.");
+        requireOk([createPR,readPR,mergePR].every(name => active.includes(name)), "T3 PR tools unavailable.");
         const writer = requireReviewed(ctx), entries = ctx.sessionManager.getBranch();
         const batch = entries.findLast(e=>e.type === "message" && e.message.role === "assistant");
         const calls = batch?.type === "message" && batch.message.role === "assistant" && batch.message.content.filter(c=>c.type === "toolCall");
@@ -889,25 +878,30 @@ export default function background(pi: ExtensionAPI, primary: readonly string[],
     if (tool.name !== mergePR) return tool;
     return {...tool,executionMode:"sequential",async execute(call,args,signal,update,ctx) {
       const pin = reviewedMerge(ctx,signingSeat,call,args);
+      const submit = topicRepository ? checkedMerge?.() : tool.execute;
       if (pin) {
-        const target = await verifyPR(ctx,call,pin,signal,true);
+        const target = submit && await verifyPR(ctx,call,pin,signal,true);
         if (!target) {
           requireOk(topicRepository && !signal?.aborted && isDeepStrictEqual(reviewedMerge(ctx,signingSeat,call,args),pin));
-          const waitingForChecks = new Handoff(pin.writer).save("merge-wait-" + hash(call),pin.call);
-          return {...reply("Checks pending; merge not sent. Watch the PR and read it again after checks finish.",
-            {waitingForChecks}),isError:true};
+          const tag = new Handoff(pin.writer).save("merge-wait-" + hash(call),pin.call);
+          return {...(submit
+            ? reply("Checks pending; merge not sent. Watch the PR and read it again after checks finish.", {waitingForChecks:tag})
+            : reply("T3 checked merge v1 unavailable. Merge not sent. Hold for host support.", {waitingForHost:tag})),
+            isError:true};
         }
         const actual = topicRepository ? await projectTopic!(ctx,signal,
           completed(ctx,new Handoff(pin.writer).read<Grant>("grant"),true).receipt,"verify") : await checkout(ctx,signal);
         requireOk(isDeepStrictEqual(actual,{head:pin.head,branch:pin.branch}));
         requireOk(!signal?.aborted && isDeepStrictEqual(reviewedMerge(ctx,signingSeat,call,args),pin));
-        args = {...target,expectedHeadSha:pin.head,...(args.method ? {method:args.method} : {})};
+        args = {...target,expectedHeadSha:pin.head,...(args.method ? {method:args.method} : {}),
+          ...(topicRepository ? {expectedBaseBranch:pin.base,expectedHeadBranch:pin.branch} : {})};
         // A lost response (or crash without a journal result) must not
         // permit another submission for the same signed PR creation.
         if (topicRepository) requireOk(new Handoff(pin.writer).publish("merge-attempt-" + hash(pin.call),call),
           "Merge previously reserved. Reconcile; do not repeat it.");
       }
-      const out = await tool.execute(call,args,signal,update,ctx);
+      requireOk(submit && (!topicRepository || pin));
+      const out = await submit(call,args,signal,update,ctx);
       if (topicRepository && !out.isError) {
         const part = out.content[0], merged = part?.type === "text" && JSON.parse(part.text);
         requireOk(identity(merged) && merged.number === pin?.number && merged.state === "merged",

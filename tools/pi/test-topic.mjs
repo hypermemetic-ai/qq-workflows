@@ -12,8 +12,6 @@ import {SessionManager,createReadTool} from '@earendil-works/pi-coding-agent';
 import {profileDir} from './execution.ts';
 import {topicRepository as repository,hash,Handoff,instance,model,projectIndex} from './handoff.ts';
 import primary from './t3-controls.ts';
-import background,{topicTools} from './background.ts';
-import controls,{cleanTopic,projectTopic} from './controls.ts';
 
 for (const permission of ['net','child','addons']) assert.equal(process.permission.has(permission),false);
 const env=process.env,actor=env.T3CODE_THREAD_ID,project=env.QQ_PI_PROJECT_ID,cwd=process.cwd();
@@ -45,7 +43,7 @@ childProcess.spawn=(name,args,{cwd:dir,env:job})=>{
 syncBuiltinESMExports();
 const git=(...args)=>childProcess.execFileSync('git',args).toString().trim();
 const remote=(...args)=>git('-C',env.HOME+'/upstream.git',...args);
-const mode=process.argv[2],initial=git('status','--short');
+const guidance=env.QQ_PI_SEAT,mode=process.argv[2],initial=git('status','--short');
 let base=git('rev-parse','HEAD'), value='Verified\n';
 const db=new DatabaseSync(env.HOME+'/.t3/userdata/statev2.sqlite'),table='orchestration_v2_projection_',json=JSON.stringify;
 const insert=(name,...v)=>db.prepare(`INSERT INTO ${table+name} VALUES(${v.map(()=>'?')})`).run(...v.map(x=>x&&typeof x==='object'?json(x):x));
@@ -59,14 +57,22 @@ insert('run_attempts',actor,'run','new',instance,'running','attempt',{nativeThre
 const ctx={sessionManager:lead,mode:'rpc',cwd,thinkingLevel:'xhigh',signal,hasPendingMessages:()=>false,
   model:{provider:'openai-codex',id:'gpt-6.3-astra',api:'openai-codex-responses'}};
 const selection={instanceId:instance,model,options:[{id:'thinking',value:'xhigh'}]};
-const prefix='mcp__t3-code__',create=prefix+'pull_request_create',read=prefix+'pull_request_read',merge=prefix+'pull_request_merge';
+const checked='pull_request_merge_checked_v1',prefix='mcp__t3-code__',create=prefix+'pull_request_create',read=prefix+'pull_request_read',merge=prefix+'pull_request_merge';
 let number=34;
 const identity=()=>({repository,host:'github.com',number,url:`https://github.com/${repository}/pull/${number}`});
 const outcome=(text,details={})=>({content:[{type:'text',text:json(text)}],details});
-let head,topic,job,creates=0,merges=0,override={},decision=null;
+let head,topic,job,creates=0,merges=0,override={},support=mode!=='host';
 globalThis.forge=api=>{
-  for(const name of ['pull_request_create','pull_request_read','pull_request_list','pull_request_merge','watch_pull_request',
-    'unwatch_pull_request','ci_logs','ci_rerun','request_secret']) api.registerTool({name:prefix+name,execute:async(_,args)=>{
+  const catalogue=['pull_request_create','pull_request_read','pull_request_list','pull_request_merge',
+    'watch_pull_request','unwatch_pull_request','ci_logs','ci_rerun','request_secret'];
+  if(support){
+    if(mode==='review')catalogue.unshift(checked);
+    else catalogue.push(checked);
+  }
+  const required=['repository','number','expectedHeadSha','expectedBaseBranch','expectedHeadBranch'];
+  const properties=Object.fromEntries(required.map(k=>[k,{type:k==='number'?'integer':'string'}]));
+  if(support==='malformed')delete properties.expectedBaseBranch;
+  for(const name of catalogue) api.registerTool({name:prefix+name,parameters:name===checked?{required,properties}:{},execute:async(_,args)=>{
     const details={server:'t3-code',tool:name};
     const pr={...identity(),headBranch:topic,baseBranch:'main',isDraft:false,state:'open'};
     if(name==='pull_request_create'){
@@ -79,15 +85,13 @@ globalThis.forge=api=>{
       return outcome({...pr,headSha:head,mergeability:'mergeable',behindBy:0,autoMergeEnabled:false,
         unresolvedThreads:0,checks:{passed:2,pending:0,failed:[]},...override},details);
     }
-    if(name==='pull_request_list'){
-      assert.deepEqual(args,{state:'open',limit:100});
-      return outcome({pullRequests:[{...pr,reviewDecision:decision,checksState:'passing'}],truncated:false,nextCursor:null},details);
-    }
+    assert.notEqual(name,'pull_request_list','a cached listing cannot authorize a merge');
     if(name==='watch_pull_request' || name==='unwatch_pull_request'){
       assert.deepEqual(args,{repository,number});
       return outcome({...identity(),watching:name==='watch_pull_request'},details);
     }
-    assert.equal(name,'pull_request_merge');assert.deepEqual(args,{repository,number,expectedHeadSha:head});
+    assert.equal(name,checked,'never call the SHA-only action');
+    assert.deepEqual(args,{repository,number,expectedHeadSha:head,expectedBaseBranch:'main',expectedHeadBranch:topic});
     merges++;
     if(mode==='lost') throw Error('Lost response');
     remote('update-ref','refs/heads/main',head,base);return outcome({...identity(),state:'merged'},details);
@@ -96,17 +100,11 @@ globalThis.forge=api=>{
 async function register(){
   const tools={},hooks={},api={registerTool:t=>tools[t.name]=t,on:(k,h)=>{if(k==="input" || env.QQ_PI_REQUEST || !hooks[k])hooks[k]=h;},
     appendEntry:(k,v)=>lead.appendCustomEntry(k,v),setActiveTools:n=>api.active=n.filter(name=>name in tools),getActiveTools:()=>api.active};
-  if(env.QQ_PI_REQUEST || mode==='host') await primary(api);
-  else {
-    // Exercise the publication guard with a simulated merge service, not
-    // the deployed T3 adapter (tested separately; it must never forward).
-    const publish=background(api,['review',...topicTools],undefined,cleanTopic,projectTopic);
-    controls(api);
-    globalThis.forge({registerTool(t){if(topicTools.includes(t.name))api.registerTool(publish(t));}});
-  }
+  await primary(api);
+  assert.ok(!tools[prefix+checked]);
   return {api,tools,hooks};
 }
-const {tools,hooks,api}=await register();
+let {tools,hooks,api}=await register();
 hooks.session_start({},ctx);
 append({role:'user',content:'Deliver the checked change.'});
 append({role:'assistant',content:[{type:'text',text:'Checking.'}]});
@@ -214,14 +212,19 @@ await denied(merge,land,/Read the current PR/);
 await denied(read,{number,repository:'elsewhere/logic'});
 await call(read,{number});
 if(mode==='host'){
-  // Deployed T3 returns the same approved/passing list and open detail if
-  // review, CI or base changes at the same SHA. Neither can authorize merge.
-  decision='approved';override={checks:{pending:1,failed:[]}};
-  await assert.rejects(call(merge,land),/pending; merge not sent/);
-  override={};await call(read,{number});
-  await assert.rejects(call(merge,land),/current review/);
-  assert.equal(merges,0);assert.equal(remote('rev-parse','main'),base);
-  console.error('Deployed T3 adapter: no merge on cached approval, CI and base.');
+  // Neither a green cached read nor a malformed capability can reserve a submission.
+  for(const next of ['malformed',true]){
+    await assert.rejects(call(merge,land),/checked merge v1 unavailable/);
+    assert.equal(merges,0);assert.equal(remote('rev-parse','main'),base);
+    assert.equal(typeof lead.getBranch().at(-1).message.details.waitingForHost,'string');
+    support=next;env.QQ_PI_SEAT=guidance;lead=SessionManager.open(lead.getSessionFile());ctx.sessionManager=lead;
+    ({tools,hooks,api}=await register());hooks.session_start({},ctx);
+    await denied(merge,land,/Read the current PR/);
+    await call(read,{number});
+  }
+  await call(merge,land);
+  assert.equal(merges,1);assert.equal(remote('rev-parse','main'),head);
+  console.error('Missing checked merge v1: no reservation. Upgrade + reread allowed one signed submission.');
   db.close();process.exit(0);
 }
 if(mode==='lost'){
@@ -266,8 +269,9 @@ await call('manage_execution',await work(true));
 await denied('git',commit);await denied(create,open);
 for(const args of [{expectedHeadSha:base},{stack:true},{auto:true},{repository:'other/project'},{number:35}])await denied(merge,{...land,...args});
 for(override of [{baseBranch:'other'},{headBranch:'other'},{headSha:base},{repository:'other/logic'},{state:'closed'},
-  {unresolvedThreads:1},{checks:{pending:2,failed:[]}},{checks:{pending:0,failed:['test']}},{mergeability:'unknown'}])await denied(merge,land);
-override={};decision='changes-requested';await denied(merge,land);decision='review-required';await denied(merge,land);decision=null;
+  {checks:{pending:2,failed:[]}}, {isDraft:true}])await denied(merge,land);
+override={};
+for(const key of ['expectedHeadBranch','expectedBaseBranch'])await denied(merge,{...land,[key]:'other'});
 const saved=lead.getLeafId();append({role:'user',content:'Hold this change.'});await denied(merge,land);lead.branch(saved);
 writeFileSync('change','Changed again');await denied(merge,land);writeFileSync('change','Verified\n');
 remote('update-ref','refs/heads/main',head,base);await denied(merge,land);remote('update-ref','refs/heads/main',base,head);
@@ -303,8 +307,8 @@ lead.branch(watching);db.exec(`DELETE FROM ${table}messages WHERE node_id='root'
 wake(head);await denied(create,open);await denied(merge,land,/Read the current PR/);
 await call(read,{number});lead=SessionManager.open(lead.getSessionFile());ctx.sessionManager=lead;
 assert.ok(lead.getBranch().some(e=>e.id===held.id && e.message?.isError));
-for(override of [{headSha:base},{baseBranch:'other'},{checks:{pending:0,failed:['test']}}])await denied(merge,land);
-override={};decision='changes-requested';await denied(merge,land);decision='approved';
+for(override of [{headSha:base},{baseBranch:'other'},{headBranch:'other'}])await denied(merge,land);
+override={};
 await call(merge,land);assert.equal(merges,1);assert.equal(creates,1);
 await call(prefix+'unwatch_pull_request',{number});
 assert.equal(remote('rev-parse','main'),head);assert.equal(git('status','--short'),initial);

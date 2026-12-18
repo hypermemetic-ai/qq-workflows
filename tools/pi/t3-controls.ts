@@ -126,7 +126,8 @@ function projectContext(pi: ExtensionAPI, guidance: string) {
   if (topicRepository) guidance += "\n\nFor PR delivery, start with clean tracked work at origin/main. " +
     "Have execution stage and verify only the intended paths. After acceptance use git commit with subject and exact paths. " +
     "Call pull_request_create alone with title and body. Read by number and inspect the change, checks and reviews. " +
-    "This T3 host cannot verify current merge readiness. Stop before merge; never push directly or bypass a hold. " +
+    "Call pull_request_merge alone with number and full expectedHeadSha only when ready. " +
+    "Stop on missing checked merge support; never push directly, bypass a hold or repeat an uncertain submission. " +
     "After a confirmed merge and deleted upstream, have execution fetch origin/main explicitly, verify the merged tree and clean tracked work, " +
     "switch to main and fast-forward only. Preserve unrelated files and verify tracking before the next change.";
   pi.on("before_agent_start", (e) => {
@@ -278,6 +279,7 @@ export default async function primary(pi: ExtensionAPI) {
   // No configurable MCP servers here. Use T3's public names only. When the
   // server-registration API is present T3 also remaps aliases at message_end.
   const {registerMcpServer: _unused, ...api} = pi;
+  let checkedMerge: ToolDefinition<any,any>["execute"] | undefined;
   await bridge({
     ...api,
     registerTool(source) {
@@ -286,16 +288,20 @@ export default async function primary(pi: ExtensionAPI) {
       if (internal.includes(tool.name)) pi.registerTool({...tool, exposure:"deferred"});
       if (projectName && tool.name === threadRead) projectHistory(pi, tool.execute);
       if (!projectName && tool.name === threadRead) return workflowsHistory(pi, tool);
+      // Bind the versioned T3 operation privately, regardless of discovery
+      // order. The lead sees only the normal signed merge control; no direct
+      // route or fallback to the older SHA-only host action is registered.
+      if (topicRepository && tool.name === "mcp__t3-code__pull_request_merge_checked_v1") {
+        const {required, properties} = (tool.parameters ?? {}) as {
+          required?: unknown; properties?: Record<string,{type?:unknown}>;
+        };
+        const fields = ["repository","number","expectedHeadSha","expectedBaseBranch","expectedHeadBranch"];
+        checkedMerge = typeof tool.execute === "function" && Array.isArray(required) && required.length === fields.length &&
+          fields.every(k => required.includes(k) && properties?.[k]?.type === (k === "number" ? "integer" : "string"))
+          ? tool.execute : undefined;
+      }
       if (topicRepository && publication && topicTools.includes(tool.name)) {
-        // T3 606a112d63 caches detail and list independently. Its merge
-        // refresh checks only the SHA. Never register that write on a shared
-        // seat: it needs a host-side readiness guard, not an optional input
-        // an older MCP server could silently discard.
-        if (tool.name === "mcp__t3-code__pull_request_merge") {
-          tool.description = "Unavailable: T3 cannot verify current review, CI and base before merge.";
-          tool.execute = async () => { throw Error("T3 cannot verify current review, CI and base. Merge not sent."); };
-        }
-        pi.registerTool(publication({...tool,exposure:"model-only"}));
+        pi.registerTool(publication({...tool,exposure:"model-only"}, () => checkedMerge));
       }
       if (!projectName && names.includes(tool.name)) {
         const direct = {...tool, exposure: "model-only" as const};
