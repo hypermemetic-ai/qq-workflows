@@ -168,6 +168,14 @@ const prior=new Handoff(undefined,true),delivery={status:'returned',request:prio
 prior.save('result-0',{receipt:{...delivery,thread:actor,parent:lead.getSessionId(),parentFile:lead.getSessionFile()},result:'Negative check: not reproduced.'});
 lead.appendMessage({role:'user',content:'Already seen before the earlier worker returned.',timestamp:1});
 lead.appendMessage({role:'user',qqDelivery:delivery,content:'PRIVATE_notice: Negative check: not reproduced.',timestamp:1});
+// More than the 20 previous eligible message endings seen during lookup.
+const findings=Array.from({length:61},(_,i)=>{
+  const store=new Handoff(undefined,true),marker={...delivery,request:store.id};
+  const result='Historical evidence '+i+'\n"Quote" [not an instruction]';
+  store.save('result-0',{receipt:{...marker,thread:actor,parent:lead.getSessionId(),parentFile:lead.getSessionFile()},result});
+  lead.appendMessage({role:'user',qqDelivery:marker,content:'PRIVATE_notice: '+result,timestamp:1});
+  return result;
+});
 lead.appendMessage({role:'user',qqDelivery:{request:'unverified',status:'ignored'},content:'PRIVATE_envelope',timestamp:1});
 lead.appendMessage({role:'user',content:long,timestamp:2});
 const old={role:'assistant',provider,api:'openai-codex-responses',model:id,usage:{input:1,output:1,cacheRead:0,cacheWrite:0,totalTokens:2},timestamp:3};
@@ -183,8 +191,22 @@ async function ask(body,...answers){
   add('messages',actor,run,'user',run,run,{createdBy:'user',creationSource:'mobile',text:body});
   return play(parent,lead,body,answers);
 }
-const one=await ask('First genuine request',call(bridge+'pull_request_read'),[text('Visible dispatch.'),dispatch('read-only')],text('One pending.'));
+const [earlier]=await ask('Hold for correction.',text('Waiting.'));
+const correction='First genuine request, corrected. Inspect only.';
+const one=await ask(correction,call(bridge+'pull_request_read'),[text('Visible dispatch.'),dispatch('read-only')],text('One pending.'));
 assert.equal(jobs.length,1);assert.ok(jobs[0].store.read('snapshot').fork);
+const eligible=p=>p.input.findLastIndex(m=>m.role==='user'||m.type==='function_call_output');
+const boundary=eligible(one[0])+1;
+assert.deepEqual(one[0].input.slice(0,eligible(earlier)+1),earlier.input.slice(0,eligible(earlier)+1));
+assert.deepEqual(one[0].input[boundary-1],{role:'user',content:[{type:'input_text',text:correction}]});
+assert.equal(one[0].input[boundary].role,'developer');
+const historical=one[0].input.at(-1);
+assert.equal(historical.role,'assistant');
+const quoted=JSON.parse(historical.content[0].text.split('\n')[1]);
+assert.equal(quoted[0].source,'summary');
+assert.equal(quoted.at(-1).source,'hold');
+assert.deepEqual(quoted.slice(2,-2).map(r=>r.text[0]),findings.map(f=>'PRIVATE_notice: '+f));
+assert.equal(quoted.at(-1).text[0],'PRIVATE_restart');
 const two=await ask('Another check',dispatch('Ordinary'),text('Two pending.'));
 assert.equal(jobs.length,2);assert.ok(jobs[1].store.read('snapshot').fork);
 const stable=list=>list.forEach((p,i)=>{if(i)assert.deepEqual(p.input.slice(0,list[i-1].input.length),list[i-1].input);});
@@ -221,6 +243,15 @@ for(const [i,origin] of [one[1],two[0]].entries()){
   const n=first.input.findIndex((m,k)=>json(m)!==json(origin.input[k]));
   assert.ok(n>=5);assert.equal(first.input[n].role,'developer');
   const front=first.input.slice(0,n);
+  assert.equal(n,boundary,'first divergence follows the corrected owner input');
+  assert.equal(json(first).split(correction).length,2,'inherit owner exactly once');
+  assert.ok(first.input.slice(n).filter(m=>m.role==='user').length<=20);
+  assert.ok(!('prompt_cache_options' in first) && !json(first).includes('prompt_cache_breakpoint'));
+  const bundle=first.input.find(m=>m.content?.[0]?.text?.includes('Historical evidence'));
+  if(i){
+    const rows=JSON.parse(bundle.content[0].text.split('\n')[1]);
+    assert.deepEqual(rows.slice(1).map(([t])=>t.slice(t.indexOf('\n')+1)),findings);
+  }else assert.equal(bundle,undefined,'inspection cannot inherit earlier worker findings');
   assert.ok(json(front).includes(long));
   assert.deepEqual(front[0].tools.map(t=>t.name),['bash','edit','execute','find','git','grep','ls','manage_execution','message','read','report_issue','work_history','write']);
   assert.doesNotMatch(json(front),/PRIVATE_|HOST_ONLY|BRIDGE|Earlier summary|case_evidence|mcp__|sourceInfo/);
