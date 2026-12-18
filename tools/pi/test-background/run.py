@@ -234,8 +234,8 @@ def presentation(parent, child, mode):
 
 
 def verify_wire(focus):
-    # Same imperative in a quotation, a real function result and delegated
-    # direction. Check serialized roles, not what the fixture model thinks.
+    # Keep the quotation and delegated direction, not a historical tool
+    # result containing the same imperative. Check the serialized roles.
     task = '[Architect] Assignment: ' + focus
     correction = '[Architect] Correction 1: Use the second source.'
     summary, turns = [], 0
@@ -252,13 +252,14 @@ def verify_wire(focus):
         assert all('[Architect] Assignment:' not in text and correction not in text for r,text in items if r!='user')
         assert [t for t in users if '[Architect]' in t] == [task] + ([correction] if turns else [])
         if not cuts:
-            assert ['user',topic] in items and ['function_call_output','Use the second source.'] in items
-            assert items[7:9] == [['user','BEGIN-CANARY:history'],['user',task]]
+            assert ['user',topic] in items and ['function_call_output','Use the second source.'] not in items
+            assert ['assistant','Compare both sources'] in items
+            assert users[:3] == [topic,'BEGIN-CANARY:history',task]
         else:
             assert users[1:] == [task,correction]
         turns += 1
     combined = '\n'.join(summary)
-    assert '[User]: ' + topic in combined and '[Tool result]: Use the second source.' in combined
+    assert '[User]: ' + topic in combined and '[Tool result]: Use the second source.' not in combined
     for line in (task,correction):
         assert combined.count('[User]: ' + line) == 1
     print('Serialized:', compact, turns, 'worker requests,', len(summary), 'summaries; owner, tool and architect roles verified')
@@ -269,7 +270,17 @@ def verify_compaction(child, folder, receipt, job, focus):
     assert snapshot['outcome']==focus
     journal = [e.get('message', {}) for e in map(json.loads, Path(receipt['childSessionFile']).read_text().splitlines())]
     assert [m['content'][0]['text'] for m in journal if m.get('role')=='user']==[focus, 'Correction 1: Use the second source.']
-    history = json.dumps(snapshot['history'], ensure_ascii=False, separators=(',',':')).encode()
+    # The immutable handoff still contains the parent's tool evidence.
+    assert any(m['role'] == 'toolResult' for m in snapshot['history'])
+    dialogue = []
+    for message in snapshot['history']:
+        if message['role'] == 'user' and 'qqOwnerHold' not in message and 'qqDelivery' not in message:
+            dialogue.append(message)
+        if message['role'] == 'assistant':
+            visible = [p for p in message['content'] if p['type'] == 'text']
+            if visible:
+                dialogue.append(dict(message, content=visible))
+    history = json.dumps(dialogue, ensure_ascii=False, separators=(',',':')).encode()
     assert records(child,'inherited-hash') == [[hashlib.sha256(history).hexdigest()]]
     cuts, prompts, summaries = (records(child,k) for k in ('compact','prompt','summary'))
     print('Native compaction events:',cuts)

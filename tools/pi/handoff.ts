@@ -19,7 +19,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { profileDir, project, projectName, trustedWorkspace } from "./execution.ts";
+import { dialogue, profileDir, project, projectName, trustedWorkspace } from "./execution.ts";
 
 export const model = "openai-codex/gpt-6.3-astra",
   instance = projectName ? `piProject-${projectName}` : "piWorkflows";
@@ -89,6 +89,44 @@ export type Receipt = Omit<Grant, "status"> & {
   errors: number;
   staged?: { base: string; index: string; authorization: string };
 };
+
+export type Delivery = Pick<Grant, "request" | "taskId" | "childThreadId"> & {
+  status: "ignored" | "failed" | "returned";
+  digest?: string;
+  revision?: number;
+};
+export function deliveries(message: object): Delivery[] {
+  const d = (message as { qqDelivery?: Delivery | Delivery[] }).qqDelivery;
+  return d ? (Array.isArray(d) ? d : [d]) : [];
+}
+
+// Recover only the exact bounded finding that the architect already received.
+// Never split a combined wake on prose: a child can quote any other envelope.
+// A signed return is historical evidence, not acceptance or current authority.
+export function inheritedHistory(snapshot: Snapshot) {
+  if (snapshot.inbox) return snapshot.history; // case_evidence cites original indices
+  const seen = new Set<string>();
+  return dialogue(snapshot.history, m => {
+    if (m.role !== "user" || "qqOwnerHold" in m || snapshot.refs.inspection) return [];
+    const results: string[] = [];
+    const parts = typeof m.content === "string" ? [m.content] : m.content.flatMap(p => p.type === "text" ? [p.text] : []);
+    for (const d of deliveries(m)) {
+      if (d?.status !== "returned" || !Number.isSafeInteger(d.revision) || seen.has(d.request)) continue;
+      try {
+        const { receipt: r, result } = new Handoff(d.request)
+          .read<{ receipt: Receipt; result: string }>("result-" + d.revision);
+        if (r.status !== "returned" || r.inbox || r.thread !== snapshot.thread ||
+            r.parent !== snapshot.refs.parent || r.parentFile !== snapshot.refs.parentFile ||
+            r.request !== d.request || r.taskId !== d.taskId || r.childThreadId !== d.childThreadId ||
+            r.revision !== d.revision || !r.digest || r.digest !== d.digest || typeof result !== "string" || result.length > 2400 ||
+            !parts.some(part => part.includes(result))) continue;
+        results.push(result);
+        seen.add(d.request);
+      } catch { /* Missing or altered source: never substitute the wake body. */ }
+    }
+    return results;
+  });
+}
 
 // A direct landing needs an empty starting index and the exact staged delta
 // returned by the worker. Other work remains reviewable but cannot publish.
