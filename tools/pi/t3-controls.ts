@@ -125,8 +125,10 @@ function projectContext(pi: ExtensionAPI, guidance: string) {
   let skills: Skill[] = [];
   if (topicRepository) guidance += "\n\nFor PR delivery, start with clean tracked work at origin/main. " +
     "Have execution stage and verify only the intended paths. After acceptance use git commit with subject and exact paths. " +
-    "Call pull_request_create with title and body to publish that topic. Read by PR number, check the change, checks and reviews, " +
-    "then pull_request_merge with number and expectedHeadSha. Call each alone. Never push directly. Reconcile any uncertain result.";
+    "Call pull_request_create alone with title and body. Read by number and inspect the change, checks and reviews. " +
+    "This T3 host cannot verify current merge readiness. Stop before merge; never push directly or bypass a hold. " +
+    "After a confirmed merge and deleted upstream, have execution fetch origin/main explicitly, verify the merged tree and clean tracked work, " +
+    "switch to main and fast-forward only. Preserve unrelated files and verify tracking before the next change.";
   pi.on("before_agent_start", (e) => {
     skills = e.systemPromptOptions.skills.filter(s => !s.disableModelInvocation);
     const catalog = skills.map(s => `${s.name}: ${s.description}`).join("\n");
@@ -285,6 +287,14 @@ export default async function primary(pi: ExtensionAPI) {
       if (projectName && tool.name === threadRead) projectHistory(pi, tool.execute);
       if (!projectName && tool.name === threadRead) return workflowsHistory(pi, tool);
       if (topicRepository && publication && topicTools.includes(tool.name)) {
+        // T3 606a112d63 caches detail and list independently. Its merge
+        // refresh checks only the SHA. Never register that write on a shared
+        // seat: it needs a host-side readiness guard, not an optional input
+        // an older MCP server could silently discard.
+        if (tool.name === "mcp__t3-code__pull_request_merge") {
+          tool.description = "Unavailable: T3 cannot verify current review, CI and base before merge.";
+          tool.execute = async () => { throw Error("T3 cannot verify current review, CI and base. Merge not sent."); };
+        }
         pi.registerTool(publication({...tool,exposure:"model-only"}));
       }
       if (!projectName && names.includes(tool.name)) {

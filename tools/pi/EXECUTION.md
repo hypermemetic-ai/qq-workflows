@@ -42,8 +42,9 @@ independent reviewer. T3 and job limits still apply. End the turn when waiting.
   that PR number and exact `expectedHeadSha`, never another commit, create,
   automatic merge or stack. Creation checks the accepted writer's recorded
   commit against the clean topic and GitHub PR targeting `main`. Merge
-  rechecks the PR, checkout, owner, permissions and all receipts. Only the
-  head SHA is also a merge precondition at the forge.
+  rechecks the PR, checkout, owner, permissions and all receipts. That
+  approval is necessary, not sufficient: a shared project's final merge
+  is held until the host can also enforce current review, CI and base.
 
 ## Architect tools
 

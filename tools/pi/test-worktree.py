@@ -242,6 +242,10 @@ exec "{node}" --permission {allow} --allow-fs-read="$HOME" --allow-fs-read="{mod
                     args = request['git']
                     if args[:2] == ['-C', str(home/'upstream.git')]:
                         assert args[2] in ('rev-parse','branch','update-ref')
+                    elif args[0] in ('ls-remote','fetch','merge'):
+                        assert (args[:3]==['ls-remote','--refs','origin'] and len(args)==4 and args[3].startswith('refs/heads/t3/pi-') or
+                                args==['fetch','--no-tags','--no-recurse-submodules','origin','refs/heads/main:refs/remotes/origin/main'] or
+                                args==['merge','--ff-only','--no-overwrite-ignore','origin/main'])
                     else:
                         assert args[0 if args[0]!='--no-replace-objects' else 1] in commands
                     result = subprocess.run(['git',*args],cwd=root,capture_output=True,timeout=5)
@@ -453,7 +457,7 @@ with tempfile.TemporaryDirectory(dir=os.environ['QQ_JOB_TMP']) as directory:
     try:
         for shared in (False,True):
             test(Path(directory).resolve()/('shared' if shared else 'dedicated'),shared)
-        for mode in ('ordinary','review'):
+        for mode in ('review','host','lost','ordinary'):
             test(Path(directory).resolve()/mode,True,mode)
     finally:
         os.chdir(src)

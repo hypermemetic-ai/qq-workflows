@@ -255,14 +255,25 @@ can use `ci_logs`, `watch_pull_request` and `unwatch_pull_request` by number.
 Only a server monitor stamp for the approved head can carry its merge past
 a watch wake. It grants no new work. Read again after the wake.
 
-Call `pull_request_merge` alone with number and `expectedHeadSha`. The
-[approval rules](EXECUTION.md) apply. Immediately before merge the control
-rechecks the PR detail, review decision, checks, local commit, tracked work,
-remote main and topic, owner and signed evidence. T3 checks the expected
-head atomically, **not** the base or repository configuration. Do not race
-other writers. On any ambiguity, including a lost response, reconcile before
-continuing. A merge does not switch or clean the local checkout. Reconcile
-tracking and fast-forward cleanly before the next delivery.
+**Merge is blocked on T3 `606a112d63`.** PR lists can replay a 30-second-old
+review decision. Detail can replay checks and base for 60 seconds and omits
+the review decision. The server refreshes the head only for its merge guard.
+A green read or watch wake is not proof. Keep the existing provider until
+the host enforces current readiness on merge. Do not bypass the hold.
+
+The [approval rules](EXECUTION.md) still apply. Only a signed local hold for
+pending checks permits another attempt: watch, read the matching PR again
+and revalidate everything. A submission or uncertain outcome must not be
+repeated, even if the response is lost.
+
+After a confirmed merge, a deleted upstream can make status fail. Have one
+execution confirm the remote topic is gone, tracked files and index are clean,
+and `HEAD` is the merged topic. Fetch `origin` with the explicit refspec
+`refs/heads/main:refs/remotes/origin/main` and verify the fetched tree matches
+that topic. Use `git switch --no-overwrite-ignore main` and
+`git merge --ff-only --no-overwrite-ignore origin/main`. Verify `main` tracks
+and equals `origin/main` and unrelated files are intact. Stop on mismatch;
+never reset, clean or force a switch. Start the next change with a new writer.
 
 ### Existing direct-delivery fixture (not CGX policy)
 

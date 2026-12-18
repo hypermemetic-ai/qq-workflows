@@ -321,7 +321,17 @@ function reviewedMerge(ctx: ExtensionContext, seat: Seat, call: string, args: Re
       requireOk(notices.length && notices.every(d => d.status === "returned" && open.has(d.request)));
     }
     if (m.role !== "toolResult") continue;
-    requireOk(m.toolName !== mergePR && m.toolName !== createPR);
+    if (m.toolName === mergePR) {
+      // Only our own signed, pre-send checks hold is recoverable. Neither
+      // a bridge error nor its text can attest that no merge was attempted.
+      const wait = (m.details as {waitingForChecks?:string})?.waitingForChecks;
+      requireOk(topicRepository && m.isError && wait);
+      const proof = store.readSigned<string>("merge-wait-" + hash(m.toolCallId));
+      requireOk(proof.tag === wait && proof.value === pin.call);
+      read = false;
+      continue;
+    }
+    requireOk(m.toolName !== createPR);
     if (topicRepository && m.toolName === readPR) read = !m.isError &&
       (m.details as {reviewed?:string})?.reviewed === `${pin.number}:${pin.branch}:${pin.base}:${pin.head}`;
     if (!isExecutionControl(m.toolName)) continue;
@@ -788,9 +798,12 @@ export default function background(pi: ExtensionAPI, primary: readonly string[],
     if (merge && topicRepository) {
       requireOk(pr.mergeability === "mergeable" && (pr.autoMergeEnabled === false || pr.autoMergeEnabled === null) &&
         (pr.behindBy === null || pr.behindBy === 0) &&
-        pr.unresolvedThreads === 0 && !pr.unresolvedThreadsTruncated && pr.checks?.pending === 0 && !pr.checks.incomplete &&
-        Array.isArray(pr.checks.failed) && !pr.checks.failed.length, "PR checks or review unresolved.");
-      // T3 exposes the review decision only on list, not on detail.
+        pr.unresolvedThreads === 0 && !pr.unresolvedThreadsTruncated && !pr.checks?.incomplete &&
+        Array.isArray(pr.checks?.failed) && !pr.checks.failed.length, "PR checks or review unresolved.");
+      if (Number.isSafeInteger(pr.checks.pending) && pr.checks.pending > 0) return;
+      requireOk(pr.checks.pending === 0, "PR checks or review unresolved.");
+      // A cached list can veto, never authorize. The adapter must also
+      // enforce current readiness on the final action.
       const page = await invoke(ctx,call,"pull_request_list",{state:"open",limit:100},signal);
       const rows = page.pullRequests.filter((r:any) => r.number === pr.number && r.url === pr.url);
       requireOk(rows.length === 1 && rows[0].state === "open" && rows[0].isDraft === false &&
@@ -878,11 +891,21 @@ export default function background(pi: ExtensionAPI, primary: readonly string[],
       const pin = reviewedMerge(ctx,signingSeat,call,args);
       if (pin) {
         const target = await verifyPR(ctx,call,pin,signal,true);
+        if (!target) {
+          requireOk(topicRepository && !signal?.aborted && isDeepStrictEqual(reviewedMerge(ctx,signingSeat,call,args),pin));
+          const waitingForChecks = new Handoff(pin.writer).save("merge-wait-" + hash(call),pin.call);
+          return {...reply("Checks pending; merge not sent. Watch the PR and read it again after checks finish.",
+            {waitingForChecks}),isError:true};
+        }
         const actual = topicRepository ? await projectTopic!(ctx,signal,
           completed(ctx,new Handoff(pin.writer).read<Grant>("grant"),true).receipt,"verify") : await checkout(ctx,signal);
         requireOk(isDeepStrictEqual(actual,{head:pin.head,branch:pin.branch}));
         requireOk(!signal?.aborted && isDeepStrictEqual(reviewedMerge(ctx,signingSeat,call,args),pin));
         args = {...target,expectedHeadSha:pin.head,...(args.method ? {method:args.method} : {})};
+        // A lost response (or crash without a journal result) must not
+        // permit another submission for the same signed PR creation.
+        if (topicRepository) requireOk(new Handoff(pin.writer).publish("merge-attempt-" + hash(pin.call),call),
+          "Merge previously reserved. Reconcile; do not repeat it.");
       }
       const out = await tool.execute(call,args,signal,update,ctx);
       if (topicRepository && !out.isError) {
