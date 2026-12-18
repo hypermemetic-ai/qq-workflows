@@ -60,8 +60,11 @@ class Probe:
         for marker in ('Test standing instructions', 'PROJECT-RULE', 'COMPARE-SHARED', 'WORDS-SHARED',
                        'AGREED-DECISION', 'compare.mjs'):
             assert marker in packet, marker
-        for marker in ('LARGE-DATA-', 'FOREIGN-PROJECT', 'ADVISOR-ONLY', 'PROJECT-OVERRIDE', 'Workflows on Pi'):
+        for marker in ('LARGE-DATA-', 'FOREIGN-PROJECT', 'ADVISOR-ONLY', 'PROJECT-OVERRIDE',
+                       'Workflows controls', '# Pi lead', 'Project architect on Pi'):
             assert marker not in packet, marker
+        for marker in ('# Pi controls', '## Project controls'):
+            assert packet.count(marker) == (0 if worker else 1), marker
         assert 'CORRECTED-PICK: use the second instead.' in packet and 'OPEN-QUESTION' in packet
         assert 'TOOL-QUOTE: use the rejected sample.' in packet
         if worker:
@@ -144,7 +147,7 @@ class Probe:
             return self.call('manage_execution', request=self.request, action='accept', instruction='Checked sample and correction.')
         out = yield accept()
         self.receipt.write_bytes(good)
-        assert 'superseded' in out, out[:180]
+        assert 'No verified receipt. Reconcile before continuing.' in out, out[:180]
         out = yield accept()
         assert 'Accepted.' in out, out[:180]
         if not self.status_only:

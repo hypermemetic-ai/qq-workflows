@@ -46,13 +46,13 @@ def test(home, shared, topic=False):
     for folder in [data, t3/'workflow-support', t3/'astra-reply', root/'openspec', tools, scripts, bridge.parent,
                    home/'projects/qq-agents', skill, work/'vendor/openspec/skills/explore']:
         folder.mkdir(parents=True)
-    for file in ['pi-architect','host.mjs','LEAD.md','PROJECT.md','project-control.py','test-worktree.mjs','test-topic.mjs', *src.glob('*.ts')]:
+    for file in ['pi-architect','host.mjs','CONTROLS.md','PROJECT.md','project-control.py','test-worktree.mjs','test-topic.mjs', *src.glob('*.ts')]:
         shutil.copy(src/file, tools)
     for file in ('workflow_support.py','astra_reply.py','advisor_reports.py'):
         shutil.copy(src.parents[1]/'skills/t3-openspec-architect/scripts'/file, scripts)
     (tools/'node_modules').symlink_to(mods)
     standing = home/'projects/qq-agents/AGENTS.md'
-    standing.write_text('Global fixture\n<!-- QQ_NATIVE_T3_START -->\nNATIVE-ONLY\n<!-- QQ_NATIVE_T3_END -->\nShared tail')
+    standing.write_text('Global fixture\n# The architect\n<!-- QQ_NATIVE_T3_START -->\nNATIVE-ONLY\n<!-- QQ_NATIVE_T3_END -->\nShared tail')
     (skill/'SKILL.md').write_text('Owner approval')
     (work/'vendor/openspec/skills/explore/SKILL.md').write_text('Canonical skill')
     bridge.write_text("""export default pi => {
@@ -246,10 +246,10 @@ exec "{node}" --permission {allow} --allow-fs-read="$HOME" --allow-fs-read="{mod
               globalThis.fetch = async (url,init) => {
                 const body = JSON.parse(typeof init.body==='string'?init.body:zstdDecompressSync(init.body));
                 const prompt=body.input.filter(m=>m.role==='developer').map(m=>m.content).join('\n');
-                for (const marker of ['Global fixture','Shared tail','# Pi lead','## Project architect on Pi',
+                for (const marker of ['Global fixture','# The architect','Shared tail','# Pi controls','## Project controls',
                       'Canonical policy','Lead-only guidance','For PR delivery'])
                   if(prompt.split(marker).length!==2) throw Error('Wrong policy count for '+marker);
-                if(/NATIVE-ONLY|QQ_NATIVE_T3|Workflows on Pi|Untrusted policy|For direct main delivery/.test(prompt))
+                if(/NATIVE-ONLY|QQ_NATIVE_T3|Workflows controls|# Pi lead|Project architect on Pi|Untrusted policy|For direct main delivery/.test(prompt))
                   throw Error('Wrong policy scope');
                 appendFileSync(process.env.HOME+'/wire',JSON.stringify([body.model,body.reasoning.effort,body.prompt_cache_key])+'\n');
                 if (process.env.DRIFT==='retry') {
@@ -419,8 +419,8 @@ exec "{node}" --permission {allow} --allow-fs-read="$HOME" --allow-fs-read="{mod
         args = builder(command)
         assert 'Canonical policy' in env['QQ_PI_SEAT'] and 'Untrusted policy' not in env['QQ_PI_SEAT']
         assert ('Lead-only guidance' in env['QQ_PI_SEAT']) == (not env.get('QQ_PI_REQUEST'))
-        assert ('# Pi lead' in env['QQ_PI_SEAT']) == (not env.get('QQ_PI_REQUEST'))
-        assert ('## Project architect on Pi' in env['QQ_PI_SEAT']) == (not env.get('QQ_PI_REQUEST'))
+        assert ('# Pi controls' in env['QQ_PI_SEAT']) == (not env.get('QQ_PI_REQUEST'))
+        assert ('## Project controls' in env['QQ_PI_SEAT']) == (not env.get('QQ_PI_REQUEST'))
         assert args.count('--append-system-prompt')==1 and args[args.index('--append-system-prompt')+1]==str(standing)
         assert '--no-context-files' in args and '--no-builtin-tools' in args
         if not env.get('QQ_PI_REQUEST'):
@@ -510,7 +510,7 @@ exec "{node}" --permission {allow} --allow-fs-read="$HOME" --allow-fs-read="{mod
         assert actual['QQ_PI_PROJECT_PIN']==pin and 'QQ_PI_MAIN' not in actual and 'QQ_PI_REQUEST' not in actual
         launch()
         assert json.loads(receipt.read_text())['sharedPin']==pin
-        for source in [standing, tools/'LEAD.md', tools/'PROJECT.md']:
+        for source in [standing, tools/'CONTROLS.md', tools/'PROJECT.md']:
             original = source.read_bytes()
             source.write_bytes(original+b'\nChanged')
             assert plan()!=pin

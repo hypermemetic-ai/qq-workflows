@@ -152,7 +152,9 @@ if (phase==="resume") {
     const out = hook(event,ctx);
     if(out?.systemPrompt) event.systemPrompt=out.systemPrompt;
   }
-  assert.match(event.systemPrompt,/# Pi lead/);
+  assert.match(event.systemPrompt,/# Pi controls/);
+  assert.doesNotMatch(event.systemPrompt,/# Pi lead|Project architect on Pi|Consult before each owner/);
+  assert.match(tools.review.description,/Consult before each owner reply, question or update/);
   assert.doesNotMatch(event.systemPrompt,/For direct main delivery|For PR delivery/);
   const dispatch = await tools.execute.execute("check",input,ctx.signal,null,ctx);
   session.appendMessage({role:"toolResult",toolName:"execute",toolCallId:"check",...dispatch,isError:false,timestamp:5});
@@ -177,7 +179,7 @@ if (phase==="resume") {
   const childPrompt = before.map(hook=>hook({systemPromptOptions:{}},worker)?.systemPrompt).filter(Boolean);
   assert.equal(childPrompt.length,1);
   assert.match(childPrompt[0],/^Fixture\n\nShared\n\[Architect\]/);
-  assert.doesNotMatch(childPrompt[0],/Pi lead|Lead-only guidance|Project architect|For PR delivery/);
+  assert.doesNotMatch(childPrompt[0],/Pi controls|Lead-only guidance|Project controls|For PR delivery/);
   assert.ok(active.includes("read") && !active.includes("write") && !active.includes("message"));
   if (shared) {
     const strength = db.prepare(`UPDATE ${tables}provider_threads SET payload_json=json_set(payload_json,'$.nativeThreadRef.strength',?) WHERE thread_id=?`);

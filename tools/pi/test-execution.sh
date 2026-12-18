@@ -9,7 +9,7 @@ cp "$(dirname "$0")"/{t3-controls.ts,mail.ts,test-t3-controls.mjs,background.ts,
 mods=$(realpath "$base/node_modules")
 ln -s "$mods" "$area/node_modules"
 cp "$(dirname "$0")"/{test-fork,test-handoff}.mjs "$area"
-cp "$(dirname "$0")"/{LEAD,PROFILE}.md "$area"
+cp "$(dirname "$0")"/{CONTROLS,PROFILE}.md "$area"
 mkdir "$area/fork"
 cp "$(dirname "$0")"/{codex-route,precompute}.ts "$area/fork"
 if [[ ${1:-} == work || ${1:-} == programme ]]; then

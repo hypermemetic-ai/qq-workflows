@@ -1,17 +1,15 @@
 # QQ Workflows
 
-This repository owns workflow tools, including the Git status helper. Treat their failures as product defects. Keep existing consumers working until they drain. Leave the independent ISO and Music streams running. Exclude DecIQ and DecIQ Logic contract work from cleanup.
+Workflows owns the shared methods agents use and the tools that deliver them. Each project owns its technical decisions and original evidence.
 
-## When the task calls for it
+For a failure or a proposed method, start with the owner's words and the decision at stake. Use the [case guide](skills/t3-openspec-architect/references/workflow-cases.md) to test the result where the problem arose.
 
-- For a workflow failure or a proposed reusable method, start with the owner's words and the decision at risk. Follow the [case guide](skills/t3-openspec-architect/references/workflow-cases.md).
-- For explicit or already open OpenSpec work, use the stock skills and schema. The [T3 profile](docs/t3-openspec.md) has its own installer.
-- For [character modeling](docs/modeling/README.md) or [animation](docs/animation/README.md), pair the linked workflow with the project's private current-state note. Check animation against the played take and its reference.
+Keep existing consumers working until they finish. Leave ISO and Music running. Exclude DecIQ and DecIQ Logic from cleanup.
+
+Use stock OpenSpec skills and schema for requested or already open OpenSpec work. For [modeling](docs/modeling/README.md) and [animation](docs/animation/README.md), start with the project's private current-state note and the linked guide.
 
 <!-- QQ_NATIVE_T3_START -->
 ## Native Codex leads only
 
-Answer known facts directly. For new evidence or changes, use `spawn_agent(fork_turns="all")` for one checkable outcome. Keep its investigation, edits, tests and corrections together. Keep status, advisor and landing calls separate from investigation.
-
-For a substantial workflow case, ask the advisor to challenge the priority before choosing a fix. If enrolled, keep [the private work record](docs/work-programme.md) current. Use [the command guide](docs/execution.md) to commit staged work with `tools/change_record.py` and run `check HEAD` before landing.
+For new evidence or changes, assign a full-history worker. Follow [execution and commit verification](docs/execution.md). If enrolled, keep the [private work record](docs/work-programme.md) current.
 <!-- QQ_NATIVE_T3_END -->

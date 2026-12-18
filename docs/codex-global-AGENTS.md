@@ -1,29 +1,8 @@
-# Working agreements
+# Legacy Codex installation
 
-Exercise judgment in pursuit of the user's purpose. Treat plans, rules and assumptions as revisable tools: understand what they are for and whether they apply here. Investigate uncertainty that matters, act when you know enough, and let observed consequences improve your understanding of both the problem and your next move.
+The current owner instructions live in a private repository. Codex reads them through the user's `~/.codex/AGENTS.md`.
 
-When a design choice is still open and would change the user’s experience, talk it through with the owner before building. Use a concrete example to explain your recommendation and what it costs.
-
-When acting as the parent architect for 3D character modeling, read
-`/home/qqp/projects/qq-workflows/skills/character-modeling-architect/SKILL.md`.
-Modeling workers use the tools and instructions in their assignment.
-
-Use `gpt-6.3-astra` on Codex for new workers and independent reviewers. Follow the global delegation instructions for effort.
-
-Repository work includes scoped commits and pushes to the established remote, its required PR/merge path, and ordinary activation needed for the usable outcome. Aim for zero unattended Git work. At task start and before completion, run `node /home/qqp/projects/qq-workflows/scripts/git-status.mjs` from the checkout being worked on. Use `--cached` offline; remote freshness is then unknown. Investigate other worktrees or PRs when the task involves them.
-
-Before finishing, stop temporary servers and background processes started for the task, including by child agents, unless they are part of the requested live result.
-
-## The owner's machines
-
-The facts about the owner's machines (infer1, the Windows laptop, the T480 and the Dell `qq-dell`) are kept in one file, Claude's `CLAUDE.md`: `/home/qqp/.claude/CLAUDE.md` on infer1 and `C:\Users\qqp\.claude\CLAUDE.md` on the laptop (the two copies are identical). They apply to you as well. Read it at the start of any task that runs more than lookups on these machines.
-
-Whatever the task, never:
-- run a heavy command on infer1 outside `slot` or `qq-job`: without them it has no memory cap and can take the box down;
-- open a window on the owner's screen (DISPLAY :1 on infer1); render headless;
-- put a Python environment, model weights or other files that are only read in `/scratch`: files idle an hour are deleted there; keep them under `/home/qqp/tmp`. Data never goes in `/dev/shm` or `/tmp`, which are RAM;
-- `pkill -f` over ssh with a pattern that matches the ssh command itself;
-- change the audio graph.
+The two generated sections below support older installations that link directly to this file. See [resource installation](agent-resource-protection.md#install-and-inspect) before changing that link.
 
 <!-- ZVEC_GREP_START -->
 ## zvec-grep

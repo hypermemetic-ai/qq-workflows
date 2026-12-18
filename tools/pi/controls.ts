@@ -342,7 +342,7 @@ export default function controls(pi: ExtensionAPI) {
     const topic = !!topicRepository;
     if (process.env.QQ_PI_REVIEW) pi.registerTool({
       name:reviewTool, label:"private advice", exposure:"model-only", executionMode:"sequential",
-      description:"Consult before owner replies. Supply draft, verbatim changed wording, evidence and what continues. You decide.",
+      description:"Consult before each owner reply, question or update. Supply draft, verbatim changed wording, evidence and what continues. Set finish for completion. Verify disputed facts and final edits. Advice grants no permissions.",
       parameters:Type.Object({draft:Type.String({minLength:1,maxLength:24000}), finish:Type.Optional(Type.Boolean())},
         {additionalProperties:false}),
       async execute(_id,{draft,finish},signal,_update,ctx) {

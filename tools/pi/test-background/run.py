@@ -20,7 +20,7 @@ home = Path(os.environ['QQ_JOB_TMP']) / 'isolated'
 work = home / 'projects/qq-workflows'
 data = home / '.t3/userdata'
 base = home / '.local/share/qq-workflows/pi'
-binary = Path.home() / '.t3/runtime/versions/0.1.16-qq.1/t3'
+binary = (Path.home() / '.local/bin/t3').resolve(strict=True)
 pi = Path.home() / '.local/share/qq-workflows/pi/runtime/1.10.0/node_modules/.bin/pi'
 node = Path(shutil.which('node')).resolve()
 # --standard was the old name for the lower-effort test configuration.
