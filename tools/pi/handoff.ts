@@ -98,6 +98,10 @@ export function projectIndex(start?: Snapshot["cleanBase"]) {
   } catch { /* Missing Git metadata grants no publication. */ }
 }
 export const hash = (bytes: string | Buffer) => createHash("sha256").update(bytes).digest("hex");
+// Old workers only understand full-access jobs. Make them reject a reader
+// before tool activation rather than silently ignoring its narrower grant.
+export const snapshotDigest = (tag: string, inspection: Grant["inspection"]) =>
+  hash(inspection ? `${inspection}:${tag}` : tag);
 
 export function traceHash(path: string) {
   const file = openSync(path, "r"),
@@ -216,7 +220,7 @@ export function projection(grant: Grant, notification?: string) {
         JOIN orchestration_v2_projection_messages m ON a.run_id=m.run_id AND a.thread_id=m.thread_id
         WHERE a.thread_id=p.thread_id AND a.status IN ('interrupted','cancelled','failed')
           AND json_extract(m.payload_json,'$.delegatedCompletion.parentRunId')=s.run_id
-          AND json_extract(m.payload_json,'$.delegatedCompletion.taskIds[0]')=s.subagent_id) AS lostWake,
+          AND s.subagent_id IN (SELECT value FROM json_each(m.payload_json,'$.delegatedCompletion.taskIds'))) AS lostWake,
       EXISTS (SELECT 1 FROM orchestration_v2_projection_runs a
         WHERE a.thread_id=p.thread_id AND a.status='queued') AS queued
       FROM orchestration_v2_projection_subagents s
@@ -283,7 +287,7 @@ export function projection(grant: Grant, notification?: string) {
         WHERE m.thread_id=? AND r.status='running' AND m.role='user'
           AND json_extract(m.payload_json,'$.creationSource')='server'
           AND json_extract(m.payload_json,'$.delegatedCompletion.parentRunId')=?
-          AND json_extract(m.payload_json,'$.delegatedCompletion.taskIds[0]')=?
+          AND ? IN (SELECT value FROM json_each(m.payload_json,'$.delegatedCompletion.taskIds'))
           AND json_extract(m.payload_json,'$.text')=?`)
         .get(grant.thread, task.runId, task.id, notification);
       requireOk(delivered);

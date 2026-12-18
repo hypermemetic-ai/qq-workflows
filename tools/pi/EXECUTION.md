@@ -1,15 +1,34 @@
 # One checked outcome on Pi
 
-A verified full-access Workflows primary starts one T3 app-owned Pi task at a
-time. [The launcher](pi-architect) still starts with built-ins disabled.
+A verified full-access primary starts T3 app-owned Pi tasks. [The launcher](pi-architect) still starts with built-ins disabled.
 [The bridge filter](t3-controls.ts) exposes only primary controls and permits
 four internal T3 tools through nested calls from the execution controls.
 It does not expose general messaging, dispatch, alternate MCP names or shell
 access to the architect. Restricted sessions and ordinary delegated checks
-keep the synchronous [approved-read route](execution.ts). The single-job
-limit belongs to this profile, not T3: the branch, review, completion and
-Git record each track one pending request. Do not lift just the dispatch
-check; T3 can combine multiple task IDs in one delivery.
+keep the synchronous [approved-read route](execution.ts).
+
+## Parallel checks
+
+Use `execute({task:"Check the old reader", constraints:"read-only"})` for
+independent checkout inspections. Send multiple calls together or add one
+later. The first line of `constraints` must be `read-only` or `review`;
+put further limits on following lines. Five requests may be outstanding
+per architect, plus one `review` for an independent reviewer. T3 and job
+limits still apply. End the turn when waiting. No queue or automatic retry.
+
+* The calls launch sequentially, but their children run concurrently. The
+  signed scope permits `read`, `ls` and installed `grep`/`find` inside the
+  checkout, not shell, edit, write, reporting or publication. This is a
+  tool boundary, not filesystem isolation. Older workers reject the reader
+  digest instead of silently taking a full-access assignment.
+* Reader snapshots keep intervening dialogue but omit raw execution-control
+  calls, results and delivery notices. T3 may combine completions. Review
+  each by its own request ID, in any order. Another completion doesn't
+  invalidate a notice; newer owner input still does. A stopped or stale
+  task must be reconciled and cancelled, not restarted automatically.
+* Ordinary `execute` and `report_issue` remain exclusive. Finish all readers
+  before starting either. A reader cannot approve the checkout for commit:
+  the final staged change still needs a separate ordinary execution and review.
 
 ## Architect tools
 
@@ -119,7 +138,7 @@ for the disposable installed T3/Pi test (synthetic inference only).
 ## Private process issues
 
 `report_issue` takes one sentence about an observed workflow failure. It
-uses the same background dispatch, one-job limit, history, steering, Stop
+uses the same exclusive background dispatch, history, steering, Stop
 and review as `execute`. It is not a consultation or authorization to fix
 or publish anything. This profile has no advisor tool. The child title,
 opening message and corrections use fixed wording, never the complaint.
@@ -165,8 +184,11 @@ An already loaded worker keeps its original presentation until it drains.
 `execute` takes the projected active branch before the unresolved
 call, including compaction, edits, images and the current prompt. It checks
 T3 capabilities and requests the same Pi instance, model and thinking level.
-Both sides use standard service, including at xhigh. Dispatch returns
-the request ID and T3's next instruction, not the child's answer. End the turn
+Both sides default to standard service, including at xhigh. The
+[local Fast preference](RUNTIME.md#service-tier) is checked for each model
+turn using the architect's thread (the verified signed parent for a worker).
+No model argument, environment flag or old grant opts in.
+Dispatch returns the request ID and T3's next instruction, not the child's answer. End the turn
 when waiting. T3 owns cancellation and completion, including failure while
 the architect is busy. No Pi follow-up, timer or completion poll is used.
 
@@ -275,6 +297,12 @@ run `run.py steer issue-preview bad-copy wrong-opener wrong-send claimed snapsho
 It reads T3's stored thread titles, task prompts, messages and mobile feed
 items, verifies the worker received the private text, and stops the report
 before preparation.
+
+`--parallel` exercises real concurrent children with an intercepted Codex
+serializer: five readers and the reviewer, an owner side question, targeted
+control, a staggered fork, out-of-order acceptance and publication refusal.
+It also toggles the real family preference in its disposable home and checks
+serialized tiers for the architect, running workers and a later worker.
 
 `--compact` reruns the history case with a long inherited conversation and
 a synthetic token meter. The fixture cancels the first cut, then lets Pi

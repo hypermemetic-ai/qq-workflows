@@ -49,6 +49,70 @@ let request,
   corrected = false,
   replay = false,
   turns = 0;
+
+async function parallel(messages, signal, tools, last, value) {
+  if (child) {
+    check(tools.includes("read") && tools.every(t => ["read", "ls", "grep", "find"].includes(t)));
+    const job = body(messages.find(m => m.role === "user" && body(m).startsWith("[Architect] Assignment: Inspect ")))
+      .split("Inspect ")[1][0];
+    if (value.startsWith("[Architect] Assignment:")) {
+      log("reader", job);
+      await gate(signal);
+      return call("read", {path:job === "G" ? root + "/events" : "second"});
+    }
+    if (value.startsWith("[Architect] Correction")) {
+      check(job === "A" && value.endsWith("Check A again."));
+      corrected = true;
+      return call("read", {path:"second"});
+    }
+    if (job === "G") {
+      check(last.isError && value.includes("unauthorized"));
+      return text("Outside checkout blocked");
+    }
+    check(last.toolName === "read" && value === "worker-only" && corrected === (job === "A"));
+    return text(`Finding ${job}`);
+  }
+  const dispatch = (id, constraints = "read-only") => call("execute", {task:`Inspect ${id}`,constraints});
+  const jobs = messages.filter(m => m.role === "toolResult" && m.details?.status === "dispatched");
+  const manage = (id, action) => call("manage_execution", {
+    request:jobs.find(m => m.details.prompt === `Inspect ${id}`).details.request,action,
+    instruction:action === "steer" ? "Check A again." : `Reviewed ${id}`});
+  if (value.endsWith("BEGIN-CANARY:parallel")) return [
+    ...[..."ABCDE"].map(id => dispatch(id)),dispatch("excess"),dispatch("F", "review"),dispatch("extra", "review")];
+  if (last.toolName === "execute" && jobs.length === 6 && value.includes("Five outstanding")) {
+    const refused = messages.filter(m => m.role === "toolResult" && m.toolName === "execute" && m.isError);
+    check(refused.length === 2);
+    log("fanout", jobs.map(j => j.details.request));
+    return text("Started");
+  }
+  if (value === "SIDE") return text("Owner answered");
+  if (value === "LATER") return dispatch("G");
+  if (last.details?.prompt === "Inspect G") return text("Staggered");
+  if (value.includes("without a verified receipt")) return manage("G", "cancel");
+  if (last.details?.status === "cancelled" && jobs.length === 7) return text("Reconciled");
+  if (value === "CONTROL") return [manage("A","steer"), manage("C","cancel")];
+  if (last.details?.status === "cancelled") return call("execute", {task:"Conflicting writer"});
+  if (last.toolName === "execute" && last.isError && value.includes("outstanding execution"))
+    return call("report_issue", {issue:"Do not mix reports"});
+  if (last.toolName === "report_issue" && last.isError) return text("Kept exclusive");
+  if (last.role === "user") {
+    const found = [...value.matchAll(/Finding ([A-F])/g)].map(match => match[1]);
+    log("findings", ...found);
+    check(found.length > 0 && !found.includes("C"));
+    if (found.includes("B")) return manage("A", "accept"); // B cannot authorize A
+    if (found.includes("A")) return [..."AFED"].map(id => manage(id, "accept"));
+    return text("Noted");
+  }
+  if (last.toolName === "manage_execution" && last.isError) {
+    check(value.includes("superseded") || value.includes("completed") || value.includes("checked delivery"));
+    return manage("B", "accept");
+  }
+  if (last.details?.status === "returned") return call("git", {action:"commit",subject:"Never commit reader work"});
+  check(last.toolName === "git" && last.isError && /outstanding work|cannot authorize publication/.test(value));
+  log("refused-commit",value);
+  return text("Reviewed");
+}
+
 async function answer(messages, signal) {
   check(++turns < 36);
   const tools = getCurrentTools(messages)
@@ -61,6 +125,7 @@ async function answer(messages, signal) {
   if (value === "Discuss the fixture" || (compact && last.toolName === "git" && value === "Use the second source.")) return text("Compare both sources");
   const initial = messages.find((m) => m.role === "user" && body(m).includes("BEGIN-CANARY:"));
   const mode = initial && body(initial).split("BEGIN-CANARY:").at(-1);
+  if (mode === "parallel") return parallel(messages, signal, tools, last, value);
   const reporting = mode?.startsWith("issue-");
   const invalid = [
     "identity",
@@ -342,6 +407,7 @@ async function answer(messages, signal) {
 export default function fixture(pi) {
   let routeCase;
   if (child && process.env.QQ_PI_TEST_COMPACT) probe = compactionProbe(pi, log, body);
+  const wire = process.env.QQ_PI_TEST_PARALLEL ? compactionProbe(pi, log, body).wire : undefined;
   pi.on("turn_end", async (e, ctx) => {
     if (child && e.message.stopReason === "stop" && existsSync(root + "/hold-receipt")) {
       log("receipt");
@@ -431,18 +497,22 @@ export default function fixture(pi) {
         };
         try {
           const summary = probe?.observe(ctx.messages, m.usage);
-          const payload = probe ? await probe.wire(model, ctx, options, !!summary) : await options.onPayload?.({ model: model.id }, model);
+          const capture = wire ?? probe?.wire;
+          const payload = capture ? await capture(model, ctx, options, !!summary) : await options.onPayload?.({ model: model.id }, model);
+          if (wire) log("tier",payload.model,payload.reasoning.effort,payload.service_tier ?? "default");
           check(
-            payload?.service_tier === undefined && process.env.QQ_PI_PRIORITY === undefined &&
+            (wire || payload?.service_tier === undefined) && process.env.QQ_PI_PRIORITY === undefined &&
               (summary || options.reasoning === process.env.QQ_PI_EFFORT),
           );
           stream.push({ type: "start", partial: m });
           const q = summary ? text(summary) : await answer(ctx.messages, options.signal);
-          m.content.push(q);
-          if (q.type === "toolCall") {
+          m.content.push(...(Array.isArray(q) ? q : [q]));
+          if (m.content[0].type === "toolCall") {
             m.stopReason = "toolUse";
-            stream.push({ type: "toolcall_start", contentIndex: 0, partial: m });
-            stream.push({ type: "toolcall_end", contentIndex: 0, toolCall: q, partial: m });
+            m.content.forEach((toolCall, contentIndex) => {
+              stream.push({ type: "toolcall_start", contentIndex, partial: m });
+              stream.push({ type: "toolcall_end", contentIndex, toolCall, partial: m });
+            });
           } else {
             stream.push({ type: "text_start", contentIndex: 0, partial: m });
             stream.push({ type: "text_delta", contentIndex: 0, delta: q.text, partial: m });

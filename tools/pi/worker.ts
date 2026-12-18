@@ -1,14 +1,15 @@
 // This is the app-owned Pi child, not a second agent inside a parent tool.
-import { accessSync, constants, statSync } from "node:fs";
-import { delimiter, isAbsolute, join } from "node:path";
+import { accessSync, constants, realpathSync, statSync } from "node:fs";
+import { delimiter, isAbsolute, join, relative, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ExtensionAPI, ExtensionContext, SessionManager } from "@earendil-works/pi-coding-agent";
 import { reporter, reporting, reportTools } from "./report.ts";
-import { createTrace, currentRules, direction, directionRule, filterRetired, guardedBash, ordinary, standardPayload, summary } from "./execution.ts";
+import { createTrace, currentRules, direction, directionRule, filterRetired, guardedBash, ordinary, familyPayload, summary } from "./execution.ts";
 import {
   Handoff,
   hash,
+  snapshotDigest,
   traceHash,
   projection,
   projectIndex,
@@ -94,7 +95,8 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
   pi.on("session_start", () => {
     pi.setActiveTools([]);
   });
-  pi.on("before_provider_request", (e, ctx) => standardPayload(e.payload, ctx.model));
+  pi.on("before_provider_request", (e, ctx) =>
+    familyPayload(e.payload, ctx.model, trace && !denied ? grant.thread : undefined));
   pi.on("input", (e, ctx) => {
     try {
       store.current();
@@ -104,7 +106,7 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
         requireOk(grant.childThreadId === thread() && grant.request === request && e.text.endsWith("\n\n" + grant.prompt));
         const signed = store.readSigned<Snapshot>("snapshot");
         if (grant.presentation) {
-          requireOk(!e.streamingBehavior && grant.presentation.snapshotHash === hash(signed.tag));
+          requireOk(!e.streamingBehavior && grant.presentation.snapshotHash === snapshotDigest(signed.tag, grant.inspection));
           verifyMessage(grant);
         } else requireOk(grant.prompt === `QQ-EXEC:${request}:${signed.tag}`);
         snapshot = signed.value;
@@ -121,7 +123,10 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
         trace.appendThinkingLevelChange(snapshot.effort);
         for (const m of snapshot.history) trace.appendMessage(m);
         trace.appendCustomEntry("qq.execution", grant);
-        if (grant.inbox) {
+        if (grant.inspection) {
+          requireOk(grant.presentation && !grant.inbox && !snapshot.cleanBase);
+          tools = new Set([...tools].filter(t => ["read", "ls", "grep", "find"].includes(t)));
+        } else if (grant.inbox) {
           issue = reporter(pi, snapshot, grant, trace.getSessionId());
           tools = new Set(reportTools);
         }
@@ -152,7 +157,9 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
       return {
         systemPrompt:
           currentRules(snapshot.system) + (projectGuidance ? "\n\n" + projectGuidance : "") + directionRule +
-          (issue ? reporting : "\nThis is the execution part of the task. Use only the supplied tools within existing permissions. " +
+          (issue ? reporting : grant.inspection ?
+            `\nIndependent ${grant.inspection} task. Inspect only this checkout. Return findings, evidence and limits under 2200 characters.` :
+          "\nThis is the execution part of the task. Use only the supplied tools within existing permissions. " +
           "Bash runs inside qq-job automatically. Do not nest it. Do not publish. Verify the result and return evidence and limits under 2200 characters."),
       };
   });
@@ -191,6 +198,18 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
     try {
       authorized(ctx);
       requireOk(!e.parentToolCallId && tools.has(e.toolName));
+      if (grant.inspection) {
+        // No sibling journals, grants or symlink escapes. Give the built-in
+        // tool the checked absolute path (no second ~ or @ expansion).
+        const input = e.input as { path?: string };
+        const path = resolve(ctx.cwd, input.path || ".");
+        const parts = relative(ctx.cwd, path).split("/");
+        requireOk(parts[0] !== ".." && !parts.includes(".git") && !/[^\S ]/u.test(path) &&
+          !/^[~@]/.test(input.path ?? "") && realpathSync(path) === path);
+        const stat = statSync(path);
+        requireOk(stat.isFile() || stat.isDirectory());
+        input.path = path;
+      }
     } catch {
       return {
         block: true,
