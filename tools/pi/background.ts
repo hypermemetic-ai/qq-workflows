@@ -19,6 +19,7 @@ import {
   taskKey,
   thread,
   type Correction,
+  type Failure,
   type Grant,
   type Receipt,
   type Snapshot,
@@ -112,6 +113,20 @@ function bound(ctx: ExtensionContext, grant: Grant) {
   requireOk(isDeepStrictEqual(store.read("grant"), grant));
   return store;
 }
+// A historical link is evidence only. A revoked attempt can be continued,
+// but cannot lend its owner, grant, result or permissions to the new task.
+function continuation(ctx: ExtensionContext, callEntry: string, ref: string) {
+  const branch = ctx.sessionManager.getBranch();
+  const matches = branch.slice(0, branch.findIndex(e => e.id === callEntry)).flatMap(e => {
+    if (e.type !== "message" || e.message.role !== "toolResult" || e.message.isError ||
+        currentName(e.message.toolName) !== operation) return [];
+    const g = e.message.details as Grant | undefined;
+    return g?.status === "dispatched" && g.call === e.message.toolCallId && !g.inbox &&
+      g.request.startsWith(ref) ? [g] : [];
+  });
+  requireOk(matches.length === 1, "Use a unique earlier execution from this branch.");
+  return bound(ctx, matches[0]).id;
+}
 // Neither an idle Stop nor interruption of a queued delivery necessarily
 // sends an abort to the parent Pi process. Reconcile on the next turn.
 function revokeIfStopped(ctx: ExtensionContext, grant: Grant) {
@@ -129,6 +144,13 @@ function revokeIfStopped(ctx: ExtensionContext, grant: Grant) {
     // Missing authority is a hold, never a reason to restart a job.
   }
 }
+class MissingReceipt extends Error {
+  readonly reason?: Failure;
+  constructor(reason?: Failure) {
+    super("No verified receipt. Reconcile before continuing.");
+    this.reason = reason;
+  }
+}
 function completed(ctx: ExtensionContext, grant: Grant, adopting = false) {
   const store = bound(ctx, grant);
   store.current();
@@ -136,10 +158,15 @@ function completed(ctx: ExtensionContext, grant: Grant, adopting = false) {
   requireOk(task.open && task.status === "completed" && task.childStatus === "completed");
   if (adopting) requireOk(!task.queued, "Reconcile queued T3 input before adoption.");
   const revision = store.revision();
-  const record = store.read<CheckedResult>("result-" + revision);
+  let record: CheckedResult;
+  try { record = store.read<CheckedResult>("result-" + revision); }
+  catch (error) {
+    throw new MissingReceipt(adopting ? undefined : store.failure(revision, task.childSessionFile as string, error as NodeJS.ErrnoException));
+  }
   const { receipt, result } = record;
   requireOk(
     isDeepStrictEqual({ ...receipt, ...grant, status: "returned" }, receipt) &&
+      receipt.continues === grant.continues &&
       receipt.status === "returned" &&
       receipt.revision === revision &&
       receipt.childSessionFile === task.childSessionFile &&
@@ -355,11 +382,12 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
         marker.digest = receipt.digest;
         marker.revision = receipt.revision;
         notes.push(`Checked execution ${request}: receipt verified, not the conclusion. Not owner input. Review against newer input, accept or cancel, then continue open work.${media ? " WAV available: listen before acceptance." : ""}\n${result}`);
-      } catch {
+      } catch (error) {
         marker.status = "failed";
+        const reason = error instanceof MissingReceipt && error.reason ? ` (${error.reason})` : "";
         const status = state.childStatus === "cancelled" ? "interrupted" : state.status;
         notes.push((grant.inbox ? `Private case issue-${hash(request)}: ` : "") +
-          `Execution ${request} ${status} without a verified receipt. This is an automatic notice, not owner input. Reconcile side effects and cancel before retrying.`);
+          `Execution ${request} ${status} without a verified receipt${reason}. This is an automatic notice, not owner input. Reconcile side effects and cancel before retrying.`);
       }
     }
     const note = notes.join("\n\n") || "Unverified or stale T3 completion. Do not rely on it; reconcile the task.";
@@ -382,20 +410,24 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
   });
   pi.registerTool({
     name: operation,
-    label: "Execute",
+    label: "execute",
     exposure: "model-only",
     executionMode: "sequential",
     description: projectName ?
       "Background task. For parallel checkout reads, start constraints with a line: read-only (or review for a reviewer). Results arrive automatically." :
       "Background task. Run independent tasks together. First line of constraints: investigate for shell with scratch writes, read-only or review for checkout reads. One shared writer. Results arrive automatically.",
     ...executeInput,
+    parameters: Type.Object({ ...executeInput.parameters.properties,
+      continues: Type.Optional(Type.String({ pattern: "^[a-f0-9-]{8,36}$",
+        description: "Only when continuing earlier work, give that attempt's ID or unique prefix." })),
+    }, { additionalProperties: false }),
     async execute(call, input, signal, _update, ctx) {
       return dispatch(call, input, signal, ctx);
     },
   });
   if (!projectName) pi.registerTool({
     name: report,
-    label: "Report workflow issue",
+    label: "report workflow issue",
     exposure: "model-only",
     executionMode: "sequential",
     description: "Report one observed workflow failure privately in one sentence. No repair or publication.",
@@ -404,7 +436,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
       return dispatch(call, { issue }, signal, ctx);
     },
   });
-  async function dispatch(call: string, input: Task | { issue: string },
+  async function dispatch(call: string, input: (Task & { continues?: string }) | { issue: string },
                           signal: AbortSignal | undefined, ctx: ExtensionToolContext) {
     const selected = stable(ctx, signal);
     const reporting = "issue" in input;
@@ -420,7 +452,12 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
       "Review or cancel the conflicting outstanding execution first.");
     requireOk(jobs.size < 5 || (jobs.size === 5 && inspection === "review"),
       "Five outstanding checks; only one additional reviewer is allowed.");
-    const { refs, history, raw } = project(ctx, call, reporting ? report : operation, inspection);
+    const { refs: design, history, raw } = project(ctx, call, reporting ? report : operation, inspection);
+    const refs: Snapshot["refs"] = design;
+    if (!reporting && (input.continues !== undefined || "continues" in raw)) {
+      requireOk(input.continues && input.continues === raw.continues && /^[a-f0-9-]{8,36}$/.test(input.continues));
+      refs.continues = continuation(ctx, refs.callEntry, input.continues);
+    }
     if (refs.owner === priorOwner) {
       const prior = projectedInputs(ctx, priorOwner);
       requireOk(prior.length === 1 && prior[0].owner, "Unverified prior input. Reconcile in a fresh turn.");
@@ -521,7 +558,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
   }
   pi.registerTool({
     name: control,
-    label: "Review work",
+    label: "review work",
     exposure: "model-only",
     executionMode: "sequential",
     description:
@@ -571,6 +608,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
         return reply(text, {status:"listening", request});
       }
       if (action === "steer") {
+        let sending = false;
         try {
           stable(ctx, signal);
           const state = projection(grant);
@@ -582,6 +620,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
           const tag = store.save("steer-" + revision, { revision, instruction, owner: owner.id, message } satisfies Correction);
           if (audioAllowed(grant)) store.retireMedia(revision - 1);
           // An already-running old worker still expects its original envelope.
+          sending = true;
           const sent = await invoke(
             ctx,
             call,
@@ -600,9 +639,10 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
             request,
             revision,
           });
-        } catch (error) {
+        } catch {
           store.revoke();
-          throw error;
+          const outcome = sending ? "Correction delivery uncertain." : "Correction not sent.";
+          throw Error(`${outcome} Execution revoked. Reconcile side effects and cancel before retrying.`);
         }
       }
       stable(ctx, signal);

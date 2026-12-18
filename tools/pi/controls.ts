@@ -95,7 +95,7 @@ export function workHistory(pi: ExtensionAPI): string[] {
   if (process.env.QQ_PI_PROJECT_ID !== "f222c9ae-9138-4e9e-aed8-ac655b6ee144" || process.env.QQ_PI_REQUEST ||
       (process.env.T3CODE_HOME || join(homedir(), ".t3")) !== join(homedir(), ".t3")) return [];
   pi.registerTool({
-    name:historyTool, label:"Work history", exposure:"model-only", executionMode:"sequential",
+    name:historyTool, label:"work history", exposure:"model-only", executionMode:"sequential",
     description:"Recent cross-session work. Pass a listed ref for sources. Not proof of fulfillment.",
     parameters:Type.Object({ref:Type.Optional(Type.String({pattern:"^[a-f0-9-]{8,64}$"}))}),
     async execute(_id,{ref},signal,_update,ctx) {
@@ -114,7 +114,7 @@ export default function controls(pi: ExtensionAPI) {
     const direct = !!process.env.QQ_PI_MAIN;
     const command = ["python3", "-IB", join(homedir(), "projects/qq-workflows/tools/pi/project-control.py")];
     if (process.env.QQ_PI_REVIEW) pi.registerTool({
-      name:reviewTool, label:"Private advice", exposure:"model-only", executionMode:"sequential",
+      name:reviewTool, label:"private advice", exposure:"model-only", executionMode:"sequential",
       description:"Consult before owner replies. Supply draft, verbatim changed wording, evidence and what continues. You decide.",
       parameters:Type.Object({draft:Type.String({minLength:1,maxLength:24000}), finish:Type.Optional(Type.Boolean())},
         {additionalProperties:false}),
@@ -123,7 +123,7 @@ export default function controls(pi: ExtensionAPI) {
       }
     });
     pi.registerTool({
-      name:gitTool, label:"Git", exposure:"model-only", executionMode:"sequential",
+      name:gitTool, label:"git", exposure:"model-only", executionMode:"sequential",
       description:direct ? "Status, commit accepted paths with subject, or push the exact returned commit to main." : "Project status only (cached offline).",
       parameters:Type.Object({action:Type.String({enum:["status","cached", ...(direct ? ["commit","push"] : [])]}),
         ...(direct ? {
@@ -158,7 +158,7 @@ export default function controls(pi: ExtensionAPI) {
     return;
   }
   pi.registerTool({
-    name:gitTool, label:"Git", exposure:"model-only", executionMode:"sequential",
+    name:gitTool, label:"git", exposure:"model-only", executionMode:"sequential",
     description:"Status (cached offline), commit reviewed staged work (subject; optional first design entry from), or check HEAD.",
     parameters:Type.Object({action:Type.String({enum:["status","cached","commit","check"]}),
       subject:Type.Optional(Type.String({maxLength:240})),from:Type.Optional(Type.String({pattern:"^[a-f0-9]+$"}))}, {additionalProperties:false}),

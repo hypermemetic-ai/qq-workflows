@@ -311,6 +311,10 @@ async function sdk(p,script,enabled=true,creator="user") {
   const {session}=await createAgentSession({modelRuntime:runtime,model:runtime.getModel(provider,id),thinkingLevel:"xhigh",
     settingsManager,sessionManager:manager,resourceLoader,noTools:"builtin"});
   await session.bindExtensions({mode:"rpc",onError:e=>errors.push(e)});
+  for (const name of session.getActiveToolNames()) {
+    const {label} = session.getToolDefinition(name);
+    assert.equal(label, label.toLowerCase(), name);
+  }
   session.subscribe(e=>{if(e.type==="tool_execution_end")results.push([e.toolName,e.isError,e.result.content[0].text]);});
   await session.prompt("Actual owner",{source:"rpc"}); session.dispose();
   assert.deepEqual(errors,[]);

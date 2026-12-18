@@ -179,7 +179,7 @@ for line in sys.stdin:
                 else:
                     # Codex can carry schemas in developer additional_tools items.
                     schemas = [t['parameters'] for t in tools if t.get('name') in ('execute','execute_outcome')]
-                    if len(schemas)!=1 or set(schemas[0]['properties'])!={'task','constraints'} or schemas[0]['required']!=['task']:
+                    if len(schemas)!=1 or set(schemas[0]['properties'])!={'task','constraints','continues'} or schemas[0]['required']!=['task']:
                         errors.append('dispatch schema')
                     item = (call('execute',title='Check the source',assignment='Verify the selected fixture.',outcome='Read second.')
                             if phase=='child-astra' else call('execute',task='Read second.'))

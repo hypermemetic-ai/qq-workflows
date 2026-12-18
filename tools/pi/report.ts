@@ -48,7 +48,7 @@ export function reporter(pi: ExtensionAPI, snapshot: Snapshot, grant: Grant, wor
   let prepared: { topic: string; finding: string; index: number } | undefined;
   const reply = (text: string) => ({ content: [{ type: "text" as const, text }], details: {} });
   pi.registerTool({
-    name: "case_evidence", label: "Locate evidence", exposure: "model-only", executionMode: "sequential",
+    name: "case_evidence", label: "locate evidence", exposure: "model-only", executionMode: "sequential",
     description: "Index up to 24 inherited messages, most recent page by default. Match their roles to the conversation.",
     parameters: Type.Object({ before: Type.Optional(Type.Integer({ minimum: 1 })) }),
     async execute(_id, { before }) {
@@ -59,7 +59,7 @@ export function reporter(pi: ExtensionAPI, snapshot: Snapshot, grant: Grant, wor
     },
   });
   pi.registerTool({
-    name: "prepare_case", label: "Prepare private case", exposure: "model-only", executionMode: "sequential",
+    name: "prepare_case", label: "prepare private case", exposure: "model-only", executionMode: "sequential",
     description: "Cite an inspected index and summarize one observed process failure. Do not quote messages or paste logs.",
     parameters: Type.Object({
       index: Type.Integer({ minimum: 0 }), topic: Type.String({ minLength: 1, maxLength: 120 }),

@@ -113,6 +113,24 @@ def label(text, limit):
     return ''
 
 
+def returned(folder, grant):
+    # Never adopt an earlier result after a correction. Bound work even on
+    # a damaged directory; only keep the receipt, not the worker's answer.
+    for revision in range(LIMIT):
+        try:
+            (folder/f'steer-{revision+1}').lstat()
+        except FileNotFoundError:
+            break
+        require(signed(folder, f'steer-{revision+1}')['revision'] == revision+1, 'Wrong revision')
+    else:
+        raise ValueError('Revision limit')
+    receipt = signed(folder, f'result-{revision}')['receipt']
+    require(receipt['status'] == 'returned' and receipt['revision'] == revision
+            and receipt.get('continues') == grant.get('continues')
+            and all(receipt[k] == v for k, v in grant.items() if k != 'status'), 'Wrong receipt')
+    return receipt
+
+
 def attempts(db):
     # Bound candidates *before* filtering/sorting. Seek via project/updated,
     # child_thread_id and the run keys, not every historical task or message.
@@ -169,16 +187,25 @@ def attempts(db):
             state = 'interrupted'
         elif 'failed' in (status, initial) or 'cancelled' in (status, initial):
             state = 'failed/cancelled'
-        elif status == 'running' and initial == 'running':
-            state = 'running'
+        elif status in ('queued','running') and initial in (None,'queued','running'):
+            state = 'pending'
+        receipt = None
         if g and (folder/'revoked').exists():
             state = 'revoked' + ('+interrupted' if state == 'interrupted' else '')
+        elif g and status == initial == 'completed':
+            try:
+                receipt = returned(folder, g)
+                state = 'returned'
+            except FileNotFoundError:
+                state = 'no receipt'
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
         if request in result:  # Conflicting projections are not a second attempt or a reliable anchor.
-            result[request].update(state='unknown', complete=False, source=None, grant=None, direct=False, title='')
+            result[request].update(state='unknown', complete=False, source=None, grant=None, receipt=None, direct=False, title='')
             continue
         # As in handoff.ts, the projected title must equal the signed presentation.
         public = g and match[2] and g['presentation'].get('title') == title
-        result[request] = dict(thread=thread, run=ordinal, source=source, grant=g, state=state,
+        result[request] = dict(thread=thread, run=ordinal, source=source, grant=g, state=state, receipt=receipt,
                                title=label(title, 64) if public else '',
                                task=(run, task), wake=(wake_run, wake_task),
                                complete=status == initial == 'completed', direct=bool(source and source['run'] == run))
@@ -192,19 +219,15 @@ def git(*args):
 
 def pin(job, item, design):
     g = item['grant']
-    if not g or not item['complete'] or item['state'].startswith('revoked'):
+    receipt = item['receipt']
+    if not g or not receipt or job.get('continues') != g.get('continues'):
         return False
     if not (design['path'] == g['parentFile'] and design['thread'] == g['parent']
             and job['finished'] is True and job['review'] and job['inherited'] == [g['owner']]
             and job['call'] == g['callEntry'] and job['taskId'] == g['taskId']
             and job['childThreadId'] == g['childThreadId']):
         return False
-    try:
-        receipt = signed(PI/'requests'/g['request'], f"result-{int(job['revision'])}")['receipt']
-    except (OSError, ValueError, KeyError, TypeError):
-        return False
-    return (receipt['status'] == 'returned' and all(receipt[k] == g[k] for k in g if k != 'status')
-            and receipt['digest'] == job['digest'] and receipt['worker'] == job['thread']
+    return (receipt['digest'] == job['digest'] and receipt['worker'] == job['thread']
             and receipt['last'] == job['last'] and receipt['revision'] == job['revision'])
 
 
@@ -241,7 +264,7 @@ def changes(items):
             times = {e['item']: e['time'] for e in rec['design']['events'] if e['role'] == 'user'}
             for key in pinned:
                 item = items[key]
-                item.update(state='verified record', review=jobs[key]['review'])
+                item.update(state='merged (verified record)', review=jobs[key]['review'])
                 if item['source'] and item['source']['entry'] in times:
                     item['source']['piTime'] = times[item['source']['entry']]
             found.append(dict(pr=pr, merge=merge, commit=commit, jobs=pinned, subject=label(title, 96)))
@@ -275,9 +298,38 @@ def review_edges(items):
         yield key, parent
 
 
+def continuations(items):
+    # Only signed, same-branch links within this window. Never walk arbitrary
+    # file names, join by owner or expand a review/commit into an undertaking.
+    links = {}
+    for key, item in items.items():
+        g = item['grant']
+        prior = g and g.get('continues')
+        if not isinstance(prior, str) or prior not in items or key == prior:
+            continue
+        old = items[prior]['grant']
+        if (old and items[prior]['run'] <= item['run']
+                and all(g[k] == old[k] for k in ('thread','parent','parentFile'))):
+            links[key] = prior
+    for key in list(links):
+        seen = set()
+        while key in links:
+            if key in seen:
+                for node in seen:
+                    del links[node]
+                break
+            seen.add(key)
+            key = links[key]
+    return links
+
+
 def report(db, ref=''):
     items, more = attempts(db)
     landed = changes(items)
+    reviews = list(review_edges(items))
+    for key, prior in reviews:
+        if items[prior]['state'] == 'returned':
+            items[prior].update(state='reviewed', review=items[key]['grant']['checkpoint'])
     groups = defaultdict(list)
     for key, item in items.items():
         groups[item['source']['key'] if item['source'] else ''].append(key)
@@ -289,8 +341,17 @@ def report(db, ref=''):
         if len(matches) != 1:
             return 'No unique reference in this view.'
         focus = matches[0]
-        selected = groups.get(focus, [focus])
-        info = items[selected[0]]
+        links = continuations(items)
+        if focus in items:
+            def root(key):
+                while key in links:
+                    key = links[key]
+                return key
+            start = root(focus)
+            selected = [focus, *(key for key in items if key != focus and root(key) == start)]
+        else:
+            selected = groups[focus]
+        info = items[focus if focus in items else selected[0]]
         lines.append(f"T3 {info['thread']}")
         if src := info['source']:
             lines.append(f"Owner source {src['key']} · run {src['ordinal']} · message {src['message']} · Pi {src['entry']}")
@@ -300,7 +361,12 @@ def report(db, ref=''):
             item = items[key]
             mark = 'direct' if item['direct'] else 'unassigned'
             evidence = ','.join(c['pr'] for c in landed if key in c['jobs'])
-            lines.append(f"{key} · r{item['run']} · {mark} · {item['state']} · review {item.get('review','—')} {evidence}")
+            source = item['source']['key'][:16] if item['source'] else '—'
+            revision = f" · rev {item['receipt']['revision']}" if item['receipt'] else ''
+            link = f' · continues {links[key][:12]}' if key in links else ''
+            title = f" · {item['title']}" if item['title'] else ''
+            lines.append(f"{key} · r{item['run']} · {mark} {source} · {item['state']}{revision}"
+                         f" · review {item.get('review','—')} {evidence}{link}{title}")
         landed = [c for c in landed if c['jobs'].intersection(selected)]
     else:
         counts = Counter(i['state'] for i in items.values())
@@ -318,7 +384,7 @@ def report(db, ref=''):
             when = 'Pi '+stamp[:19] if stamp else 'T3 '+src['time'][:19]
             lines.append(f"{key[:16]} r{src['ordinal']} {src['entry']} {when}Z · {len(direct)} direct, "
                          f"{len(jobs)-len(direct)} context only {heading[:84]}".rstrip(' ·'))
-    for key, parent in review_edges(items):
+    for key, parent in reviews:
         if not ref or parent in selected or key in selected:
             lines.append(f"{key[:12]} r{items[key]['run']} · after review of {parent[:12]} r{items[parent]['run']} · unassigned")
     lines.append('Merged evidence (shared record membership, not attribution):' if landed else 'No verified merge in this view.')
@@ -345,6 +411,14 @@ def report(db, ref=''):
                 titles.append(row)
         if titles:
             lines[title_start:title_start] = ['Task titles (attempt ref → work_history):', *titles]
+    # Many linked attempts can share many merge records. Prefer the exact
+    # requested attempt over losing the whole answer to the control's cap.
+    room = 16384 - 96
+    for index, line in enumerate(lines):
+        room -= len(line.encode('utf-16-le')) // 2 + 1
+        if room < 0:
+            lines[index:] = ['Partial view: additional evidence omitted.']
+            break
     return '\n'.join(lines)
 
 

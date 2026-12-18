@@ -283,6 +283,8 @@ def pi_branch(path):
                              raw_body=sha256(json.dumps(body, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
                              if msg.get("role") == "user" else None,
                              controls={c["id"]: c["arguments"] for c in calls if c["name"] in PI_MANAGE},
+                             continues={c["id"]: c["arguments"]["continues"] for c in calls
+                                        if c["name"] == "execute" and "continues" in c["arguments"]},
                              tasks={c["id"]: pi_payload(pi_assignment(c))
                                     for c in calls
                                     if c["name"] in PI_DISPATCH},
@@ -306,6 +308,29 @@ def pi_event(row):
     if row["calls"]:
         event["tools"] = list(row["calls"].values())
     return dict(event, **row["speech"])
+
+
+def pi_continuation(rows, call, ref):
+    # The earlier attempt can predate the captured design. Keep the link,
+    # not its authority or a second copy of its work.
+    if ref["call"] not in call["continues"] and "continues" not in ref:
+        return
+    prefix = call["continues"].get(ref["call"])
+    target = ref.get("continues")
+    require(isinstance(prefix, str) and re.fullmatch('[a-f0-9-]{8,36}', prefix) and isinstance(target, str)
+            and str(UUID(target)) == target and target.startswith(prefix) and target != ref["request"]
+            and not ref.get("inbox"), "Invalid Pi continuation")
+    matches = []
+    for row in rows:
+        if row is call:
+            break
+        prior = row["details"] or {}
+        if (row["tool"] in {"execute", "execute_outcome"} and not row["error"] and not prior.get("inbox")
+                and prior.get("status") == "dispatched" and prior["call"] == row["call"]
+                and prior["request"].startswith(prefix)):
+            matches.append(prior)
+    require(len(matches) == 1 and matches[0]["request"] == target
+            and all(matches[0][k] == ref[k] for k in ("parent", "parentFile", "thread")), "Invalid Pi continuation")
 
 
 def pi_worker(ref, owner, start, task, corrections=(), detailed=False):
@@ -342,6 +367,8 @@ def pi_worker(ref, owner, start, task, corrections=(), detailed=False):
     require(checked and not calls, "Missing final verification on Pi worker")
     job = dict(thread=header["id"], path=str(path), digest=digest, inherited=[owner["item"]],
                call=ref["callEntry"], first=work[0]["item"], last=ref["last"], finished=True)
+    if "continues" in ref:
+        job["continues"] = ref["continues"]
     if detailed and not start.get("inbox"):
         # Only the checked suffix, never the inherited prefix or tool bodies.
         job["events"] = [pi_event(r) for r in work if r["role"] in {"user", "assistant"}]
@@ -430,6 +457,7 @@ def pi_capture(path, first=None, detailed=False, publishing=False):
                 require(action == "accept" and control["instruction"].strip() and ref == reviews.pop(key, None)
                         and ref["status"] == "returned" and ref["revision"] == len(corrections)
                         and all(ref[k] == v for k, v in dispatch.items() if k != "status")
+                        and ref.get("continues") == dispatch.get("continues")
                         and ref["acceptedOwner"] == owner["item"] and ref["acceptedPayload"] == owner["raw_body"]
                         and notices.get(key) == (ref["delivery"], {
                             k: ref[k] for k in ("status", "request", "taskId", "childThreadId", "revision", "digest")}),
@@ -448,6 +476,7 @@ def pi_capture(path, first=None, detailed=False, publishing=False):
             if ref and ref["status"] == "dispatched":
                 call = seen[ref["callEntry"]]
                 require(bool(ref.get("inbox")) == (row["tool"] == "report_issue"), "Mismatched reporting scope")
+                pi_continuation(rows, call, ref)
                 require(ref.get("inspection") in (None, "read-only", "review", "investigate")
                         and not (ref.get("inbox") and ref.get("inspection"))
                         and ref["request"] not in pending and all(

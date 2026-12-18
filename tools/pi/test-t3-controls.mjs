@@ -7,6 +7,14 @@ import { DatabaseSync } from "node:sqlite";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { getCurrentTools } from "@earendil-works/pi-ai";
 
+function labels(session) {
+  for (const name of [...session.getActiveToolNames(), "mcp__t3-code__delegate_task"]) {
+    const {label} = session.getToolDefinition(name);
+    assert.equal(label, label.toLowerCase(), name);
+    if (name.startsWith("mcp__")) assert.equal(label, "bridge " + name);
+  }
+}
+
 export async function testBridge({open,tool,text,set}) {
   const base = process.env.HOME;
   assert.equal(base, process.env.TMPDIR);
@@ -31,7 +39,7 @@ export async function testBridge({open,tool,text,set}) {
       pi.on("session_start", async () => {
         await Promise.resolve();
         for (const name of ${JSON.stringify([...expected,other,alias])}) {
-          pi.registerTool({name,label:name,description:name,exposure:"deferred",
+          pi.registerTool({name,label:"Bridge " + name.toUpperCase(),description:name,exposure:"deferred",
             parameters:{type:"object",properties:name===${JSON.stringify(read)} ? {threadId:{type:"string"}} : {}},
             execute:async(_id,args)=>globalThis.onBridge(name,args)});
         }
@@ -50,6 +58,7 @@ export async function testBridge({open,tool,text,set}) {
     return script.shift() ?? text("end");
   });
   await session.prompt("Test an approved read and denied calls.");
+  labels(session);
   session.dispose();
   assert.equal(observed.length,8);
   for(const names of observed) {
@@ -87,16 +96,24 @@ export async function testBridge({open,tool,text,set}) {
     assert.deepEqual(names.filter(n=>!n.startsWith("mcp__")).sort(),["execute","git","manage_execution","report_issue","work_history"]);
     assert.ok(!JSON.stringify(messages.filter(m=>m.role==="system")).includes("qq_record"));
     assert.ok(!JSON.stringify(messages.filter(m=>m.role==="system")).includes(stale));
-    assert.match(getCurrentTools(messages).find(t=>t.name==="execute").description,/investigate/);
+    const execute = getCurrentTools(messages).find(t=>t.name==="execute");
+    assert.match(execute.description,/investigate/);
+    assert.ok(execute.parameters.properties.continues);
+    assert.deepEqual(execute.parameters.required,["task"]);
     assert.deepEqual(messages.filter(m=>m.role==="toolResult").slice(0,4).map(m=>m.toolName),current);
     assert.deepEqual(messages.find(m=>m.role==="assistant").content.map(c=>c.name),current);
     return replies.shift() ?? text("end");
   });
   await primary.prompt("Show work across sessions.");
+  labels(primary);
   primary.dispose();
   assert.ok(manager.getBranch().some(e=>e.message?.sections?.addendum?.includes(stale)));
-  const last = JSON.parse(readFileSync("calls","utf8").trim().split("\n").at(-1));
-  assert.deepEqual(last.argv,["--","python3","-IB",join(base,"projects/qq-workflows/tools/pi/rundown.py"),"abcdef123456"]);
+  if (process.permission) {
+    assert.equal(manager.getBranch().find(e=>e.message?.toolCallId===inquiry.id).message.isError,true);
+  } else {
+    const last = JSON.parse(readFileSync("calls","utf8").trim().split("\n").at(-1));
+    assert.deepEqual(last.argv,["--","python3","-IB",join(base,"projects/qq-workflows/tools/pi/rundown.py"),"abcdef123456"]);
+  }
   const {history} = project({sessionManager:manager},dispatch.id);
   assert.doesNotMatch(JSON.stringify(history),/work_history|rundown|peer_mail|PRIVATE|abcdef123456|checked/);
   assert.deepEqual(manager.getBranch().find(e=>e.message?.role==="assistant").message.content.map(c=>c.name),old);
@@ -130,7 +147,7 @@ export async function testBridge({open,tool,text,set}) {
   delete process.env.QQ_PI_REQUEST;
   delete process.env.QQ_PI_PROJECT_ID;
   console.log("T3 primary controls only. Alias, unrelated dispatch, unreviewed publication and missing authority denied.");
-  console.log("Work history: registered project only, guarded fixed argv, resumed names, raw evidence retained, private results excluded.");
+  console.log("Work history: registered project only, resumed lowercase labels, raw evidence retained, private results excluded.");
 }
 
 async function testOwnerCuts({open,tool,text,set,base}) {
@@ -391,6 +408,7 @@ async function testReads({open,tool,text,set,read,base}) {
   messages = undefined;
   const resumed = await open(SessionManager.open(manager.getSessionFile()),null,false,true);
   await resumed.prompt("Continue");
+  labels(resumed);
   resumed.dispose();
   assert.equal(JSON.stringify(reads()),prefix);
   console.log("Workflows thread reads: legacy, older and resumed pages, exact continuation, attribution, full metadata and passthrough verified.");
