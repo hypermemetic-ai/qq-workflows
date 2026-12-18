@@ -1,6 +1,7 @@
 """Installed T3 + Pi + router, isolated homes, inert identities and loopback IO only."""
 import base64
 import fcntl
+import hashlib
 import http.server
 import json
 import os
@@ -133,7 +134,8 @@ for line in sys.stdin:
                     and any(k in expected and self.headers.get('ChatGPT-Account-ID') == 'dummy-'+k
                             and self.headers.get('Authorization') == 'Bearer '+expected[k] for k in routes)
                     and req['model'] == 'gpt-6.3-astra' and b'notasignature' not in body
-                    and req['reasoning']['effort'] == h.effort and 'service_tier' not in req):
+                    and req['reasoning']['effort'] == h.effort
+                    and (req.get('service_tier') == 'priority' if phase == 'child-pro' else 'service_tier' not in req)):
                 errors.append(phase)
             if phase.startswith('401') and count == 1:
                 if phase == '401':
@@ -181,6 +183,8 @@ for line in sys.stdin:
             events = [{'type':'response.created','response':{'id':'resp_'+key}},
                       {'type':'response.output_item.done','item':item,'output_index':0},
                       {'type':'response.completed','response':{'status':'completed','id':'resp_'+key,'output':[item]}}]
+            if phase == 'child-pro':
+                events[-1]['response']['service_tier'] = 'priority' if worker else 'default'
             out = ''.join('event: '+e['type']+'\ndata: '+json.dumps(e)+'\n\n' for e in events).encode()
             self.send_response(200)
             self.send_header('Content-Type','text/event-stream')
@@ -272,8 +276,26 @@ exec {h.pi} "$@" 2>>"$HOME/pi.log"
         turn('reopened','company')
         assert (home/'legacy-tier-seen').exists()
         turn('child-company','company',requests=6)
+        directory = home/'.local/state/codex-route/pi-fast'
+        directory.mkdir(mode=0o700)
+        project_id = (home/'id').read_text().strip()
+        def actor(thread):
+            return hashlib.sha256(f'{project_id}\0{thread}'.encode()).hexdigest()
+        marker = directory/actor(parent)
+        marker.touch(mode=0o600)
         turn('child-pro','pro',requests=6)
+        marker.unlink()
+        child, = h.db.execute('SELECT child_thread_id FROM orchestration_v2_projection_subagents '
+                              'WHERE thread_id=? ORDER BY rowid DESC LIMIT 1',(parent,)).fetchone()
+        saved = {}
+        for role,thread,tier in [('architect',parent,'default'),('worker',child,'priority')]:
+            path = directory/f'last-{role}.json'
+            saved[path] = path.read_bytes()
+            record = json.loads(saved[path])
+            assert path.stat().st_mode & 0o777 == 0o600 and record.pop('at').endswith('Z')
+            assert record == dict(actor=actor(thread), requested='priority', reported=tier)
         turn('child-switch','pro',requests=6)
+        assert all(path.read_bytes() == value for path,value in saved.items())
         assert sum(p=='child-switch' and w for p,w in seen)==2
         assert sum(w for _,w in seen)==8 and len(list((base/'requests').glob('*/result-0')))==4
         assert all((p/'auth.json').read_bytes() == initial[k] for k,p in homes.items())
@@ -321,7 +343,7 @@ exec {h.pi} "$@" 2>>"$HOME/pi.log"
                 if path.is_file():
                     content = path.read_bytes()
                     assert b'notasignature' not in content and b'must-remain-private' not in content
-        print('PASS:', h.effort, 'no service_tier;', len(seen), 'requests including', sum(w for _,w in seen), 'worker requests')
+        print('PASS:', h.effort, 'standard unless selected; raw Fast response tiers;', len(seen), 'requests including', sum(w for _,w in seen), 'worker requests')
         print('PASS: installed T3/Pi, three Codex homes and workers, new/resumed, expiry, 401, fail closed, Stop')
     except Exception:
         print('Failed phase:',phase,'synthetic observations:',seen,'mismatches:',errors)
