@@ -98,57 +98,33 @@ under the job guard for projection and Pi access fixtures.
 
 ## Private messages (off by default)
 
-This experiment has **no idle wake-up**. No deployed profile enables it.
-It requires both `QQ_PI_MAIL=1` and an operator-maintained JSON array of
-allowed local thread IDs in `~/.local/share/qq-workflows/pi/mail/peers.json`
-(private directory and files). Unlisted sessions and workers do not get the
-`message` tool. Each use rechecks enrollment and both identities against
-local full-access Workflows Pi primaries in one project. No title lookup or T3 send.
+`message` needs `QQ_PI_MAIL=1` and private, operator-maintained
+`~/.local/share/qq-workflows/pi/mail/peers.json`. Each array entry binds a
+unique, stable Pi `address` (fresh UUID) to one local `environmentId`,
+`projectId` and `threadId`. Never reuse addresses. Bare IDs do not enroll;
+legacy rows stay isolated. Only current full-access Workflows Pi primaries
+in that project qualify. The adapter checks the active journal on access;
+a replacement journal keeps the conversation’s mailbox. Workers get neither
+the tool nor message calls or results in their inherited history.
 
-* `request` or `info`: `to`, stable non-secret `key`, `body` (one line,
-  240 UTF-8 bytes). Reusing the same key returns the existing reference;
-  changing the contents is refused. Only requests take a `reply` (`ref`,
-  `body`); no address override. A reply acknowledges, not fulfills, a request.
-* `list` shows both directions, age, reason and reference, newest exchange
-  first (pass `before` for older pages). Requests show `unanswered`; FYIs
-  and failed sends are not questions. `read` with `ref` reopens an attempt
-  and any accessible answer. Call either alone. Both views cover this native
-  session only: a T3 thread ID can survive a native session replacement.
-* If a claimed question's recipient run failed, **it may have been seen**.
-  Check for prior work before explicitly calling `{"action":"reissue","ref":"…"}`.
-  Only the original sender can do this, once, after the same peer resumes
-  without a hold or intervening break. No new body, key or address. The
-  original remains guarded. The replacement warns against repeating work.
-  `list` keeps one entry at the original age; `replaces` and `reissuedAs`
-  connect the verified attempts. Only a verified reply to the replacement
-  answers the question, not an interrupted tool success. A partial reissue
-  stays unconfirmed; there is no retry chain. A separate send never links by text.
+* `request` or `info`: `to` (Pi address), stable non-secret `key`, `body`
+  (one line, 240 UTF-8 bytes). **The SQLite commit is the send**, even if
+  the tool result or sender disappears. Retrying the same key returns the
+  same reference from `mail/inbox.sqlite`; changing the payload is refused.
+* `list` shows both directions, eight exchanges at a time (`before` for
+  older pages). `read` a `ref` for incoming text or the answer to your
+  request. Call either alone. `ack` records an optional receipt by `ref`;
+  `reply` answers a request by `ref` and `body`. Neither proves completion.
+* An ordinary text tool result can carry up to three one-time offers of
+  untrusted agent data or answer pointers. No idle wake or automatic retry.
+  An offer commits before inference, so it can be missed. It is **not** a
+  receipt. Reopen explicitly. After checking for prior work, the sender may
+  `reissue` an offered, unanswered, unacknowledged request by `ref` once.
+  Only the linked replacement can then be answered.
 
-The private `mail/inbox.sqlite` record carries both directions. After A’s run
-commits, busy B can see the question once in that same busy run. B can read
-and reply by reference later. After B’s matching run commits, A gets one
-`answer` pointer (ref and peer, not the answer body), even in a later run.
-Use `read` for the body. An explicit read of the answer consumes the pointer.
-
-Offers use ordinary text tool-output boundaries, never an owner message,
-permission or extra call. Up to three share one untrusted block; alternate
-answers and notes, inspecting at most eight candidates per direction per
-boundary. Held rows and backlogs can delay an offer. Idle or missed questions
-stay available by reference. No timer, wake, queue release, interrupt or resend.
-
-Claims persist **before** inference, including across restarts. A failed call
-may miss a note. Neither a claim nor tool success proves receipt. A verified
-reply requires both completed T3 runs, attempts, native identities and exact
-tool results. `answerOffer: unconfirmed` distinguishes attempting to show A
-that reply from proving A saw it. Missing evidence, Stop, holds, provider
-changes or an owner decision can withhold mail or leave a reply ambiguous.
-Reconcile by reference; projection checks cannot retract in-flight input.
-
-Bodies are removed before Pi journal persistence and supplied only on the
-wire. Tool metadata can remain in T3; the model could echo text. Not a secret
-channel or isolation against other processes of the same user. Run
-`python3 -IB tools/pi/test-background/run.py --mail` under the normal guard
-for the disposable installed T3/Pi test (synthetic inference only).
+Bodies travel on the model request, not in Pi’s journal. Metadata can remain
+visible and a model may echo text. This is not a secret channel. Run
+`tools/pi/test-mail.sh` under the job guard for offline crash and SDK tests.
 
 ## Private process issues
 
