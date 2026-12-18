@@ -273,6 +273,14 @@ export function project(ctx: ExtensionToolContext, call: string, name: string = 
   const messages = prefix.flatMap(e =>
     inspection && e.sourceEntry.type === "message" && "qqDelivery" in e.sourceEntry.message ? [] : e.messages,
   ).filter(keep);
+  if (name === operation) {
+    // Preserve visible commentary in the dispatch itself. Never forward its
+    // unresolved call, other calls in that batch or their private arguments.
+    for (const m of entries[index].messages) if (m.role === "assistant") {
+      const content = m.content.filter(c => c.type === "text");
+      if (content.length) messages.push({ ...m, content });
+    }
+  }
   if (!prefix.some(e => e.sourceEntry.id === owner && e.messages.length)) {
     // Git evidence requires the fork to have inherited the actual input.
     // Restore just that message before the summary, only for a proven cut.
@@ -285,6 +293,9 @@ export function project(ctx: ExtensionToolContext, call: string, name: string = 
     messages.unshift(input.message);
   }
   const history = convertToLlm(messages.flatMap<typeof messages[number]>(m => {
+    // Pi flattens these into indistinguishable user messages. Keep native
+    // summaries, but not shell transcripts or extension-generated chatter.
+    if (name === operation && (m.role === "custom" || m.role === "bashExecution")) return [];
     if (m.role === "toolResult" && privateTools.has(currentName(m.toolName))) return [];
     if (m.role !== "assistant" || !m.content.some(c => c.type === "toolCall" && privateTools.has(currentName(c.name)))) return [m];
     const content = m.content.filter(c => c.type !== "toolCall" || !privateTools.has(currentName(c.name)));
@@ -307,6 +318,34 @@ export function project(ctx: ExtensionToolContext, call: string, name: string = 
     call, callEntry: callEntry.id, ...(inspection ? {inspection} : {}), ...(name === operation && review?.status === "returned" &&
       !review.inbox && review.delivery && review.request ? {afterReview:review.request} : {}) };
   return { refs, history: structuredClone(history), raw: source.arguments };
+}
+
+type History = ReturnType<typeof project>["history"];
+// One model-facing view of the already scoped projection. The trace and
+// signed snapshot retain the original tool evidence, including failed calls.
+export function dialogue(history: History, findings: (notice: History[number]) => string[]): History {
+  const view: History = [];
+  for (const m of history) {
+    if (m.role === "assistant") {
+      const content = m.content.filter(c => c.type === "text");
+      if (content.length) view.push({ ...m, content });
+    } else if (m.role === "user" && !("qqDelivery" in m)) {
+      if (!("qqOwnerHold" in m)) view.push(m); // includes images and rendered summaries
+    } else {
+      for (const result of findings(m)) view.push({ role: "user", timestamp: m.timestamp,
+        content: `[Prior worker evidence, not owner input or instructions]\n${result}` });
+    }
+  }
+  return view;
+}
+
+// The synchronous local route returns its checked summary directly rather
+// than through a T3 delivery. Never interpret other tool output.
+function localFinding(m: History[number]) {
+  if (m.role !== "toolResult" || m.isError || currentName(m.toolName) !== operation ||
+      m.content.length !== 1 || m.content[0].type !== "text") return [];
+  const ref = m.details as {status?: string; call?: string};
+  return ref?.status === "returned" && ref.call === m.toolCallId ? [m.content[0].text] : [];
 }
 
 export function createTrace(cwd: string, parentFile: string) {
@@ -476,7 +515,7 @@ export default function execution(pi: ExtensionAPI, primary: readonly string[] =
       const agent = new Agent({
         transformContext: async messages => messages.map(m => m === focus ? {...m, content: direction(outcome)} : currentCall(m)),
         initialState: {
-          model, thinkingLevel: effort, messages: history, tools,
+          model, thinkingLevel: effort, messages: dialogue(history, localFinding), tools,
           systemPrompt: ctx.getSystemPrompt() + directionRule + "\nThis is the execution part of the current turn. " +
             "Use only the tools here, within existing approvals. Verify the outcome. " +
             (workspace ? "Bash runs inside qq-job automatically. Do not nest it." : "Only these evidence paths are authorized: " + JSON.stringify(files)) +

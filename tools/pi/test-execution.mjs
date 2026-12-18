@@ -84,7 +84,7 @@ runtime.registerProvider(provider, {
         const input = {model:model.id, service_tier:"priority"};
         const body = await options.onPayload?.(input,model) ?? input;
         routes.push(body?.service_tier);
-        const message = await answer(context.messages, options);
+        const message = await answer(context.messages, options, reply.usage);
         reply.content.push(message);
         if (message.type === "toolCall") reply.stopReason = "toolUse";
         stream.push({type:"start", partial:reply});
@@ -159,7 +159,11 @@ async function check(kind, expected) {
       return text("back at design");
     }
     workerCount++;
-    if (kind === "write" && workerCount === 4) return tool("read",{path:output});
+    if (kind === "write" && workerCount === 4) {
+      assert.match(JSON.stringify(messages),/Prior worker evidence.*Verified the slope.*Trace execution/);
+      assert.ok(!messages.some(m=>m.role==="toolResult"));
+      return tool("read",{path:output});
+    }
     if (workerCount === 1) {
       if (kind === "blocked") return tool("read",{path});
       if (kind === "forbidden") return tool("read",{path:"../secret.txt"});

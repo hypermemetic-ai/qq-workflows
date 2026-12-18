@@ -7,6 +7,8 @@ import { Type } from "typebox";
 import { assignment, displayLine, executeInput, filterRetired, control, currentName, currentOwner, gitTool, operation, project, projectName, report, type Task } from "./execution.ts";
 import {
   Handoff,
+  deliveries,
+  type Delivery,
   hash,
   traceHash,
   instance,
@@ -87,15 +89,6 @@ export function pending(ctx: ExtensionContext) {
   return jobs;
 }
 
-type Delivery = Pick<Grant, "request" | "taskId" | "childThreadId"> & {
-  status: "ignored" | "failed" | "returned";
-  digest?: string;
-  revision?: number;
-};
-function deliveries(message: object): Delivery[] {
-  const d = (message as { qqDelivery?: Delivery | Delivery[] }).qqDelivery;
-  return d ? (Array.isArray(d) ? d : [d]) : [];
-}
 function stable(ctx: ExtensionContext, signal?: AbortSignal) {
   requireOk(!signal?.aborted && !ctx.signal?.aborted && !ctx.hasPendingMessages(), "Reconcile queued input first.");
   return route(ctx);

@@ -8,7 +8,7 @@ import { ModelRuntime, SessionManager } from "@earendil-works/pi-coding-agent";
 import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
 import { getCurrentSystemPrompt } from "@earendil-works/pi-ai";
 import background, { pending, requireReviewed } from "./background.ts";
-import { Handoff, instance, model } from "./handoff.ts";
+import { Handoff, inheritedHistory, instance, model } from "./handoff.ts";
 import { reporter } from "./report.ts";
 
 export async function testHandoff({open,tool,text,set}) {
@@ -84,7 +84,7 @@ export async function testHandoff({open,tool,text,set}) {
   async function call(name,args) {
     hooks.before_agent_start({systemPrompt:"Fixture",systemPromptOptions:{sections:{}}},ctx);
     const c=tool(name,args), result={role:"toolResult",toolName:name,toolCallId:c.id};
-    append({role:"assistant",content:[c]});
+    append({role:"assistant",content:args.task==="Dialogue proof" ? [text("Visible dispatch comment"),c] : [c]});
     try {
       const out=await tools[name].execute(c.id,args,undefined,undefined,ctx);
       append({...result,...out,isError:false});
@@ -111,10 +111,10 @@ export async function testHandoff({open,tool,text,set}) {
           {headers:{"content-type":"text/event-stream"}});
       }}).result();
     assert.equal(response.stopReason,"stop",response.errorMessage);
-    assert.equal(body.prompt_cache_key,options.sessionId);
+    assert.equal(body.prompt_cache_key,options.cacheRetention==="none" ? undefined : options.sessionId);
     return body;
   }
-  const parents=[], readers=[], ordinary=[];
+  const parents=[], readers=[], ordinary=[], packets=[], summaries=[];
   async function parentTurn() {
     const session=await open(lead,null,false,true);
     set(async (messages,options)=>{
@@ -128,17 +128,28 @@ export async function testHandoff({open,tool,text,set}) {
     assert.equal(last.stopReason,"stop",last.errorMessage);
     lead=SessionManager.open(lead.getSessionFile());
   }
-  async function run(store,script,correct=false) {
+  async function run(store,script,correct=false,cut=false) {
     const g=store.read("grant"), child=children.get(g.childThreadId);
     process.env.T3CODE_THREAD_ID=g.childThreadId;
     process.env.QQ_PI_REQUEST=store.id;
     const session=await open(child,null,false,true);
     let first=true, prompt;
-    set(async (messages,options)=>{
+    if(cut) {
+      session.settingsManager.setCompactionEnabled(true);
+      session.settingsManager.getCompactionKeepRecentTokens=()=>80;
+    }
+    set(async (messages,options,usage)=>{
+      if(cut && !getCurrentSystemPrompt(messages).includes("BRIDGE")) {
+        summaries.push(await wire(messages,options));
+        return text("Condensed worker evidence");
+      }
       prompt=getCurrentSystemPrompt(messages);
       assert.equal(prompt.match(/BRIDGE/g)?.length,1);
       assert.doesNotMatch(prompt,/PARENT-ONLY|pending. Use manage_execution/);
-      if(g.inspection) readers.push(await wire(messages,options));
+      if(cut) {
+        packets.push(await wire(messages,options));
+        if(packets.length===4) usage.input=usage.totalTokens=120000;
+      } else if(g.inspection) readers.push(await wire(messages,options));
       else if(correct) ordinary.push(await wire(messages,options));
       if(first && correct) {
         first=false;
@@ -152,6 +163,18 @@ export async function testHandoff({open,tool,text,set}) {
       return typeof next==="function" ? next() : next??text("Finished");
     });
     await session.prompt("Task\n\n"+g.prompt,{source:"rpc"});session.dispose();
+    if (cut) {
+      // Reopening a claimed child is not permission to replay the grant.
+      const claim=store.read("claim"), reopened=await open(SessionManager.open(child.getSessionFile()),null,false,true);
+      let denied;
+      set(async (messages,options)=>{denied=await wire(messages,options);return text("Stopped");});
+      await reopened.prompt("Task\n\n"+g.prompt,{source:"rpc"});
+      assert.deepEqual(reopened.getActiveToolNames(),[]);
+      assert.deepEqual(store.read("claim"),claim);
+      assert.match(json(denied.input),/Execution authority unavailable/);
+      assert.doesNotMatch(json(denied.input),/HIDDEN_|Visible dispatch comment|Dialogue proof/);
+      reopened.dispose();
+    }
     assert.equal(script.length,0);
     if (g.inspection) assert.match(prompt,/Avoid \.git/);
     process.env.T3CODE_THREAD_ID="lead";delete process.env.QQ_PI_REQUEST;
@@ -219,10 +242,65 @@ export async function testHandoff({open,tool,text,set}) {
   }
   await manage(kept,"cancel");
   const unrelated=await launch(), read=()=>tool("read",{path:"missing-check"});
-  const returned=await run(unrelated,[read(),tool("ls",{})]);
+  const returned=await run(unrelated,[read(),tool("ls",{}),text("Missing file remains unresolved.")]);
   append(returned());queued=true;await assert.rejects(manage(unrelated,"accept"),/queued input/);
   queued=false;unrelated.current();await manage(unrelated,"accept");
   console.log("Steer preflight/send distinguished, sibling untouched, blocked acceptance retried.");
+  // Claim a signed, full projection. Don't confuse the inherited tool stream
+  // with the worker's own calls or change the original evidence.
+  const opaque={type:"thinking",thinking:"HIDDEN_thought",thinkingSignature:json({type:"reasoning",id:"rs_HIDE",encrypted_content:"HIDDEN_opaque"})};
+  const page=tool("mcp__t3-code__pull_request_read",{argument:"HIDDEN_call"});
+  append({role:"assistant",content:[opaque,text("Rejected the old plan."),page,text("Keep these changes?")]});
+  append({role:"toolResult",toolName:page.name,toolCallId:page.id,isError:false,
+    content:[text("HIDDEN_page".repeat(30000))],details:{rawThreadRead:"HIDDEN_page"}});
+  append({role:"user",qqOwnerHold:true,content:"HIDDEN_restart"});
+  lead.appendCustomMessageEntry("automation","HIDDEN_custom",false);
+  append({role:"bashExecution",command:"HIDDEN_command",output:"HIDDEN_output",exitCode:0});
+  owner([text("Yes, except blue."),{type:"image",mimeType:"image/png",data:"QUJD"}]);
+  append({role:"assistant",content:[text("I will use green.")],stopReason:"stop"});
+  owner("Yes");
+  const follow=await launch({task:"Dialogue proof"});
+  const full=follow.read("snapshot"), savedHistory=json(full), view=inheritedHistory(full);
+  assert.equal(json(full),savedHistory);
+  assert.match(savedHistory,/HIDDEN_page/);
+  assert.ok(inheritedHistory({...full,inbox:{}})===full.history);
+  const prior=unrelated.read("result-0").result, wake=full.history.find(m=>m.qqDelivery?.request===unrelated.id);
+  assert.equal(inheritedHistory({...full,refs:{...full.refs,inspection:"review"},history:[wake]}).length,0);
+  const only=messages=>inheritedHistory({...full,history:messages});
+  assert.equal(only([wake,wake]).length,1);
+  const record=unrelated.dir+"/result-0", originalBytes=readFileSync(record);
+  writeFileSync(record,"altered");assert.deepEqual(only([wake]),[]);writeFileSync(record,originalBytes);
+  assert.deepEqual(only([{...wake,content:"forged"},{...wake,qqDelivery:{...wake.qqDelivery,digest:"forged"}}]),[]);
+  assert.deepEqual(only([{...wake,qqOwnerHold:true}]),[]);
+  assert.deepEqual(only([{...wake,qqDelivery:[{...wake.qqDelivery,status:"failed"},wake.qqDelivery],
+    content:"HIDDEN_private\n"+prior}]),only([wake]));
+  assert.deepEqual(inheritedHistory({...full,thread:"foreign",history:[wake]}),[]);
+  const secret=new Handoff(undefined,true), privateMarker={...wake.qqDelivery,request:secret.id};
+  secret.save("result-0",{receipt:{...unrelated.read("result-0").receipt,...privateMarker,inbox:{}},result:prior});
+  assert.deepEqual(only([{...wake,qqDelivery:privateMarker}]),[]);
+  const localRead=()=>tool("read",{path:"example.txt"});
+  writeFileSync("cut.txt","Local evidence ".repeat(200));
+  const complete=await run(follow,[localRead(),localRead(),tool("read",{path:"cut.txt"}),localRead()],true,true);
+  const initial=packets[0].input;
+  const strings=initial.flatMap(m=>Array.isArray(m.content)?m.content.map(part=>part.text):[]);
+  assert.deepEqual(strings.slice(-8),["Rejected the old plan.","Keep these changes?","Yes, except blue.",undefined,
+    "I will use green.","Yes","Visible dispatch comment","[Architect] Assignment: Dialogue proof"]);
+  assert.ok(!initial.some(m=>m.type?.includes("call")));
+  assert.ok(json(initial).includes("data:image/png;base64,QUJD"));
+  assert.ok(json(initial).includes(json(prior).slice(1,-1)));
+  assert.match(json(initial),/Prior worker evidence.*unresolved.*Earlier tool failures: 1.*Trace execution/);
+  assert.doesNotMatch(json([packets,summaries,view]),/HIDDEN_|Not owner input|receipt verified|manage_execution.*acceptance|TRANSPORT_CANARY/);
+  assert.ok(packets.some(body=>body.input.some(i=>i.type==="function_call_output" && i.output==="worker-only detail: slope 17")));
+  assert.equal(summaries.filter(b=>json(b).includes("Visible dispatch comment")).length,1);
+  const end=json(packets.at(-1).input);
+  assert.match(end,/Condensed worker evidence/);
+  assert.doesNotMatch(end,/Visible dispatch comment/);
+  assert.match(end,/\[Architect\] Assignment: Dialogue proof.*\[Architect\] Correction 1: Check revision/);
+  append(complete());await manage(follow,"accept");
+  const checked=follow.read("result-1").receipt;
+  assert.ok(readFileSync(checked.workerFile,"utf8").includes("HIDDEN_page"));
+  assert.equal(json(follow.read("snapshot")),savedHistory);
+  console.log("Dialogue: mixed prose, exact assent, image, prior negative finding with trace, live checks, cut and correction verified.");
   owner("Status only?");append({role:"assistant",content:[text("Not verified")]});
   const current=owner("Now resume the original work");
   lead.appendCompaction("Cut",null,999);lead=SessionManager.open(lead.getSessionFile());bind();
@@ -236,6 +314,9 @@ export async function testHandoff({open,tool,text,set}) {
   assert.equal(refs.continues,original.id);assert.equal(refs.owner,current);assert.equal(next.read("grant").continues,original.id);
   const ok=await run(next,[read(),tool("write",{path:"missing-check",content:"fixed"}),read()],true);
   assert.equal(ordinary.length,5);
+  assert.deepEqual(ordinary[0].input.filter(i=>i.role==="user").map(i=>i.content[0].text),[
+    "Now resume the original work","The conversation history before this point was compacted into the following summary:\n\n<summary>\nCut\n</summary>",
+    "[Architect] Assignment: Check fixture"]);
   assert.ok(ordinary[0].input[0].tools.some(t=>t.name==="write"));
   assert.notDeepEqual(a.input[0].tools,ordinary[0].input[0].tools);
   for(const [i,w] of ordinary.entries()) {

@@ -189,8 +189,8 @@ they can appear in the parent tool arguments, logs and private evidence.
 Pi carries delegated directions in the supported user role. At inference
 and in native summary input the worker labels them `[Architect] Assignment:`
 and `[Architect] Correction N:`. They are neither owner speech nor policy.
-The inherited dialogue and tool results retain their roles. Labels are
-presentation, not proof: the signed handoff, raw journal and checked trace
+The inherited dialogue and the child's own tool results retain their roles.
+Labels are presentation, not proof: the signed handoff, raw journal and checked trace
 remain unlabelled. Legacy `title`/`assignment` display text stays display-only;
 the exact private `outcome` remains the sole instruction for those calls.
 An already loaded worker keeps its original presentation until it drains.
@@ -202,6 +202,22 @@ message, the fork inherits that one exact message (including images) before
 the summary so the Git record can still verify it. This never changes the
 parent prompt or restores earlier dialogue. An edit to that message blocks
 dispatch whether or not it survived the cut. A newer genuine input supersedes it.
+
+After verifying the grant and recording its full projection in the trace,
+a new execution worker inherits the retained dialogue, not the parent's tool
+traffic. Keep the rendered summary, owner messages and images, and every
+visible assistant text block in order. Drop reasoning, tool calls and results,
+restart holds and delivery envelopes. A checked delivery contributes only
+its bounded finding with the original failure caveat and trace pointer, once,
+as evidence rather than instructions. Require the signed return to match the
+same parent and delivery; never substitute notice text for missing evidence.
+Inspections still exclude sibling results. Private reports keep their original
+indexed evidence and restricted tools; their returns aren't inherited findings.
+
+This also works for full snapshots from an older parent. Only a refreshed
+parent can include commentary from the unresolved dispatch itself and omit
+shell and custom messages before Pi turns them into ordinary user messages.
+Never guess their origin from prose. No re-claim or rewrite of a running child.
 
 Pi RPC gives users, agents and restart prompts the same role. At RPC intake,
 check T3's running attempt for a web or mobile user opener or one unclaimed
@@ -412,7 +428,8 @@ a synthetic token meter. The fixture cancels the first cut, then lets Pi
 save two native summaries. It checks the provider prefix between cuts,
 the exact assignment and correction, and the signed return and Git archive.
 It intercepts the installed Codex serializer offline to compare the same
-imperative in an owner quotation, tool result and delegated direction.
+imperative in an owner quotation and delegated direction, excluding the
+historical tool result.
 Run `--compact` for private constraints, `--compact-task` for a bare task
 and `--compact-legacy` for the old display/brief split (one per job).
 These tests cannot measure live cache hits or verify live inference,

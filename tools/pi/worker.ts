@@ -10,6 +10,7 @@ import { audioAllowed, audioBash, foregroundPayload, publishAudio } from "./audi
 import { createTrace, currentRules, direction, directionRule, filterRetired, findingRule, guardedBash, ordinary, summary } from "./execution.ts";
 import {
   Handoff,
+  inheritedHistory,
   hash,
   snapshotDigest,
   traceHash,
@@ -135,6 +136,9 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
         trace.appendThinkingLevelChange(snapshot.effort);
         for (const m of snapshot.history) trace.appendMessage(m);
         trace.appendCustomEntry("qq.execution", grant);
+        // Derive once after verification and claim, even for an older parent.
+        // Foreground, native summary and shared checkpoint must use one view.
+        snapshot = { ...snapshot, history: inheritedHistory(snapshot) };
         if (grant.inspection) {
           requireOk(grant.presentation && !grant.inbox && !snapshot.cleanBase);
           const shell = grant.inspection === "investigate";
