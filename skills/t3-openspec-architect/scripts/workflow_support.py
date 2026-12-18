@@ -851,12 +851,32 @@ def prompt_evidence(home, thread, event, budget):
     return decision_evidence(cards, prompt, prior, budget=min(budget, 1400))
 
 
+def programme_context(home, thread, event):
+    # Child hooks can carry the parent's native session ID. Do not use a
+    # checkout path or the ordinary inherited-worker binding for this view.
+    session = event.get("session_id")
+    if (not session or event.get("agent_id") or event.get("hook_event_name") not in
+            ("UserPromptSubmit", "SessionStart") or not (home/"workflow-support/programme").is_dir()):
+        return ""
+    try:
+        with database(home) as db:
+            bound = native_thread(db, session)
+        if not bound or (thread and thread != bound) or bound != registry(home)["inbox"]["threadId"]:
+            return ""
+        spec = importlib.util.spec_from_file_location("work_programme", Path(__file__).with_name("work_programme.py"))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module.execute(home, bound, session, "context")
+    except (KeyError, ValueError, TypeError, OSError, sqlite3.Error):
+        return "Programme unavailable. Recheck current sources before relying on earlier status."
+
+
 def hook_output(home, thread, event, now=None):
     """The passages when they are due, then the time. The time is last so the text before it stays cacheable."""
     standing = hook_context(home, thread, event)
     stamp = clock(home, thread, event["session_id"], now)
     evidence = prompt_evidence(home, thread, event, CAP - len(standing) - len(stamp) - 4)
-    return "\n\n".join(filter(None, [standing, evidence, stamp]))
+    return "\n\n".join(filter(None, [standing, evidence, programme_context(home, thread, event), stamp]))
 
 
 def hook_evidence(home, config, db, thread, source_path, marker):

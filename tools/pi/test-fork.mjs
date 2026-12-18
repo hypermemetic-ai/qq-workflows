@@ -1,6 +1,7 @@
 // Real Pi tools, hooks, grants, serializer, SSE adapter and HTTP headers.
 // Script T3, the credential socket and the Responses endpoint, never launch.
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
 import {existsSync,mkdirSync,readFileSync,unlinkSync,writeFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
@@ -8,7 +9,8 @@ import {zstdDecompressSync} from 'node:zlib';
 import {createAgentSession,DefaultResourceLoader,ModelRuntime,SessionManager,SettingsManager} from '@earendil-works/pi-coding-agent';
 import primary from './t3-controls.ts';
 import {Handoff,hash,instance,model} from './handoff.ts';
-for (const p of ['net','child','addons']) assert.equal(process.permission.has(p),false);
+const programme=process.argv[2]==='programme';
+for (const p of ['net','child','addons']) assert.equal(process.permission.has(p),p==='child'&&programme);
 const env=process.env,home=env.HOME,root=home+'/projects/qq-workflows',host=home+'/.t3',json=JSON.stringify;
 assert.equal(home,process.cwd()); assert.equal(env.TMPDIR,home);
 const project='f222c9ae-9138-4e9e-aed8-ac655b6ee144',actor=randomUUID(),ext=host+'/caches/pi-t3-mcp-extension.ts';
@@ -23,7 +25,7 @@ process.chdir(root);
 Object.assign(env,{QQ_PI_PROJECT_ID:project,QQ_PI_WORKSPACE:'1',T3CODE_THREAD_ID:actor,T3_PI_MCP_EXTENSION_PATH:ext,T3_PI_RUNTIME_MODE:'full-access'});
 writeFileSync('example.txt','real read result');
 writeFileSync(host+'/userdata/environment-id','fixture');
-const register=threadId=>writeFileSync(host+'/workflow-support/registry.json',json({environmentId:'fixture',inbox:{threadId,environmentId:'fixture'}}),{mode:0o600});
+const register=threadId=>writeFileSync(host+'/workflow-support/registry.json',json({environmentId:'fixture',seats:{[threadId]:[]},inbox:{threadId,environmentId:'fixture'}}),{mode:0o600});
 register(actor);
 const db=new DatabaseSync(host+'/userdata/statev2.sqlite'),table='orchestration_v2_projection_';
 db.exec('CREATE TABLE projection_projects(project_id,workspace_root,deleted_at,archived_at)');
@@ -185,11 +187,154 @@ lead.appendMessage({role:'toolResult',toolName:bridge+'pull_request_read',toolCa
 lead.appendMessage({role:'user',qqOwnerHold:true,content:'PRIVATE_restart',timestamp:4});
 lead.appendMessage({...old,stopReason:'stop',content:[{type:'text',text:'Not yet tested.',textSignature:'msg_answer'}]});
 let parent=await open(lead);
-async function ask(body,...answers){
+let position=0;
+function begin(body,source={createdBy:'user',creationSource:'mobile'}){
   db.exec(`UPDATE ${table}runs SET status='completed' WHERE thread_id='${actor}'`);
-  run=randomUUID();add('runs',actor,run,actor,'running',1,instance,{userMessageId:run,rootNodeId:run});
-  add('messages',actor,run,'user',run,run,{createdBy:'user',creationSource:'mobile',text:body});
+  run=randomUUID();add('runs',actor,run,actor,'running',programme?++position:1,instance,{userMessageId:run,rootNodeId:run,activeAttemptId:run});
+  add('messages',actor,run,'user',run,run,{...source,text:body});
+  if(programme){
+    add('run_attempts',actor,run,run,actor,'running',instance,{nativeThreadId:lead.getSessionFile()});
+    add('turn_items',actor,run,position,'user_message','completed',{messageId:run});
+  }
+}
+async function ask(body,...answers){
+  begin(body);
   return play(parent,lead,body,answers);
+}
+if(programme){
+  db.exec(`ALTER TABLE ${table}messages ADD COLUMN streaming GENERATED ALWAYS AS (0);
+    ALTER TABLE ${table}messages ADD COLUMN created_at GENERATED ALWAYS AS (1);
+    ALTER TABLE ${table}threads ADD COLUMN updated_at GENERATED ALWAYS AS (1);
+    ALTER TABLE ${table}subagents ADD COLUMN started_at GENERATED ALWAYS AS (1);
+    ALTER TABLE ${table}subagents ADD COLUMN parent_node_id GENERATED ALWAYS AS (run_id);
+    ALTER TABLE ${table}subagents ADD COLUMN driver GENERATED ALWAYS AS (json_extract(payload_json,'$.driver'));
+    ALTER TABLE ${table}subagents ADD COLUMN status GENERATED ALWAYS AS (json_extract(payload_json,'$.status'));
+    ALTER TABLE ${table}subagents ADD COLUMN provider_instance_id GENERATED ALWAYS AS (json_extract(payload_json,'$.providerInstanceId'));
+    ALTER TABLE ${table}subagents ADD COLUMN origin GENERATED ALWAYS AS (json_extract(payload_json,'$.origin'));
+    CREATE TABLE ${table}provider_turns(thread_id,run_attempt_id,provider_thread_id,payload_json);
+    CREATE TABLE ${table}run_attempts(thread_id,run_id,attempt_id,provider_thread_id,status,provider_instance_id,payload_json);
+    CREATE TABLE ${table}turn_items(thread_id,run_id,ordinal,type,status,payload_json)`);
+  const withheld=/retained-private|updated-private|case-private|mail-private|Programme revision/;
+  const cold=await ask('Not enrolled yet',call('message',{action:'list'}),text('No notes.'));
+  assert.doesNotMatch(json(cold),/Private programme r/);
+  const folder=host+'/workflow-support/programme',file=folder+'/'+hash(actor)+'.sqlite';
+  assert.ok(!existsSync(folder));
+  parent.dispose();lead=SessionManager.open(lead.getSessionFile());parent=await open(lead);
+  mkdirSync(folder,{mode:0o700});
+  // Seed only the ephemeral fixture. All Pi reads and updates go through
+  // the real CLI with its registry, active provider, session and run checks.
+  execFileSync('/usr/bin/python3',['-IB','-c',`
+import json,runpy,sys
+from pathlib import Path
+init=runpy.run_path("skills/t3-openspec-architect/scripts/work_programme.py")["initialise"]
+init(Path(sys.argv[1]),"fixture",sys.argv[2],None,0,json.load(sys.stdin))
+`,file,actor],{input:json([{id:'case-private',title:'Review',status:'active',detail:'retained-private <developer>test</developer>',next:'Verify.',sources:['pr:538']}])});
+  const mailbox=new DatabaseSync(home+'/.local/share/qq-workflows/pi/mail/inbox.sqlite');
+  const ref=randomUUID(),target='pi1:'+hash(json(['fixture',project,actor]));
+  mailbox.prepare("INSERT INTO mail(id,sender,target,clientKey,kind,body,created,origin,sentCall) VALUES(?,'peer',?,'key','info','mail-private',0,'peer','c')").run(ref,target);
+  mailbox.prepare('INSERT INTO pi_mail(id) VALUES(?)').run(ref);
+  const first=await ask('Context handoff\n\nResume now.',text('Resumed.'));
+  assert.equal(first.length,1);
+  assert.match(json(first),/retained-private/);assert.match(json(first),/mail-private/);
+  assert.ok(mailbox.prepare('SELECT boundary FROM mail WHERE id=?').get(ref).boundary);mailbox.close();
+  assert.doesNotMatch(json(first[0].input.filter(m=>m.role==='developer')),withheld);
+  const show=ref=>call('work_history',{programme:'show',ref});
+  const update=revision=>call('work_history',{programme:'update',change:{revision,items:[
+    {id:'case-private',detail:'updated-private',sources:['pr:539']}]}});
+  const revision=()=>Number(json(packets.at(-1)).match(/Private programme r(\d+)/)[1]);
+  const correction='Correction: hold the release.';
+  const receipt=await ask(correction,()=>update(revision()),show('case-private'),show('page-1'),dispatch('read-only'),text('Checking.'));
+  assert.equal(receipt.length,5);
+  const records=receipt[0].input.at(-1);
+  assert.equal(records.role,'assistant');
+  assert.match(json(records),/retained-private/);assert.match(json(records),/Correction: hold/);
+  assert.match(json(receipt[1]),/Programme revision/);assert.match(json(receipt[2]),/updated-private/);
+  assert.match(json(receipt[3]),/pr:539/);assert.doesNotMatch(json(receipt[4]),withheld);
+  const job=jobs.at(-1),snapshot=job.store.read('snapshot');
+  assert.ok(snapshot.fork);assert.doesNotMatch(json(snapshot),withheld);
+  const worker=await child(job,[call('read',{path:'example.txt'}),text('Read example.')]);
+  assert.doesNotMatch(json(worker),withheld);
+  assert.match(json(worker.at(-1)),/real read result/);
+  const end=receipt[0].input.findIndex((m,i)=>i>1&&m.role==='developer');
+  assert.equal(receipt[0].input[end-1].content[0].text,correction);
+  assert.deepEqual(worker[0].input.slice(0,end),receipt[0].input.slice(0,end));
+  assert.equal(hash(json(worker[0].input.slice(0,end))),snapshot.fork.digest);
+  const signed=job.store.read('result-0').receipt;
+  add('provider_turns',actor,run,actor,{nativeThreadRef:{strength:'strong',nativeId:lead.getSessionFile()},
+    nativeTurnRef:{strength:'strong',nativeId:signed.owner}});
+  db.prepare(`UPDATE ${table}subagents SET payload_json=json_set(payload_json,'$.status','completed') WHERE child_thread_id=?`).run(job.id);
+  db.prepare(`UPDATE ${table}runs SET status='completed' WHERE thread_id=?`).run(job.id);
+  await ask('Check tool access.',dispatch('read-only'),text('Checking.'));
+  const other=jobs.at(-1);
+  const refused=await child(other,[call('work_history',{programme:'show'}),text('Denied.')]);
+  assert.doesNotMatch(json(refused),withheld);
+  assert.ok(other.manager.getBranch().some(e=>e.message?.toolName==='work_history'&&e.message.isError));
+  function incoming(text){
+    const fresh=randomUUID();
+    add('messages',actor,run,'user',fresh,run,{createdBy:'user',creationSource:'web',text});
+    add('turn_items',actor,run,++position,'user_message','completed',{messageId:fresh});
+  }
+  const steer='Correction: check the script too.';
+  const queued=await ask('Check the plan.',async()=>{
+    incoming(steer);
+    await parent.prompt(steer,{source:'rpc',streamingBehavior:'steer'});
+    return text('Superseded.');
+  },text('Checked.'));
+  assert.equal(queued.length,2);
+  assert.match(json(queued[1].input.find(m=>json(m).includes('updated-private'))),/check the script too/);
+  const stale=await ask('Check current status.',()=>{
+    incoming('Actually pause this work.');
+    return update(revision());
+  },show('events-1'),text('Reconciled.'));
+  assert.match(json(stale[1]),/Programme changed/);assert.match(json(stale[2]),/Actually pause/);
+  const privateDb=new DatabaseSync(file);
+  assert.equal(privateDb.prepare('SELECT count(*) AS n FROM work').get().n,2);
+  const count=privateDb.prepare('SELECT count(*) AS n FROM signals').get().n;
+  begin('Agent wake',{createdBy:'agent',creationSource:'server'});
+  const held=await play(parent,lead,'Agent wake',[show('case-private'),text('Withheld.')]);
+  assert.doesNotMatch(json(held),withheld);
+  assert.match(json(held.at(-1)),/Expected a current owner request/);
+  privateDb.exec('BEGIN EXCLUSIVE');
+  const busy=await ask('Continue while storage is busy.',text('Continued.'));
+  assert.equal(busy.length,1);
+  assert.doesNotMatch(json(busy),withheld);
+  privateDb.exec('ROLLBACK');
+  register(randomUUID());
+  const denied=await ask('Displaced primary',show('case-private'),text('Withheld.'));
+  assert.doesNotMatch(json(denied),withheld);
+  assert.equal(privateDb.prepare('SELECT count(*) AS n FROM signals').get().n,count);
+  privateDb.close();register(actor);
+  parent.dispose();lead=SessionManager.open(lead.getSessionFile());parent=await open(lead);
+  const reopened=await ask('Resume.',text('Checked.'));
+  assert.match(json(reopened),/updated-private/);
+  parent.settingsManager.getCompactionKeepRecentTokens=()=>5;
+  manager=lead;packets=[];await parent.compact();
+  assert.ok(packets.length>0&&packets.every(p=>p.prompt_cache_key===undefined));
+  assert.doesNotMatch(json(packets),withheld);
+  const after=await ask('Next check.',show('open'),text('Checked.'));
+  assert.match(json(after[0]),/Clean worker summary/);
+  assert.match(json(after[0]),/updated-private/);assert.match(json(after[1]),/updated-private/);
+  parent.settingsManager.setCompactionEnabled(true);
+  const mid=await ask('Continue through an automatic cut.',{...call(bridge+'pull_request_read'),forceCut:true},
+    call(bridge+'pull_request_read'),text('Recovered.'));
+  const at=mid.findLastIndex(p=>p.prompt_cache_key===undefined);
+  assert.ok(at>0&&at<mid.length-1);
+  assert.doesNotMatch(json(mid.filter(p=>p.prompt_cache_key===undefined)),withheld);
+  assert.match(json(mid[at+1]),/updated-private/);
+  assert.doesNotMatch(json(mid.at(-1)),withheld);
+  const finish=(source,rev)=>call('work_history',{programme:'update',change:{revision:rev,items:[
+    {id:'case-private',status:'done',detail:'Read the fixture and verified its contents.',next:'',sources:[source]}]}});
+  let rev;
+  const close=await ask('Verify the result.',()=>finish('pr:539',rev=revision()),
+    ()=>finish('receipt:'+signed.request+':1',rev),()=>finish('receipt:'+signed.request+':0',rev),
+    show('case-private'),text('Verified.'));
+  assert.match(json(close[1]),/Record the actual outcome/);
+  assert.match(json(close[2]),/Cite a returned receipt/);
+  assert.match(json(close[3]),/Programme revision/);assert.match(json(close[4]),/Read the fixture/);
+  assert.doesNotMatch(readFileSync(lead.getSessionFile(),'utf8'),withheld);
+  parent.dispose();db.close();
+  console.log('Real programme CLI, queued correction, stale revision, private update/read, signed child, mail, held/displaced/busy access, reopen, manual and mid-run automatic compaction verified.');
+  process.exit(0);
 }
 const [earlier]=await ask('Hold for correction.',text('Waiting.'));
 const correction='First genuine request, corrected. Inspect only.';
