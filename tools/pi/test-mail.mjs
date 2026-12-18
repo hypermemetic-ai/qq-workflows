@@ -273,6 +273,16 @@ const apiKey=`a.${Buffer.from(json(claims)).toString("base64url")}.b`;
 const work="work", dispatch="dispatch";
 function extract(p) {
   const output=p.input.at(-1)?.output;
+  const end=p.input.at(-1);
+  if(end?.role==="assistant" && end.content[0].text.includes("BOUNDARY_CANARY")) {
+    const [row]=JSON.parse(end.content[0].text.split("\n")[1]);
+    assert.equal(row.source,"mail");
+    const at=p.input.findLastIndex(m=>m.role==="user");
+    assert.equal(p.input[at].content[0].text,"Actual owner");
+    assert.equal(p.input[at+1].role,"developer");
+    assert.doesNotMatch(json(p.input.slice(0,at+1)),/_CANARY/);
+    return JSON.parse(row.text[0].split("] ")[1]);
+  }
   const label=Array.isArray(output) ? output[1].text : p.input.at(-2)?.content?.[0]?.text;
   if(!label?.startsWith("[Private Pi agent mail;")) return;
   if(output===undefined) assert.deepEqual(p.input.at(-1),{role:"user",content:[{type:"input_text",text:"Actual owner"}]});
@@ -482,11 +492,16 @@ assert.deepEqual((await sdk(C,[])).views,[]);
 await sdk(C,[{action:"reply",ref:delivered.id,body:"BACK_CANARY"}]);
 assert.equal((await sdk(A,[{action:"read",ref:delivered.id}])).views.at(-1)[0].reply,"BACK_CANARY");
 await sdk(C,[{action:"info",to:b,key:"before-dispatch",body:"BOUNDARY_CANARY"}]);
+sessions.get(B).appendMessage({role:"user",content:"Earlier dialogue. ".repeat(550),timestamp:1});
 const auto=await sdk(B,[dispatch]);
 assert.equal(auto.views[0][0].body,"BOUNDARY_CANARY");
 const [otherRequest]=readdirSync(base+"/requests").filter(id=>id!==request);
 const automatic=new Handoff(otherRequest).read("snapshot");
-assert.doesNotMatch(json(automatic),/_CANARY|Private Pi agent mail|"(?:name|toolName)":"message"|pi1:/);
+assert.ok(automatic.fork?.opening,"private offer after the eligible shared owner input");
+assert.equal(automatic.fork.seat,b);
+assert.equal(automatic.fork.tools.filter(t=>t.name==="message").length,1);
+assert.doesNotMatch(json(automatic),/_CANARY|Private Pi agent mail/);
+assert.doesNotMatch(json({...automatic,fork:undefined}),/"(?:name|toolName)":"message"|pi1:/);
 assert.equal(automatic.refs.owner,currentOwner(sessions.get(B).getBranch()).id);
 // An unregistered primary with the same full-access Workflows project and
 // provider is not the inbox. A worker must not even register the tool.

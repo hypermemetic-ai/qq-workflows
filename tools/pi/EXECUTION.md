@@ -160,8 +160,9 @@ this tool nor its calls and results. Legacy rows remain isolated.
   older pages). `read` a `ref` for incoming text or the answer to your
   request. Call either alone. `ack` records an optional receipt by `ref`;
   `reply` answers a request by `ref` and `body`. Neither proves completion.
-* A fresh owner text request can carry a separate untrusted agent note
-  before the unchanged owner input. Ordinary text tool results can also
+* A fresh owner text request can carry a separate untrusted agent note.
+  It follows the private role update on a shared opening. Otherwise it
+  precedes the unchanged owner input. Ordinary text tool results can also
   carry offers. Up to three per request; no idle wake or automatic retry.
   An offer commits before inference, so it can be missed. It is **not** a
   receipt. Reopen explicitly. After checking for prior work, the sender may
@@ -343,17 +344,25 @@ before that reminder and load the bridge once.
 
 ### Workflows shared prefix
 
-On a genuine new prompt, [fork.ts](fork.ts) can fix the boundary just before
+On a genuine new prompt, [fork.ts](fork.ts) shares the input through
 that prompt. Require a verified primary and at least 8,192 characters of
 retained dialogue (skip small histories where the catalog can dominate).
 The architect projects one public first-party catalog, the shared policy,
-and prior owner and visible assistant messages. Historical calls, results
-and reasoning stay in the journal. Host declarations, role, old notices and
-any earlier native summary follow the split. The summary is labeled as
-prehistory; never assume that a summary of mixed activity is safe to share.
-The current loop, later dialogue, tool feedback and pending updates append
-without moving the boundary. Rebuild only on a new eligible epoch, e.g.
-after a natural cut or session load. No journal rewrite or extra summary.
+and visible dialogue ending with the real owner input. Clean follow-up
+dialogue can extend that prefix. After a tool call, delivery or private
+update the boundary stays fixed until a new eligible session load or cut.
+Host declarations and role follow the split. The architect quotes older
+notices and the native summary as untrusted assistant-side records with
+their sources. Private records never enter the shared prefix. Historical
+calls, results and reasoning stay in the journal.
+
+The [implicit write](https://developers.openai.com/api/docs/guides/prompt-caching/#how-caching-works)
+needs the owner input to be the last eligible message in the opening
+request. The Codex route rejected explicit breakpoints on this model.
+Only the worker's own approved historical findings are grouped into a
+single evidence message, keeping the opening in range of the 20 earlier
+message endings checked for reuse. The original journal and signed
+snapshot stay intact. No extra inference or warm-up.
 
 Declarations are **not** availability. Only the native active tools, scoped
 hooks, current grant and verified seat can authorize a call. The architect
