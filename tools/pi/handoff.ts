@@ -297,6 +297,8 @@ export function projection(grant: Grant, notification?: string) {
     requireOk(row, "No matching projection");
     const task = JSON.parse(String(row.task)),
       child = JSON.parse(String(row.child));
+    if (projectName) requireOk((child.worktreePath ?? join(homedir(), "projects", projectName)) === process.cwd(),
+      "Project checkout changed.");
     const key = grant.presentation ? taskKey(grant.request, grant.presentation.snapshotHash) : grant.request;
     const selected = (choice: any) =>
       choice?.instanceId === instance &&
@@ -326,6 +328,8 @@ export function projection(grant: Grant, notification?: string) {
       "Mismatched task projection",
     );
     if (notification !== undefined) {
+      // Unlike explicit acceptance, an automatic delivery has no tool preflight.
+      if (projectName) requireOk(trustedWorkspace(process.cwd()));
       const delivered = db
         .prepare(`SELECT m.message_id FROM orchestration_v2_projection_messages m
         JOIN orchestration_v2_projection_runs r ON r.run_id=m.run_id AND r.thread_id=m.thread_id

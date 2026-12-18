@@ -55,7 +55,7 @@ def trusted_source(path):
     return target
 
 
-def project_guidance(seat, lead, *, planning=False):
+def project_guidance(seat, lead, worktree, *, planning=False):
     # Reuse the registered passages and method pins. Never invoke lifecycle
     # hooks (which may consult other threads, send mail or record delivery).
     support = runpy.run_path(str(HERE.parents[1] / 'skills/t3-openspec-architect/scripts/workflow_support.py'))
@@ -91,9 +91,14 @@ def project_guidance(seat, lead, *, planning=False):
               [support['passage'](s) for s in advisors],
               [(str(trusted_source(f)), sha256(f.read_bytes()).hexdigest()) for f in files]]
     digest = sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
-    if planning:
+    try:
+        digest = support['pi_checkout_pin'](ROOT, worktree, seat, digest)
+    except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+        raise SystemExit('Pi: wrong checkout.') from None
+    if planning or worktree is not None:
         require(not controls or not (controls.get('directMain') or controls.get('mainOrigin')),
                 'registration requires a status-only seat.')
+    if planning:
         advisor = runpy.run_path(str(HERE.parents[1] / 'skills/t3-openspec-architect/scripts/astra_reply.py'))
         require(advisor['local_object'](T3 / 'astra-reply/advisor.json') == advisor['ASTRA'],
                 'missing project advice route.')
@@ -105,7 +110,7 @@ def project_guidance(seat, lead, *, planning=False):
     if lead:
         os.environ['QQ_PI_REVIEW'] = '1'
         pin = support['direct_main_pin'](seat, controls)
-        if pin:
+        if pin and worktree is None:
             os.environ['QQ_PI_MAIN'] = pin
     # Consumed by the extension, not a command line or an inherited prompt.
     os.environ['QQ_PI_SEAT'] = '\n\n'.join(parts)
@@ -114,21 +119,17 @@ def project_guidance(seat, lead, *, planning=False):
 def registration(seat):
     # Offline preflight for host.mjs. Never start Pi, open a T3 session, or
     # consult login storage. A T3 title or checkout name is not a seat.
-    require(NAME and HERE == HOME / 'projects/qq-workflows/tools/pi' and
-            ROOT.resolve() == ROOT and (ROOT / '.git').is_dir() and
-            (ROOT / '.git').resolve() == ROOT / '.git' and
-            checked('git', '-C', str(ROOT), 'rev-parse', '--path-format=absolute', '--git-common-dir') == str(ROOT / '.git'),
-            'expected canonical checkouts.')
+    require(NAME and HERE == HOME / 'projects/qq-workflows/tools/pi', 'expected canonical launcher.')
     project = os.environ['QQ_PI_PROJECT_ID']
     effort = os.environ['QQ_PI_EFFORT']
     with closing(sqlite3.connect((T3 / 'userdata/statev2.sqlite').as_uri() + '?mode=ro', uri=True, timeout=1)) as db:
-        rows = db.execute('''SELECT t.provider_instance_id, json_extract(t.payload_json,'$.modelSelection')
+        rows = db.execute('''SELECT t.provider_instance_id, json_extract(t.payload_json,'$.modelSelection'),
+                                     json_extract(t.payload_json,'$.worktreePath')
             FROM orchestration_v2_projection_threads t JOIN projection_projects p ON p.project_id=t.project_id
             WHERE t.thread_id=? AND t.project_id=? AND p.workspace_root=?
               AND t.deleted_at IS NULL AND t.archived_at IS NULL AND p.deleted_at IS NULL AND p.archived_at IS NULL
               AND t.runtime_mode='full-access' AND json_extract(t.payload_json,'$.id')=t.thread_id
               AND json_extract(t.payload_json,'$.projectId')=t.project_id
-              AND json_extract(t.payload_json,'$.worktreePath') IS NULL
               AND json_extract(t.payload_json,'$.settledAt') IS NULL
               AND json_extract(t.payload_json,'$.lineage.relationshipToParent') IS NULL
               AND json_extract(t.payload_json,'$.delegatedFrom') IS NULL
@@ -148,7 +149,7 @@ def registration(seat):
             effort in ('high', 'xhigh') and selected(option) == [effort] and
             selected('serviceTier') in ([], ['default']),
             'unexpected provider, model or effort.')
-    print(json.dumps(dict(project_guidance(seat, True, planning=True), referenced=bound)))
+    print(json.dumps(dict(project_guidance(seat, True, rows[0][2], planning=True), referenced=bound)))
 
 
 def verify_session(extension):
@@ -191,6 +192,12 @@ def verify_session(extension):
                  WHERE child_thread_id=? AND provider_instance_id=?
                    AND origin='app_owned' AND driver='pi' LIMIT 2
             """, (thread, INSTANCE)).fetchall()
+            if NAME and len(task) == len(rows) == 1:
+                require(db.execute('''SELECT 1 FROM orchestration_v2_projection_threads
+                    WHERE thread_id=? AND project_id=? AND provider_instance_id=?
+                      AND json_extract(payload_json,'$.worktreePath') IS ?
+                      AND deleted_at IS NULL AND archived_at IS NULL''',
+                    (task[0][2], project, INSTANCE, rows[0][1])).fetchone(), 'wrong parent checkout.')
     except sqlite3.Error:
         raise SystemExit("Pi Workflows: local thread metadata unavailable.") from None
     require(len(rows) == 1, 'T3 project or permission mismatch.')
@@ -198,11 +205,16 @@ def verify_session(extension):
     require(mode == env.get('T3_PI_RUNTIME_MODE') and mode in {
         'full-access', 'auto-accept-edits', 'approval-required'}, 'T3 project or permission mismatch.')
     cwd = Path.cwd()
-    require(cwd == Path(worktree or ROOT)
-            and (cwd == ROOT or (not NAME and cwd.parent == HOME / '.t3/worktrees/qq-workflows'))
-            and (ROOT / '.git').resolve() == ROOT / '.git'
-            and Path(checked('git', 'rev-parse', '--path-format=absolute', '--git-common-dir')).resolve()
-            == ROOT / '.git', 'wrong checkout.')
+    if NAME:
+        require(str(cwd) == (str(ROOT) if worktree is None else worktree)
+                and not any(k in env for k in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_INDEX_FILE')),
+                'wrong checkout.')
+    else:
+        require(cwd == Path(worktree or ROOT)
+                and (cwd == ROOT or cwd.parent == HOME / '.t3/worktrees/qq-workflows')
+                and (ROOT / '.git').resolve() == ROOT / '.git'
+                and Path(checked('git', 'rev-parse', '--path-format=absolute', '--git-common-dir')).resolve()
+                == ROOT / '.git', 'wrong checkout.')
     env.pop("QQ_PI_REQUEST", None)
     if lineage == 'subagent' and len(task) == 1:
         # T3 embeds delegate_task's clientRequestId in the app-owned node ID.
@@ -223,7 +235,7 @@ def verify_session(extension):
                 and ((lead and not lineage) or env.get('QQ_PI_REQUEST')), 'unsupported project role.')
         require(thinking == env.get('QQ_PI_EFFORT', 'xhigh'), 'project effort mismatch.')
         try:
-            project_guidance(thread if lead else parent_thread, lead)
+            project_guidance(thread if lead else parent_thread, lead, worktree)
         except (KeyError, OSError, ValueError, TypeError, AttributeError):
             # Source errors can quote private passage anchors.
             raise SystemExit('Pi: project guidance unavailable.') from None

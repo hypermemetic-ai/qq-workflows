@@ -10,6 +10,7 @@ import re
 from pathlib import Path
 import shlex
 import sqlite3
+import subprocess
 import sys
 from urllib.parse import quote, unquote, urlparse
 
@@ -225,6 +226,47 @@ def direct_main_pin(thread, seat):
         return hashlib.sha256(json.dumps([thread, seat], sort_keys=True).encode()).hexdigest()
 
 
+def pi_checkout_pin(root, worktree, thread, guidance):
+    """Keep canonical pins byte-for-byte. Bind a linked seat to this Git worktree, not its branch tip."""
+    common = root / '.git'
+    checkout = root if worktree is None else Path(worktree)
+    if (common.resolve(strict=True) != common or not common.is_dir()
+            or checkout.resolve(strict=True) != checkout or worktree not in (None, str(checkout))):
+        raise ValueError('Wrong checkout')
+    def git_dir(directory):
+        top, shared, admin = subprocess.check_output(
+            ['git', '-C', directory, 'rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir', '--git-dir'],
+            env={k:v for k,v in os.environ.items() if not k.startswith('GIT_')}, stdin=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, text=True, timeout=6).splitlines()
+        if top != str(directory) or shared != str(common):
+            raise ValueError('Wrong repository')
+        return Path(admin)
+    if git_dir(root) != common:
+        raise ValueError('Wrong primary')
+    if worktree is None:
+        return guidance
+    admin = git_dir(checkout)
+    marker = checkout / '.git'
+    if admin.parent != common / 'worktrees' or admin.resolve(strict=True) != admin:
+        raise ValueError('Wrong linked checkout')
+    # The extension can recheck this witness without spawning Git on every
+    # tool or mailbox operation. Moving/replacing either end requires a new plan.
+    parts = [guidance, thread, worktree, str(admin)]
+    for path in (checkout, admin):
+        st = path.stat()
+        parts.extend(map(str, (st.st_dev, st.st_ino)))
+    for path in (marker, admin / 'gitdir', admin / 'commondir'):
+        st = path.lstat()
+        if not path.is_file() or path.is_symlink() or st.st_size > 4096:
+            raise ValueError('Wrong worktree metadata')
+        parts.extend(map(str, (st.st_dev, st.st_ino, st.st_ctime_ns)))
+    if (marker.read_text() != f'gitdir: {admin}\n'
+            or (admin / 'gitdir').read_text() != f'{marker}\n'
+            or (admin / 'commondir').read_text() not in ('../..\n', f'{common}\n')):
+        raise ValueError('Expected reciprocal physical Git links')
+    return guidance + '.' + hashlib.sha256('\0'.join(parts).encode()).hexdigest()
+
+
 def pi_project_env(home, settings, name, project):
     """T3 hydrates a machine-disabled instance when a project explicitly enables it."""
     key = 'piProject-' + name
@@ -239,7 +281,7 @@ def pi_project_env(home, settings, name, project):
             or instance.get('config') != {'binaryPath': str(launcher), 'launchArgs': ''}
             or len(entries) != 5 or env.get('QQ_PI_PROJECT_NAME') != name
             or env.get('QQ_PI_PROJECT_ID') != project or env.get('QQ_PI_WORKSPACE') != '1'
-            or not re.fullmatch('[a-f0-9]{64}', env.get('QQ_PI_PROJECT_PIN', ''))
+            or not re.fullmatch(r'[a-f0-9]{64}(?:\.[a-f0-9]{64})?', env.get('QQ_PI_PROJECT_PIN', ''))
             or env.get('QQ_PI_EFFORT') not in ('high', 'xhigh')):
         return {}
     return env
@@ -264,8 +306,9 @@ def pi_project(home, db, thread, row, profile, settings):
     if (path.parent != sessions or path.resolve() != path or not path.is_file()
             or (root / name).resolve() != root / name):
         return False
-    return db.execute("""
-        SELECT 1 FROM orchestration_v2_projection_threads t JOIN orchestration_v2_projection_provider_threads p
+    current = db.execute("""
+        SELECT json_extract(t.payload_json,'$.worktreePath') FROM orchestration_v2_projection_threads t
+        JOIN orchestration_v2_projection_provider_threads p
           ON p.thread_id=t.thread_id AND p.provider_thread_id=t.active_provider_thread_id
         JOIN projection_projects q ON q.project_id=t.project_id
         WHERE t.thread_id=? AND t.runtime_mode='full-access' AND q.workspace_root=?
@@ -273,14 +316,26 @@ def pi_project(home, db, thread, row, profile, settings):
           AND json_extract(p.payload_json,'$.nativeThreadRef.driver')='pi'
           AND json_extract(p.payload_json,'$.nativeThreadRef.strength')='strong'
           AND json_extract(t.payload_json,'$.modelSelection.instanceId')=t.provider_instance_id
-          AND json_extract(t.payload_json,'$.worktreePath') IS NULL
           AND json_extract(t.payload_json,'$.settledAt') IS NULL
           AND json_extract(t.payload_json,'$.lineage.relationshipToParent') IS NULL
           AND json_extract(t.payload_json,'$.forkedFrom') IS NULL
           AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_subagents WHERE child_thread_id=t.thread_id)
           AND (SELECT json_extract(value,'$.value') FROM json_each(t.payload_json,'$.modelSelection.options')
                WHERE json_extract(value,'$.id')='thinking')=?
-    """, (thread, str(root / name), env['QQ_PI_EFFORT'])).fetchone() is not None
+    """, (thread, str(root / name), env['QQ_PI_EFFORT'])).fetchone()
+    if not current:
+        return False
+    pin = env['QQ_PI_PROJECT_PIN']
+    if current[0] is None:
+        return '.' not in pin
+    try:
+        with path.open() as stream:
+            header = json.loads(stream.readline(16384))
+        return (not seat.get('directMain') and not seat.get('mainOrigin')
+                and header.get('type') == 'session' and header.get('cwd') == current[0]
+                and pin == pi_checkout_pin(root / name, current[0], thread, pin.partition('.')[0]))
+    except (OSError, ValueError, TypeError, AttributeError, subprocess.SubprocessError):
+        return False
 
 
 def architect_binding(home, db, thread, session, profile):

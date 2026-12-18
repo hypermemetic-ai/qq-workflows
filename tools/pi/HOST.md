@@ -104,8 +104,15 @@ requires reconciliation, not an in-place update. The instance supplies
 `QQ_PI_PROJECT_NAME=<name>`, `QQ_PI_PROJECT_ID`, `QQ_PI_WORKSPACE=1` and
 `QQ_PI_EFFORT` matching the selected thinking level. Only the registered
 full-access lead and its signed execution may run, at the T3 project's
-canonical `~/projects/<name>` checkout. No linked worktree, fork import or
-restricted-role fallback. Under the Pi data root, `projects/<project hash>/`
+canonical `~/projects/<name>` checkout or its exact projected Git worktree.
+A linked seat is status-only. Its pin also covers the physical checkout and
+reciprocal Git links under that canonical repository, not a branch name or
+commit. Moving, replacing or repairing the links requires a new plan. Do not
+move edits, recreate the branch or load guidance from the linked tree.
+Canonical pins are unchanged. No fork import or restricted-role fallback.
+Project and worker tools, advice and mail (including discovery) recheck the
+exclusive project override. The provider entry alone is not authority.
+Under the Pi data root, `projects/<project hash>/`
 separates routed state and requests, with sessions per T3 thread. The Codex
 route and refresh owner are unchanged. This separates tools, journals and
 receipts, **not** OS access for trusted full-access execution.
@@ -120,9 +127,17 @@ the vendored skills by name. A signed worker loads its own shared passages,
 not the lead's private instructions or raw skill and history tool exchanges.
 No local Pi packages, Workflows private history or issue reports. Registered
 leads get [private Pi messages](EXECUTION.md#private-messages), not general
-T3 messaging. One execution at a time.
+T3 messaging. A new Pi process loads before T3 knows its journal. Mail binds
+at prompt time, only with a matching strong journal. One execution at a time.
 
 ### Reversible handoff rehearsal
+
+`python3 -IB tools/pi/test-worktree.py` under `qq-job` checks linked and
+canonical seats with disposable Git branches, synthetic T3 projections and
+an actual Pi journal. It exercises the argument builder, advice binding,
+mail eligibility, scoped history reads and a signed worker without launching
+providers. Node denies network, subprocesses and addons. This does **not**
+exercise a host switch, the host's handoff text or a live consultation.
 
 Run `python3 -IB tools/pi/test-background/run.py --project-host` under
 `qq-job` (also with `--high`). This status-only test uses installed T3/Pi,
