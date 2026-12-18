@@ -1,7 +1,7 @@
 // Stock Pi 1.10 extension. Keep the conversation on the selected branch.
 // Only Pi can execute a workspace tool, including validation and permission hooks.
 import { createHash } from "node:crypto";
-import { createReadStream, mkdirSync, realpathSync, statSync } from "node:fs";
+import { createReadStream, lstatSync, mkdirSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { homedir } from "node:os";
 import { Agent, type AgentMessage, type AgentTool } from "@earendil-works/pi-agent-core";
@@ -110,12 +110,28 @@ function approvedInputs(cwd: string) {
   });
 }
 
-// Preserve model and thinking level, but never request a special service tier.
-export function standardPayload(payload: any, model: any) {
+// The local router control owns these opt-ins. Only a verified T3 root or
+// signed parent supplies the family; a model argument or legacy grant can't.
+function fastSelected(parent: string) {
+  const project = process.env.QQ_PI_PROJECT_ID;
+  if (!project || projectName || (process.env.T3CODE_HOME || join(homedir(), ".t3")) !== join(homedir(), ".t3")) return false;
+  const dir = join(homedir(), ".local/state/codex-route/pi-fast");
+  const key = createHash("sha256").update(`${project}\0${parent}`).digest("hex");
+  try {
+    const folder = lstatSync(dir, { throwIfNoEntry: false });
+    if (!folder?.isDirectory() || folder.uid !== process.getuid?.() || (folder.mode & 0o077) || realpathSync(dir) !== dir) return false;
+    const file = lstatSync(join(dir, key), { throwIfNoEntry: false });
+    return file?.isFile() && file.uid === folder.uid && (file.mode & 0o777) === 0o600 && file.nlink === 1 && file.size === 0;
+  } catch { return false; } // absent, inaccessible or unsafe: standard
+}
+
+export function familyPayload(payload: any, model: any, parent?: string) {
   if (model?.provider !== "openai-codex" || model.id !== "gpt-6.3-astra" ||
       model.api !== "openai-codex-responses" || payload?.model !== model.id) {
     throw new Error("Expected the pinned Codex Astra route.");
   }
+  if (parent && fastSelected(parent))
+    return { ...payload, service_tier: "priority" };
   if (payload.service_tier === undefined) return;
   const { service_tier: _tier, ...standard } = payload;
   return standard;
@@ -156,7 +172,8 @@ export function filterRetired(pi: ExtensionAPI) {
   });
 }
 
-export function project(ctx: ExtensionToolContext, call: string, name: string = operation) {
+export type Inspection = "read-only" | "review";
+export function project(ctx: ExtensionToolContext, call: string, name: string = operation, inspection?: Inspection) {
   const manager = ctx.sessionManager;
   const parentFile = manager.getSessionFile();
   const entries = manager.buildSessionProjection().entries;
@@ -175,7 +192,11 @@ export function project(ctx: ExtensionToolContext, call: string, name: string = 
   // Drop calls and results together without losing sibling tool facts.
   const privateTools = new Set([mailTool, historyTool]);
   if (projectName) { privateTools.add("skill"); privateTools.add(threadRead); privateTools.add(reviewTool); }
-  const messages = entries.slice(0, index).flatMap(e => e.messages).filter(keep);
+  // Parallel readers share the design, not sibling instructions or results.
+  if (inspection) for (const tool of [operation, report, control]) privateTools.add(tool);
+  const messages = entries.slice(0, index).flatMap(e =>
+    inspection && e.sourceEntry.type === "message" && "qqDelivery" in e.sourceEntry.message ? [] : e.messages,
+  ).filter(keep);
   const history = convertToLlm(messages.flatMap<typeof messages[number]>(m => {
     if (m.role === "toolResult" && privateTools.has(currentName(m.toolName))) return [];
     if (m.role !== "assistant" || !m.content.some(c => c.type === "toolCall" && privateTools.has(currentName(c.name)))) return [m];
@@ -197,7 +218,7 @@ export function project(ctx: ExtensionToolContext, call: string, name: string = 
     prev.message.role === "toolResult" && currentName(prev.message.toolName) === control && !prev.message.isError
     ? prev.message.details as {status?:string; request?:string; delivery?:string; inbox?:unknown} : undefined;
   const refs = { parent: manager.getSessionId(), parentFile, checkpoint: callEntry.parentId, owner,
-    call, callEntry: callEntry.id, ...(name === operation && review?.status === "returned" &&
+    call, callEntry: callEntry.id, ...(inspection ? {inspection} : {}), ...(name === operation && review?.status === "returned" &&
       !review.inbox && review.delivery && review.request ? {afterReview:review.request} : {}) };
   return { refs, history: structuredClone(history), raw: source.arguments };
 }
@@ -262,7 +283,7 @@ export default function execution(pi: ExtensionAPI, primary: readonly string[] =
     const registered = new Set(pi.getAllTools().map(t => t.name));
     pi.setActiveTools(names.filter(name => registered.has(name)));
   });
-  pi.on("before_provider_request", (e, ctx) => standardPayload(e.payload, ctx.model));
+  pi.on("before_provider_request", (e, ctx) => familyPayload(e.payload, ctx.model));
   pi.on("input", () => { active?.stop(); return { action: "continue" }; });
   pi.on("session_shutdown", () => active?.stop());
   pi.on("model_select", () => active?.stop());
@@ -338,7 +359,7 @@ export default function execution(pi: ExtensionAPI, primary: readonly string[] =
             (workspace ? "Bash runs inside qq-job automatically. Do not nest it." : "Only these evidence paths are authorized: " + JSON.stringify(files))
         },
         streamFn: (m, context, options) => ctx.modelRegistry.streamSimple(m, context, options),
-        onPayload: standardPayload, sessionId: refs.worker, toolExecution: "sequential",
+        onPayload: familyPayload, sessionId: refs.worker, toolExecution: "sequential",
       });
       worker.appendModelChange(model.provider, model.id);
       worker.appendThinkingLevelChange(effort);

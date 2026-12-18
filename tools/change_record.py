@@ -333,6 +333,8 @@ def pi_worker(ref, owner, start, task, corrections=(), detailed=False):
             checked = False
         calls.update(row["calls"])
         if row["role"] == "toolResult":
+            require(not start.get("inspection") or row["tool"] in {"read", "grep", "ls", "find"},
+                    "Unexpected tool in read-only work")
             require(row["tool"] and calls.pop(row["call"], None) == row["tool"], "Unpaired Pi tool result")
             checked = row["error"] is False and (row["tool"] == "prepare_case" if start.get("inbox")
                                                  else row["tool"] in {"read", "grep", "ls", "find", "bash"})
@@ -348,7 +350,7 @@ def pi_worker(ref, owner, start, task, corrections=(), detailed=False):
     return job
 
 
-def pi_capture(path, first=None, detailed=False):
+def pi_capture(path, first=None, detailed=False, publishing=False):
     require(str(path) == os.environ.get("QQ_PI_SESSION_FILE", str(path)), "Unexpected Pi session")
     header, rows, _ = pi_branch(path)
     require(not header.get("parentSession") and Path(header["cwd"]).resolve() == Path.cwd(),
@@ -364,29 +366,32 @@ def pi_capture(path, first=None, detailed=False):
         first = (outcome.get("owner") if outcome.get("acceptedOwner") else None) or owners[-1]["item"]
         # A side question can be the next dispatch's owner while an earlier
         # task is still pending. Include its dispatch, never half a review.
-        active, anchors = None, {}
+        active, anchors = {}, {}
         for row in rows:
             if row["role"] == "user" and not row["notice"]:
-                anchors[row["item"]] = active or row["item"]
+                anchors[row["item"]] = next(iter(active.values()), row["item"])
             if row["details"] and not row["error"]:
                 status = row["details"].get("status")
+                key = row["details"].get("request")
                 if status == "dispatched":
-                    active = anchors[row["details"]["owner"]]
+                    active[key] = anchors[row["details"]["owner"]]
                 elif status in {"returned", "cancelled"}:
-                    active = None
+                    active.pop(key, None)
         first = anchors[first]
     require(any(r["item"] == first for r in owners), "Unknown first design entry")
     selected = rows[next(i for i, r in enumerate(rows) if r["item"] == first):]
     require(not any(r["edit"] for r in selected), "Reconcile edited design history in a fresh turn")
     jobs, events = [], []
-    latest = start = delivery = notice = dispatch = None
-    corrections = []
-    seen = {}
+    latest = start = delivery = None
+    pending, notices, reviews, seen = {}, {}, {}, {}
     for row in selected:
         if row["notice"]:
-            notice = row
+            batch = row["notice"] if isinstance(row["notice"], list) else [row["notice"]]
+            for marker in batch:
+                notices[marker["request"]] = (row["item"], marker)
             latest = None
         elif row["role"] == "user":
+            notices.clear()
             owner = row
         if row["role"] in {"user", "assistant"}:
             events.append(pi_event(row) if detailed else {k: row[k] for k in ("role", "time", "item", "hash")})
@@ -394,44 +399,52 @@ def pi_capture(path, first=None, detailed=False):
             latest = row["link"]
             if latest["status"] == "started":
                 start = latest
+            elif latest.get("acceptedOwner"):
+                reviews[latest["request"]] = latest
         if row["tool"] in PI_MANAGE and not row["error"]:
             ref = row["details"]
             source = next((r for r in reversed(list(seen.values())) if row["call"] in r["controls"]), None)
             require(source and source["calls"][row["call"]] == row["tool"], "Mismatched Pi control name")
             control = source["controls"][row["call"]]
-            require(dispatch and ref["request"] == control["request"] == dispatch["request"],
-                    "Mismatched Pi task control")
+            key = ref["request"]
+            require(key in pending and key == control["request"], "Mismatched Pi task control")
+            dispatch, corrections = pending[key]
             action = control["action"]
             if action == "steer":
                 require(ref["status"] == "steered" and ref["revision"] == len(corrections)+1,
                         "Mismatched Pi correction")
                 corrections.append(pi_payload(f'Correction {ref["revision"]}: {control["instruction"]}'))
             elif action == "cancel":
-                dispatch = latest = None
+                del pending[key]
+                latest = None
             else:
-                require(action == "accept" and control["instruction"].strip() and ref == latest
+                require(action == "accept" and control["instruction"].strip() and ref == reviews.pop(key, None)
                         and ref["status"] == "returned" and ref["revision"] == len(corrections)
                         and all(ref[k] == v for k, v in dispatch.items() if k != "status")
                         and ref["acceptedOwner"] == owner["item"] and ref["acceptedPayload"] == owner["raw_body"]
-                        and notice and notice["item"] == ref["delivery"] and notice["notice"] == {
-                            k: ref[k] for k in ("status", "request", "taskId", "childThreadId", "revision", "digest")},
+                        and notices.get(key) == (ref["delivery"], {
+                            k: ref[k] for k in ("status", "request", "taskId", "childThreadId", "revision", "digest")}),
                         "Mismatched Pi review or completion")
                 receipt = {k: v for k, v in ref.items() if k not in {"delivery", "acceptedOwner", "acceptedPayload"}}
                 jobs.append(pi_worker(receipt, seen[ref["owner"]], dispatch,
                                       seen[ref["callEntry"]]["tasks"][ref["call"]], corrections, detailed))
                 if detailed:
                     jobs[-1].update(delivery=ref["delivery"], review=row["item"])
-                delivery, end, dispatch = row, len(events), None
+                del pending[key]
+                delivery, end, latest = row, len(events), ref
         if row["tool"] in PI_DISPATCH and not row["error"]:
             ref = row["details"]
             if ref and ref["status"] == "dispatched":
                 call = seen[ref["callEntry"]]
                 require(bool(ref.get("inbox")) == (row["tool"] == "report_issue"), "Mismatched reporting scope")
-                require(not dispatch and ref["owner"] == owner["item"] and ref["call"] == row["call"]
+                require(ref["request"] not in pending and (not pending or (ref.get("inspection") and
+                        all(job.get("inspection") for job, _ in pending.values())))
+                        and ref["owner"] == owner["item"] and ref["call"] == row["call"]
                         and ref["parentFile"] == str(path) and ref["parent"] == header["id"]
                         and call["parent"] == ref["checkpoint"] and call["calls"].get(ref["call"]) == row["tool"],
                         "Mismatched Pi background dispatch")
-                dispatch, corrections, latest, notice = ref, [], None, None
+                pending[ref["request"]] = (ref, [])
+                latest = None
                 seen[row["item"]] = row
                 continue
             require(row["tool"] != "report_issue" and start and ref and latest == ref and ref["status"] == "returned" and ref["owner"] == owner["item"]
@@ -445,9 +458,10 @@ def pi_capture(path, first=None, detailed=False):
             delivery = row
             end = len(events)
         seen[row["item"]] = row
-    require(jobs and not dispatch and latest and not latest.get("inbox") and latest == delivery["details"]
+    require(jobs and not pending and latest and not latest.get("inbox") and latest == delivery["details"]
             and latest.get("acceptedOwner", latest["owner"]) == owner["item"],
             "No delivered checked Pi work after the current owner input")
+    require(not publishing or not latest.get("inspection"), "Read-only work cannot authorize publication")
     parent = dict(thread=header["id"], path=str(path), first=first, last=delivery["item"], events=events[:end])
     return dict(version=1, harness="pi", partial=False, design=parent, work=jobs)
 
@@ -695,7 +709,7 @@ def main():
         if args.pi_session:
             require(not (args.work or args.reconciled or getattr(args, "partial", False)),
                     "Pi takes only a complete, delivered execution from this branch")
-            record = pi_capture(args.pi_session, args.first, detailed=args.command == "commit")
+            record = pi_capture(args.pi_session, args.first, detailed=args.command == "commit", publishing=args.command == "commit")
         else:
             record = capture(os.environ["CODEX_THREAD_ID"], args.first, args.work,
                              getattr(args, "partial", False), args.reconciled)

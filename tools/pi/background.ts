@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import type { ExtensionAPI, ExtensionContext, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { assignment, displayLine, executeInput, filterRetired, control, currentName, gitTool, operation, project, projectName, report, standardPayload, type Task } from "./execution.ts";
+import { assignment, displayLine, executeInput, filterRetired, control, currentName, gitTool, operation, project, projectName, report, familyPayload, type Task } from "./execution.ts";
 import {
   Handoff,
   hash,
@@ -12,6 +12,7 @@ import {
   projectIndex,
   requireOk,
   route,
+  snapshotDigest,
   taskKey,
   thread,
   type Correction,
@@ -30,25 +31,29 @@ const isExecutionControl = (name: string) => isDispatch(name) || currentName(nam
 const text = (text: string) => ({ type: "text" as const, text });
 const reply = (body: string, details: unknown) => ({ content: [text(body)], details });
 
-// One writer at a time. Reconstruct only from successful calls on this branch.
+// Rebuild from successful calls on the selected branch, including legacy
+// grants. A correction, review or cancellation belongs to just one request.
 export function pending(ctx: ExtensionContext) {
-  const row = ctx.sessionManager
-    .getBranch()
-    .findLast(
-      (e) =>
-        e.type === "message" &&
-        e.message.role === "toolResult" &&
-        !e.message.isError &&
-        (isDispatch(e.message.toolName) ||
-          (currentName(e.message.toolName) === control && (e.message.details as { status?: string })?.status !== "steered")),
-    );
-  if (
-    row?.type === "message" &&
-    row.message.role === "toolResult" &&
-    (row.message.details as { status?: string })?.status === "dispatched"
-  ) {
-    return row.message.details as Grant;
+  const jobs = new Map<string, Grant>();
+  for (const e of ctx.sessionManager.getBranch()) {
+    if (e.type !== "message" || e.message.role !== "toolResult" || e.message.isError) continue;
+    const { toolName, details } = e.message;
+    const ref = details as Grant | Receipt | { status: "cancelled"; request: string } | undefined;
+    if (isDispatch(toolName) && ref?.status === "dispatched") jobs.set(ref.request, ref);
+    if (currentName(toolName) === control && (ref?.status === "returned" || ref?.status === "cancelled"))
+      jobs.delete(ref.request);
   }
+  return jobs;
+}
+
+type Delivery = Pick<Grant, "request" | "taskId" | "childThreadId"> & {
+  status: "ignored" | "failed" | "returned";
+  digest?: string;
+  revision?: number;
+};
+function deliveries(message: object): Delivery[] {
+  const d = (message as { qqDelivery?: Delivery | Delivery[] }).qqDelivery;
+  return d ? (Array.isArray(d) ? d : [d]) : [];
 }
 function stable(ctx: ExtensionContext, signal?: AbortSignal) {
   requireOk(!signal?.aborted && !ctx.signal?.aborted && !ctx.hasPendingMessages(), "Reconcile queued input first.");
@@ -98,7 +103,7 @@ function completed(ctx: ExtensionContext, grant: Grant, adopting = false) {
 // Revalidate before completion or publication, including after a restart.
 export function requireReviewed(ctx: ExtensionContext) {
   requireOk(
-    !pending(ctx) && !ctx.hasPendingMessages() && !ctx.signal?.aborted,
+    !pending(ctx).size && !ctx.hasPendingMessages() && !ctx.signal?.aborted,
     "Reconcile outstanding work and input first.",
   );
   const branch = ctx.sessionManager.getBranch();
@@ -121,6 +126,7 @@ export function requireReviewed(ctx: ExtensionContext) {
   );
   const review = last.message.details as Receipt & { acceptedOwner: string; delivery: string };
   requireOk(!review?.inbox, "A workflow report cannot authorize publication.");
+  requireOk(!review?.inspection, "Read-only work cannot authorize publication.");
   const latest = branch.findLast((e) => e.type === "message" && e.message.role === "user");
   if (isDispatch(last.message.toolName) && !review?.request) {
     // Synchronous SDK route only. No pre-migration result authorizes a new T3 publication.
@@ -144,11 +150,14 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
     launching = false;
   filterRetired(pi);
   pi.on("session_start", () => pi.setActiveTools(exposed));
-  // Tool results in a single assistant batch may not be visible to siblings.
+  // Sequential calls in one assistant batch may not see sibling results
+  // until turn_end. Reserve each successful launch and control immediately.
+  const started = new Map<string, Grant>(), controlled = new Set<string>();
   pi.on("turn_end", () => {
-    launching = false;
+    started.clear();
+    controlled.clear();
   });
-  pi.on("before_provider_request", (e, ctx) => standardPayload(e.payload, ctx.model));
+  pi.on("before_provider_request", (e, ctx) => familyPayload(e.payload, ctx.model, thread()));
   pi.on("tool_call", (e, ctx) => {
     if ([prefix + "pull_request_create", prefix + "pull_request_merge"].includes(e.toolName)) requireReviewed(ctx);
     const ok = e.parentToolCallId ? nested.get(e.parentToolCallId) === e.toolName : exposed.includes(e.toolName);
@@ -185,58 +194,49 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
     if (!body.startsWith("Delegated task node:delegated-task:")) return;
     // T3's wake is the only delivery path. Never use its free text or an
     // assistant's claimed task id as proof of a result or a new owner turn.
-    let note = "Unverified or stale T3 completion. Do not rely on it; reconcile the task.";
-    let delivery: Record<string, unknown> | undefined;
-    try {
-      const grant = pending(ctx);
-      requireOk(grant && body.startsWith(`Delegated task ${grant.taskId} `));
-      const state = projection(grant, body);
-      // A server restart can deliver the same wake again. Never count the
-      // retry as new owner authorization or present the same result twice.
-      delivery = {
-        request: grant.request,
-        taskId: grant.taskId,
-        childThreadId: grant.childThreadId,
-        status: "ignored",
-      };
-      requireOk(
-        state.open &&
-          !ctx.sessionManager
-            .getBranch()
-            .some((e) => e.type === "message" && (e.message as any).qqDelivery?.request === grant.request),
-      );
-      delivery = { ...delivery, status: "failed" };
-      const status = state.childStatus === "cancelled" ? "interrupted" : state.status;
-      note = (grant.inbox ? `Private case issue-${hash(grant.request)}: ` : "") +
-        `Execution ${grant.request} ${status} without a verified receipt. This is an automatic notice, not owner input. Reconcile side effects and cancel before retrying.`;
-      const { receipt, result } = completed(ctx, grant);
-      delivery = {
-        ...delivery,
-        status: "returned",
-        digest: receipt.digest,
-        revision: receipt.revision,
-      };
-      note = `Checked execution ${grant.request}. Not owner input. Review against newer input, accept or cancel, then continue open work.\n${result}`;
-    } catch {
-      /* Absent, revoked or altered receipts never carry model output. */
+    const markers: Delivery[] = [], notes: string[] = [];
+    const seen = new Set(ctx.sessionManager.getBranch().flatMap(e =>
+      e.type === "message" ? deliveries(e.message).map(d => d.request) : []));
+    // T3 may combine sibling completions in one message. Body text (which
+    // includes arbitrary child output) is only a hint; check exact server
+    // ownership and membership for each ID, and never forward the raw body.
+    for (const grant of pending(ctx).values()) {
+      if (!body.includes(grant.taskId)) continue;
+      let state;
+      try { state = projection(grant, body); } catch { continue; }
+      const { request, taskId, childThreadId } = grant;
+      const marker: Delivery = { request, taskId, childThreadId, status: "ignored" };
+      markers.push(marker);
+      if (!state.open || seen.has(request)) continue;
+      try {
+        const { receipt, result } = completed(ctx, grant);
+        marker.status = "returned";
+        marker.digest = receipt.digest;
+        marker.revision = receipt.revision;
+        notes.push(`Checked execution ${request}. Not owner input. Review against newer input, accept or cancel, then continue open work.\n${result}`);
+      } catch {
+        marker.status = "failed";
+        const status = state.childStatus === "cancelled" ? "interrupted" : state.status;
+        notes.push((grant.inbox ? `Private case issue-${hash(request)}: ` : "") +
+          `Execution ${request} ${status} without a verified receipt. This is an automatic notice, not owner input. Reconcile side effects and cancel before retrying.`);
+      }
     }
-    // In particular, text resembling a wake cannot make owner input invisible.
-    return {
-      message: { ...m, content: [text(note)], ...(delivery ? { qqDelivery: delivery } : {}) },
-    };
+    const note = notes.join("\n\n") || "Unverified or stale T3 completion. Do not rely on it; reconcile the task.";
+    const delivery = markers.length === 1 ? markers[0] : markers;
+    return { message: { ...m, content: [text(note)], ...(markers.length ? { qqDelivery: delivery } : {}) } };
   });
   // Capture the common instructions before the per-actor project guidance
   // and T3 bridge run. The child loads its own registered passages.
   let sharedSystem: string | undefined;
   pi.on("before_agent_start", (e, ctx) => {
     if (projectName) sharedSystem = e.systemPrompt;
-    const job = pending(ctx);
-    if (!job) return;
-    revokeIfStopped(ctx, job);
+    const jobs = pending(ctx);
+    if (!jobs.size) return;
+    for (const job of jobs.values()) revokeIfStopped(ctx, job);
     return {
       systemPrompt:
         e.systemPrompt +
-        `\nExecution ${job.request} pending. Use manage_execution for corrections, cancellation or review. Do not poll.`,
+        `\nExecution ${[...jobs.keys()].join(", ")} pending. Use manage_execution for corrections, cancellation or review. Do not poll.`,
     };
   });
   pi.registerTool({
@@ -245,7 +245,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
     exposure: "model-only",
     executionMode: "sequential",
     description:
-      "Investigate or implement one task in the background. Result delivered automatically; do not poll.",
+      "Background task. For parallel checkout reads, start constraints with a line: read-only (or review for a reviewer). Results arrive automatically.",
     ...executeInput,
     async execute(call, input, signal, _update, ctx) {
       return dispatch(call, input, signal, ctx);
@@ -265,16 +265,22 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
   async function dispatch(call: string, input: Task | { issue: string },
                           signal: AbortSignal | undefined, ctx: ExtensionToolContext) {
     const selected = stable(ctx, signal);
-    requireOk(!launching && !pending(ctx), "Review or cancel the outstanding execution first.");
     const reporting = "issue" in input;
     requireOk(!reporting || !projectName);
-    const { refs, history, raw } = project(ctx, call, reporting ? report : operation);
+    const first = !reporting && input.constraints?.split("\n", 1)[0].trim();
+    const inspection = first === "read-only" || first === "review" ? first : undefined;
+    const jobs = new Map([...pending(ctx), ...started]);
+    requireOk(!launching && (!jobs.size || (inspection && [...jobs.values()].every(j => j.inspection))),
+      "Review or cancel the outstanding execution first. Only checkout reads can overlap.");
+    requireOk(jobs.size < 5 || (jobs.size === 5 && inspection === "review"),
+      "Five outstanding checks; only one additional reviewer is allowed.");
+    const { refs, history, raw } = project(ctx, call, reporting ? report : operation, inspection);
     const { title, prompt, outcome } = reporting
       ? { title: "Report a workflow issue", prompt: "Check the evidence and file one private workflow report if supported.", outcome: input.issue }
       : assignment(input, raw);
     const purpose = reporting ? { inbox: destination(selected.project) } : {};
-    launching = true;
     const store = new Handoff(undefined, true);
+    launching = true;
     try {
       if (!discovered) {
         // T3 caps matching models per provider, even when the inherited one would be omitted.
@@ -304,7 +310,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
       requireOk(system);
       const tag = store.save("snapshot", {
         ...selected,
-        cleanBase: projectName ? projectIndex() : undefined,
+        cleanBase: projectName && !inspection ? projectIndex() : undefined,
         ...purpose,
         thread: thread(),
         refs,
@@ -313,7 +319,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
         request,
         system,
       } satisfies Snapshot);
-      const snapshotHash = hash(tag);
+      const snapshotHash = snapshotDigest(tag, inspection);
       const task = await invoke(
         ctx,
         call,
@@ -349,11 +355,14 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
           isDeepStrictEqual(route(ctx), selected),
       );
       store.save("grant", grant);
+      started.set(request, grant);
       return reply(`Started ${request}. ${task.next}`, grant);
     } catch (error) {
       discovered = false;
       store.revoke();
       throw error;
+    } finally {
+      launching = false;
     }
   }
   pi.registerTool({
@@ -371,8 +380,9 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
         description: "Public correction for steer only. Omit for private work." })),
     }),
     async execute(call, { request, action, instruction, summary }, signal, _update, ctx) {
-      const grant = pending(ctx);
-      requireOk(grant && grant.request === request);
+      const grant = pending(ctx).get(request);
+      requireOk(grant && !controlled.has(request));
+      controlled.add(request);
       const store = bound(ctx, grant);
       // Revoke before any fallible transport or queued-input check. A steer
       // that lost the race to completion must still invalidate the old result.
@@ -428,12 +438,14 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
       stable(ctx, signal);
       requireOk(action === "accept" && owner?.type === "message" && owner.message.role === "user" && instruction?.trim());
       const { receipt } = completed(ctx, grant, true);
-      const delivery = branch.findLast((e) => e.type === "message" && e.message.role === "user");
-      const marker = delivery?.type === "message" && (delivery.message as any).qqDelivery;
+      // Other wakes do not supersede this delivery. New owner input does.
+      const delivery = branch.slice(branch.indexOf(owner) + 1).findLast(e =>
+        e.type === "message" && e.message.role === "user" &&
+        deliveries(e.message).some(d => d.request === request));
+      const marker = delivery?.type === "message" && deliveries(delivery.message).find(d => d.request === request);
       requireOk(
-        delivery &&
-          marker?.status === "returned" &&
-          marker.request === request &&
+        delivery && marker && marker.status === "returned" &&
+          marker.childThreadId === grant.childThreadId &&
           marker.digest === receipt.digest &&
           marker.revision === receipt.revision &&
           marker.taskId === grant.taskId,

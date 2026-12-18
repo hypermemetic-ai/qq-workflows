@@ -146,6 +146,8 @@ if any(shutil.which(name, path=env['PATH']) for name in ('fd', 'fdfind')):
 env['QQ_PI_FIXTURE_TOOLS'] = ','.join(sorted(expected))
 if compact:
     env['QQ_PI_TEST_COMPACT'] = compact
+if sys.argv[1:] == ['--parallel']:
+    env['QQ_PI_TEST_PARALLEL'] = '1'
 with socket.socket() as sock:
     sock.bind(('127.0.0.1',0))
     port = sock.getsockname()[1]
@@ -730,6 +732,9 @@ with (home/'server.log').open('wb') as log:
         print('T3',info['serverVersion'],'Pi',run(pi,'--version').strip(),effort + '/standard')
         (home/'id').write_text(re.search(r'Added project ([a-f0-9-]+)',run(binary,'project','add','.'))[1])
         db = sqlite3.connect((data/'statev2.sqlite').as_uri()+'?mode=ro',uri=True)
+        if sys.argv[1:] == ['--parallel']:
+            runpy.run_path(str(src/'parallel.py'))['test'](sys.modules[__name__])
+            sys.exit(0)
         if mail:
             runpy.run_path(str(src/'mail.py'))['test'](sys.modules[__name__])
             sys.exit(0)

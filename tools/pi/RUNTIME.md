@@ -48,9 +48,22 @@ on a fresh launch and after resuming through an older registration. It does not
 test live auth.
 
 `openai-codex/gpt-6.3-astra` starts at xhigh. `QQ_PI_EFFORT` and T3’s RPC
-selection control thinking effort, not speed. The architect and its forks
-use standard service at either effort: no `service_tier` override. A legacy
-`QQ_PI_PRIORITY=1` cannot request Fast on a fresh launch.
+selection control thinking effort, not speed.
+
+## Service tier
+
+Standard is the default at either effort. On infer1 the owner-local
+`~/.local/bin/codex-speed fast|standard|show` controls just the authorized
+Workflows conversation and its workers. It is not a model tool or a global
+router switch. `show` reports the saved choice, not service delivered.
+
+The Workflows turn hook requests `service_tier: priority` only for an empty,
+owner-only 0600 marker in `~/.local/state/codex-route/pi-fast/` (0700), keyed
+by SHA-256 of the UTF-8 project ID, a NUL and the parent T3 thread ID. Otherwise
+it removes the tier, including on old `QQ_PI_PRIORITY=1` registrations.
+The hook checks on every turn, without changing sign-in or effort. It does
+not rewrite requests in flight or native summaries outside the turn hook.
+Processes loaded before this hook need a natural release and resume.
 
 ## Launch boundary
 
