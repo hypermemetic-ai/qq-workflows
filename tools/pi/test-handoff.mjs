@@ -16,6 +16,9 @@ export async function testHandoff({open,tool,text,set}) {
   const home = process.env.HOME, cwd = process.cwd(), host = home+"/host", bridge = host+"/caches/pi-t3-mcp-extension.ts";
   mkdirSync(host+"/userdata",{recursive:true}); mkdirSync(host+"/caches");
   writeFileSync(bridge,`export default function(pi) {
+    pi.on('tool_call', e => {
+      if (e.toolName==='read' && e.input.path==='blocked') return {block:true,reason:'Validation failed for tool "read"'};
+    });
     pi.on('before_agent_start', e => {
       if (e.systemPromptOptions.forceSystemPrompt !== undefined) return {systemPrompt:e.systemPrompt+' BRIDGE'};
       e.systemPromptOptions.sections.t3_code_orchestration='BRIDGE';
@@ -133,7 +136,7 @@ export async function testHandoff({open,tool,text,set}) {
     process.env.T3CODE_THREAD_ID=g.childThreadId;
     process.env.QQ_PI_REQUEST=store.id;
     const session=await open(child,null,false,true);
-    let first=true, prompt;
+    let first=true, prompt, abort;
     if(cut) {
       session.settingsManager.setCompactionEnabled(true);
       session.settingsManager.getCompactionKeepRecentTokens=()=>80;
@@ -160,9 +163,10 @@ export async function testHandoff({open,tool,text,set}) {
         return text("Old reply");
       }
       const next=script.shift();
+      if(next==='abort'){abort=session.abort();throw Error('cancelled');}
       return typeof next==="function" ? next() : next??text("Finished");
     });
-    await session.prompt("Task\n\n"+g.prompt,{source:"rpc"});session.dispose();
+    await session.prompt("Task\n\n"+g.prompt,{source:"rpc"});await abort;session.dispose();
     if (cut) {
       // Reopening a claimed child is not permission to replay the grant.
       const claim=store.read("claim"), reopened=await open(SessionManager.open(child.getSessionFile()),null,false,true);
@@ -241,6 +245,51 @@ export async function testHandoff({open,tool,text,set}) {
     queued=lose=false;await manage(target,"cancel");
   }
   await manage(kept,"cancel");
+  writeFileSync("different.txt","not the requested file");
+  const good=()=>tool('read',{path:'example.txt'}), bad=()=>tool('read',{}), other=()=>tool('ls',{});
+  const pathError=()=>tool('read',{path:'example.txt',limit:'bad'});
+  const reused=bad(), shared=bad();
+  const recovery=[
+    ['missing path',[bad(),good()],true],
+    ['wrong path type',[tool('read',{path:{}}),good()],true,'read-only'],
+    ['correct range',[pathError(),tool('read',{path:'example.txt',limit:'1',offset:null})],true,'review'],
+    ['parallel corrected',[[bad(),good()],good()],true],
+    ['parallel reversed',[[good(),bad()],good()],true],
+    ['two errors',[[bad(),pathError()],good()]],
+    ['both corrected',[[bad(),pathError()],[tool('read',{path:'different.txt'}),good()]],true,undefined,2],
+    ['repeated invalid',[pathError(),pathError(),good()],true,undefined,2],
+    ['cancelled after validation',[bad(),'abort']],
+    ['terminal',[bad()]], ['unrelated',[bad(),other()]],
+    ['wrong file',[pathError(),tool('read',{path:'different.txt'})]],
+    ['failed retry',[bad(),tool('read',{path:'absent'}),other()]],
+    ['earlier sibling',[[good(),bad()],other()]], ['later sibling',[[bad(),good()]]],
+    ['ambiguous',[[shared,{...good(),id:shared.id}],good()]], ['reused id',[reused,{...good(),id:reused.id}]],
+    ['unknown',[tool('load',{}),good()]], ['hook block',[tool('read',{path:'blocked'}),good()]],
+    ['other builtin',[tool('edit',{}),good()]], ['namespace',[{...bad(),namespace:'foreign'},good()]],
+    ['parallel denial',[[tool('read',{path:'blocked'}),bad()],good()]],
+    ['not schema',[{...bad(),argumentsError:'incomplete JSON'},good()]],
+    ['truncated',[{...bad(),truncated:true},good()]],
+    ['scope',[bad(),tool('read',{path:'.git'}),good()],false,'read-only'],
+    ['revoked',[bad(),s=>{s.revoke();return good();}]],
+    ['stale revision',[bad(),s=>{s.save('steer-1',{revision:1});return good();}]],
+  ];
+  for(const [kind,steps,ok=false,constraints,errors=1] of recovery){
+    const job=await launch({constraints});
+    const wake=await run(job,steps.map(c=>typeof c==='function'?()=>c(job):c));
+    const result=wake();append(result);
+    assert.equal(result.qqDelivery.status,ok?'returned':'failed',kind);
+    if(ok){
+      const receipt=await manage(job,'accept');assert.equal(receipt.errors,errors);
+      const trace=SessionManager.open(receipt.workerFile).getBranch();
+      const last=trace.findLast(e=>e.message?.role==='toolResult').message;
+      assert.equal(last.toolName,'read');assert.equal(last.isError,false);assert.equal(last.content[0].text,'worker-only detail: slope 17');
+    } else {
+      assert.ok(!job.hasResult(0)&&!job.hasResult(1),kind);
+      if(kind==='scope') assert.match(result.content[0].text,/scope-blocked/);
+      await manage(job,'cancel');
+    }
+  }
+  console.log('Malformed read recovery: a fresh corrected read is required; parallel siblings, stale, truncated, blocked and ambiguous calls held.');
   const unrelated=await launch(), read=()=>tool("read",{path:"missing-check"});
   const returned=await run(unrelated,[read(),tool("ls",{}),text("Missing file remains unresolved.")]);
   append(returned());queued=true;await assert.rejects(manage(unrelated,"accept"),/queued input/);

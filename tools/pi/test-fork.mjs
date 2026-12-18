@@ -1,7 +1,10 @@
 // Real Pi tools, hooks, grants, serializer, SSE adapter and HTTP headers.
 // Script T3, the credential socket and the Responses endpoint, never launch.
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
+import childProcess,{execFileSync} from 'node:child_process';
+import {syncBuiltinESMExports} from 'node:module';
+import {PassThrough} from 'node:stream';
+import {EventEmitter} from 'node:events';
 import {createHash,randomUUID} from 'node:crypto';
 import {existsSync,mkdirSync,readFileSync,unlinkSync,writeFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
@@ -53,19 +56,20 @@ writeFileSync(ext,`export default function(pi){
     if(e.systemPromptOptions.forceSystemPrompt!==undefined)return {systemPrompt:e.systemPrompt+' BRIDGE'};
     e.systemPromptOptions.sections.t3_code_orchestration='BRIDGE';
   });
-  for(const name of ['orchestrator_capabilities','delegate_task','pull_request_read'])pi.registerTool({
+  for(const name of ['orchestrator_capabilities','delegate_task','pull_request_read','pull_request_create','pull_request_merge'])pi.registerTool({
     name:'${bridge}'+name,label:name,description:'HOST_ONLY '+name,parameters:{type:'object',properties:{}},
     async execute(call,args,signal,_update,ctx){
       if(name==='pull_request_read') {
         const denied=await ctx.executeTool('${bridge}delegate_task',{task:'nested'},{signal});
         if(!denied.isError)throw Error('Unscoped nested tool was allowed');
       }
-      return {content:[{type:'text',text:JSON.stringify(globalThis.hostCall(name,args))}],details:{}};}
+      return {content:[{type:'text',text:JSON.stringify(globalThis.hostCall(name,args))}],details:{server:'t3-code',tool:name}};}
   });
 }`);
 let run;
 globalThis.hostCall=(name,args)=>{
   calls.push(name);
+  if(name.startsWith('pull_request_')&&globalThis.forge)return globalThis.forge(name,args);
   if(name==='pull_request_read')return 'PRIVATE_current';
   if(name==='orchestrator_capabilities')return {parentThreadId:actor,inheritedProviderInstanceId:instance,inheritedModel:model,
     runtimeMode:'full-access',features:{cancellation:true,appOwnedSubagents:true},providers:[{providerInstanceId:instance,
@@ -146,12 +150,13 @@ globalThis.fetch=async(url,init)=>{
     {type:'response.completed',response:{status:'completed',id:rid,output,usage}}];
   return new Response(events.map(e=>'data: '+json(e)+'\n\n').join(''),{headers:{'content-type':'text/event-stream'}});
 };
+let loadExtension=programme;
 async function open(sessionManager){
   const settingsManager=SettingsManager.inMemory({retry:{enabled:false},compaction:{enabled:false}});
   const resourceLoader=new DefaultResourceLoader({cwd:root,agentDir:env.PI_CODING_AGENT_DIR,settingsManager,noExtensions:true,
     noSkills:true,noPromptTemplates:true,noThemes:true,noContextFiles:true,
-    ...(programme ? {additionalExtensionPaths:[home+'/../t3-controls.ts'],appendSystemPrompt:[root+'/tools/pi/PROFILE.md']} :
-      {extensionFactories:[primary]})});
+    ...(loadExtension ? {additionalExtensionPaths:[home+'/../t3-controls.ts']} : {extensionFactories:[primary]}),
+    ...(programme ? {appendSystemPrompt:[root+'/tools/pi/PROFILE.md']} : {})});
   await resourceLoader.reload();
   const {session,extensionsResult}=await createAgentSession({modelRuntime:runtime,model:runtime.getModel(provider,id),thinkingLevel:'xhigh',
     sessionManager,settingsManager,resourceLoader,noTools:'builtin'});
@@ -611,10 +616,11 @@ bind(actor,lead);
 lead.appendMessage({role:'user',content:long,timestamp:1});
 parent=await open(lead);
 const ongoing=[];
-async function accept(group,origin){
+async function accept(group,origin,after=[],cancel=false){
   const taskIds=[];
   for(const job of group){
-    await child(job,[read(),text('Signed sample result.')]);
+    await child(job,[...(job.error ? [call('read',{})] : []),read(),text('Signed sample result.')]);
+    if(job.error)assert.equal(job.store.read('result-0').receipt.errors,1,'the Pi loader must recover from malformed reads');
     taskIds.push(job.store.read('grant').taskId);
     db.prepare(`UPDATE ${table}subagents SET payload_json=json_set(payload_json,'$.status','completed') WHERE child_thread_id=?`).run(job.id);
     db.prepare(`UPDATE ${table}runs SET status='completed' WHERE thread_id=?`).run(job.id);
@@ -624,10 +630,12 @@ async function accept(group,origin){
   const wake=randomUUID(),body='Delegated task node:'+taskIds.join(' ')+' PRIVATE_WAKE';
   add('runs',actor,wake,actor,'running',2,instance,{userMessageId:wake,rootNodeId:wake});
   add('messages',actor,wake,'user',wake,wake,{createdBy:'agent',creationSource:'server',text:body,delegatedCompletion:{parentRunId:origin,taskIds}});
-  const reviews=group.map(j=>call('manage_execution',{action:'accept',request:j.store.id,instruction:'Reviewed the sample.'}));
-  ongoing.push(...await play(parent,lead,body,[reviews,text('Reviewed.')]));
-  const results=lead.getBranch().filter(e=>e.message?.toolName==='manage_execution').slice(-group.length);
-  assert.deepEqual(results.map(e=>e.message.details?.status),group.map(()=>'returned'));
+  const reviews=group.map(j=>call('manage_execution',{action:cancel?'cancel':'accept',request:j.store.id,instruction:'Reviewed the sample.'}));
+  run=wake;
+  ongoing.push(...await play(parent,lead,body,[reviews,...after,text('Reviewed.')]));
+  const results=lead.getBranch().filter(e=>e.message?.toolName==='manage_execution'&&
+    reviews.some(r=>e.message.toolCallId.startsWith(r.call_id+'|')));
+  assert.deepEqual(results.map(e=>e.message.details?.status),group.map(()=>cancel?'cancelled':'returned'));
 }
 for(let i=0;i<3;i++){
   const batch=Array.from({length:5},()=>dispatch('read-only'));
@@ -653,6 +661,110 @@ assert.equal(json(nextWorker).split('Signed sample result.').length,17);
 assert.doesNotMatch(json(nextWorker),/PRIVATE_WAKE|receipt verified|Reviewed the sample\./);
 assert.ok(jobs.at(-1).store.read('affinity').match);
 console.log('Combined findings reached the lookup limit. Pending review held the parent stable until the next genuine owner after acceptance.');
+
+// Simulate the guard's stdout and the T3 forge, never provider or GitHub
+// access. Real SDK, publication handlers, signed workers, checks and journal.
+loadExtension=true;
+const repository='hypermemetic-ai/qq-workflows', number=532, base='main', topic='t3/fixture';
+const head='a'.repeat(40), changedHead='b'.repeat(40), pr={host:'github.com',repository,number,url:`https://github.com/${repository}/pull/${number}`};
+const create=()=>call(bridge+'pull_request_create',{base,title:'Fix',body:'Tested.'});
+const merge=(args={})=>call(bridge+'pull_request_merge',{number,expectedHeadSha:head,...args});
+const commit=()=>call('git',{action:'commit',subject:'Fix'});
+const target={...pr,state:'open',isDraft:false,headSha:head,headBranch:topic,baseBranch:base};
+const clean=`# branch.oid ${head}\0# branch.head ${topic}\0# branch.upstream origin/main\0# branch.ab +1 -0\0`;
+const original=childProcess.spawn, published=[];
+let status=clean, remote=target, commits=0, creates=0, reads=0, duringRead;
+childProcess.spawn=(file,args,options)=>{
+  assert.equal(file,'/usr/bin/setpriv');assert.equal(options.env.SLOT_LANE,'light');
+  const proc=Object.assign(new EventEmitter(),{stdin:new PassThrough(),stdout:new PassThrough(),stderr:new PassThrough()});
+  const check=args.includes('status');
+  if(check)assert.deepEqual(args.slice(args.indexOf('git')),['git','--no-optional-locks','--no-replace-objects','-c','core.fsmonitor=false',
+    'status','--porcelain=v2','--branch','--untracked-files=normal','--ignore-submodules=none','-z']);
+  else {assert.ok(args.includes('commit'));commits++;}
+  queueMicrotask(()=>{
+    proc.stdout.end(check?status:`[${topic} abc] Fix\n${head} Fix\n`);proc.stderr.end();proc.emit('close',0,null);
+  });
+  return proc;
+};
+syncBuiltinESMExports();
+globalThis.forge=(name,args)=>{
+  if(name==='pull_request_create'){creates++;return {...pr,headBranch:topic,created:true};}
+  if(name==='pull_request_read'){
+    assert.deepEqual(args,{repository,number});reads++;duringRead?.();return remote;
+  }
+  assert.equal(name,'pull_request_merge');published.push(args);return {...pr,state:'merged'};
+};
+async function approved(...scope){
+  parent.dispose();
+  for(const name of ['threads','provider_threads','runs','messages','subagents'])db.exec(`DELETE FROM ${table+name}`);
+  lead=SessionManager.create(root,home+'/sessions');bind(actor,lead);lead.appendMessage({role:'user',content:long,timestamp:1});parent=await open(lead);
+  await ask('Fix this problem.',dispatch('Ordinary'),text('Pending.'));
+  const writer=jobs.at(-1), count=creates;
+  await accept([writer],run,[commit(),create(),...scope.map(dispatch)]);
+  assert.equal(creates,count+1);assert.equal(commits,creates);
+  return {writer,reviewers:jobs.slice(-scope.length),origin:run};
+}
+{
+  const {reviewers,origin}=await approved('read-only');
+  const before=creates;
+  await accept(reviewers,origin,[dispatch('review')]);
+  assert.notEqual(jobs.at(-1),reviewers[0]);
+  parent.dispose();lead=SessionManager.open(lead.getSessionFile());parent=await open(lead);
+  await accept([jobs.at(-1)],run,[merge(),commit(),create()]);
+  assert.equal(commits,before,'no commit from readers');assert.equal(creates,before,'no create from readers');
+  assert.equal(published.length,1,'the unchanged approved PR must merge after a separate read-only review');
+  assert.deepEqual(published[0],{number,repository,expectedHeadSha:head});assert.equal(reads,2);
+}
+// Each negative case gets fresh authority: a rejected merge cannot itself
+// be the reason subsequent attempts are held.
+for(const [kind,change] of [
+  ['other PR',{args:{number:number+1}}],['other repository',{args:{repository:'foreign/name'}}],
+  ['other environment',{args:{environmentId:'other'}}],['other head',{args:{expectedHeadSha:changedHead}}],
+  ['extra target',{args:{url:'https://elsewhere/pull/17'}}],['unspecified PR',{args:{number:undefined}}],
+  ['auto-merge',{args:{auto:true}}],['stack',{args:{stack:true}}],
+  ['retargeted',{pr:{baseBranch:'trunk'}}],['replaced PR',{pr:{number:number+1}}],
+  ['moved repository',{pr:{repository:'foreign/name'}}],['moved host',{pr:{host:'elsewhere'}}],
+  ['draft',{pr:{isDraft:true}}],['closed',{pr:{state:'closed'}}],
+  ['moved remote head',{pr:{headSha:changedHead}}],['moved remote branch',{pr:{headBranch:'other'}}],
+  ['dirty tree',{local:clean+'? untracked.txt\0'}],['dirty index',{local:clean+'1 M. changed.txt\0'}],
+  ['moved branch',{local:clean.replace(topic,'another')}],['moved HEAD',{local:clean.replace(head,changedHead)}],
+  ['revoked writer',{pre:({writer})=>writer.store.revoke()}],
+  ['revoked review',{pre:({reviewers})=>reviewers[0].store.revoke()}],
+  ['stale review',{pre:({reviewers})=>reviewers[0].store.save('steer-1',{revision:1})}],
+  ['failed review',{pre:({reviewers})=>db.prepare(`UPDATE ${table}runs SET status='failed' WHERE thread_id=?`).run(reviewers[0].id)}],
+  ['edited journal',{pre:({writer})=>lead.appendContextEdit(writer.store.read('grant').callEntry,{content:'edited'})}],
+  ['late revocation',{during:({writer})=>writer.store.revoke()}],
+  ['withdrawn permissions',{during:()=>register(randomUUID())}],
+  ['late queue',{during:()=>add('runs',actor,randomUUID(),actor,'queued',4,instance,{})}],
+  ['tampered approval',{pre:({writer})=>{
+    const created=lead.getBranch().find(e=>e.message?.toolName===bridge+'pull_request_create');
+    writeFileSync(writer.store.dir+'/merge-'+hash(created.message.toolCallId),'forged');
+  }}],
+  ['cancelled',{cancel:true}],['failed control',{failed:true}],['review with errors',{error:true}],['new writer',{scope:'Ordinary'}],
+  ['shell investigation',{scope:'investigate'}],['pending sibling',{pending:true}],
+]){
+  const state=await approved(change.scope??'review',...(change.pending?['read-only']:[]));
+  const n=reads;
+  state.reviewers[0].error=change.error;
+  const actions=change.failed?[call('manage_execution',{action:'accept',request:state.writer.store.id,instruction:'stale'})]:[];
+  await accept(state.reviewers.slice(0,1),state.origin,[...actions,()=>{
+    remote={...target,...change.pr};status=change.local??clean;change.pre?.(state);
+    duringRead=()=>change.during?.(state);
+    return merge(change.args);
+  }],change.cancel);
+  const result=lead.getBranch().findLast(e=>e.message?.toolName===bridge+'pull_request_merge');
+  assert.equal(result?.message.isError,true,kind);assert.equal(published.length,1,kind);
+  if(change.pr||change.local||change.during)assert.equal(reads,n+1,kind);
+  register(actor);remote=target;status=clean;duringRead=undefined;
+}
+{
+  const {reviewers,origin}=await approved('review');
+  await accept(reviewers,origin);
+  await ask('Do not merge.',merge(),text('Held.'));
+  assert.equal(published.length,1,'owner superseded the approval');
+}
+console.log('Workflows: signed writer merge preserved through reopen and two sequential reviews; changed release, input, permissions, controls and stale evidence rejected.');
+childProcess.spawn=original;syncBuiltinESMExports();delete globalThis.forge;
 parent.dispose();db.close();
 
 // Conflict between the verified fork and either Pi's request or final
