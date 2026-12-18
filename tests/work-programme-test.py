@@ -131,7 +131,9 @@ class Programme(unittest.TestCase):
         self.cli("show", env={"T3CODE_THREAD_ID":"peer"},error=True)
         self.bind("pi-session",True)
         self.assertNotIn("cold reopen",self.hook())
-        self.assertIn('work_history({programme:"show"',self.cli("pi-context"))
+        self.assertIn('work_history({view:"open"})',self.cli("pi-context"))
+        self.assertIn("recognition [paused]", self.cli("pi-show","open"))
+        self.assertNotIn("programme", self.cli("pi-show","review").lower())
         self.cli("pi-context",env={"QQ_PI_REQUEST":"fork"},error=True)
         self.cli("pi-show",env={"QQ_PI_SESSION_FILE":"stale"},error=True)
         self.cli("pi-update",body=dict(revision=1,items=[dict(id="restore",detail="Pi kept this evidence.",

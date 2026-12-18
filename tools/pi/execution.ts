@@ -203,6 +203,11 @@ export function familyPayload(payload: any, model: any, parent?: string) {
 // the transcript intact, but never replay them to the parent or a new worker.
 const keep = (m: { role: string; customType?: string }) => m.role !== "custom" || m.customType !== "qq.continue";
 export function currentCall(m: AgentMessage): AgentMessage {
+  // An older private read left a retry instruction in the journal. Do not
+  // replay that instruction into a resumed prompt or its native summary.
+  if (m.role === "toolResult" && currentName(m.toolName) === historyTool && m.content.length === 1 &&
+      m.content[0].type === "text" && m.content[0].text === "Private programme result requested. If absent, read again to verify.")
+    return {...m,toolName:historyTool,content:[{type:"text",text:"Prior private work result omitted."}]};
   if (m.role === "toolResult" && previous.has(m.toolName)) return {...m, toolName: currentName(m.toolName)};
   if (m.role !== "assistant" || !m.content.some(c => c.type === "toolCall" && previous.has(c.name))) return m;
   return {...m, content: m.content.map(c => c.type === "toolCall" ? {...c, name: currentName(c.name)} : c)};
@@ -221,7 +226,14 @@ export function filterRetired(pi: ExtensionAPI) {
     for (let i = messages.length - 1; i >= 0; --i) {
       const m = messages[i];
       if (m.role === "system") {
-        if (m.sections?.addendum) m.sections.addendum = currentRules(m.sections.addendum);
+        if (m.sections?.addendum) {
+          m.sections.addendum = currentRules(m.sections.addendum);
+          // Only stale parent addenda. Never rewrite a still-loaded older
+          // parent's signed policy when a new worker inherits it.
+          if (!projectName && !process.env.QQ_PI_REQUEST) m.sections.addendum = m.sections.addendum
+            .replaceAll('If leading an enrolled programme, check `work_history({programme:"show",ref:"review"})`',
+              'Use `work_history({view:"open"})` for unfinished work. If enrolled, check `work_history({view:"review"})`');
+        }
         if (m.toolsAdded) m.toolsAdded = m.toolsAdded.filter(t => {
           if (retired(t.name)) return false;
           if (t.name === operation && !(t.parameters as typeof parameters).properties?.task) return false;

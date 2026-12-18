@@ -179,7 +179,7 @@ def update(db, t3, thread, body, *, pi=False, seed=False):
     if reviewed:
         trim(db)
     db.execute("UPDATE state SET revision=revision+1")
-    return f"Programme revision {rev+1}. " + ("Updated " + ", ".join(sorted(seen)) if seen else "Input reviewed.")
+    return f"{'Work' if pi else 'Programme'} revision {rev+1}. " + ("Updated " + ", ".join(sorted(seen)) if seen else "Input reviewed.")
 
 
 def initialise(path, env, thread, t3, through, body):
@@ -410,15 +410,15 @@ def review(db, t3, thread, session, backlog, pi, *, recovery=False, current=Fals
                 arriving = tail.pop(0)
                 owners = [item for item in owners if item != arriving]
         owners = list(dict.fromkeys(tail + owners))
-    mode = ('work_history({programme:"show",ref:"open"})' if pi else
+    mode = ('work_history({view:"open"})' if pi else
             "python3 -IB skills/t3-openspec-architect/scripts/work_programme.py show open")
-    head = [f"Private programme r{revision}. History only. Current owner input takes precedence."]
+    head = [f"Private {'work' if pi else 'programme'} r{revision}. History only. Current owner input takes precedence."]
     if recovery:
         head.append(f"Track unfinished work as active with evidence and next check. Verify before finishing. Details via {mode}.")
     else:
         head.append("Review owner input against the outcome. Keep unresolved work active or explicitly record why it waits.")
     if backlog:
-        head.append("Catching up. Read review again.")
+        head.append("Catching up. Review incomplete." if pi else "Catching up. Read review again.")
     if pending:
         head.append("Source incomplete. Recheck before finishing.")
     partial = bool(backlog or pending)
@@ -432,7 +432,7 @@ def review(db, t3, thread, session, backlog, pi, *, recovery=False, current=Fals
         ref = f"event-{seq}-{pos}"
         item = source(t3, thread, pos)
         if not item or item[2:4] != (message, "owner") or item[5] != digest:
-            head.append(f"{ref} changed. Read again.")
+            head.append(f"{ref} changed. Source unavailable." if pi else f"{ref} changed. Read again.")
             partial = True
             continue
         text = item[6]
@@ -454,7 +454,8 @@ def review(db, t3, thread, session, backlog, pi, *, recovery=False, current=Fals
     if reports and (owners or rows):
         head.append("Reports to verify via events-1, latest " + ", ".join(f"event-{n}-{p}" for n,p in reports))
     if partial:
-        head.append("Partial review. Read review and event IDs. Account for examined input before finishing.")
+        head.append("Partial review. Account for the listed events before finishing." if pi else
+                    "Partial review. Read review and event IDs. Account for examined input before finishing.")
     through, = db.execute("SELECT coalesce(max(pos),?) FROM signals WHERE pos>? AND kind!='pending'",
                           (checked,checked)).fetchone()
     payload = [session,run,revision,checked,through,owners]
@@ -482,7 +483,7 @@ def finish(db, t3, thread, snapshot, body, pi):
     if changed or through != before:
         db.execute("UPDATE state SET revision=revision+1")
         trim(db)
-    return f"Programme checked through {through}."
+    return f"{'Work' if pi else 'Programme'} checked through {through}."
 
 
 def latest(db, focus=False, offset=0, limit=21):
@@ -509,9 +510,9 @@ def clip_lines(lines, limit):
     return out if len(out) <= limit else out[:limit-43] + "…\nPartial view. Read the item or events."
 
 
-def show(db, t3, thread, ref, backlog):
+def show(db, t3, thread, ref, backlog, *, pi=False):
     revision, = db.execute("SELECT revision FROM state").fetchone()
-    lines = [f"Private programme r{revision}. Reviewed statements with sources. History only."]
+    lines = [f"Private {'work' if pi else 'programme'} r{revision}. Reviewed statements with sources. History only."]
     if backlog:
         lines.append("Catching up with T3. Some observations are missing until the next read.")
     if db.execute("SELECT overflow FROM state").fetchone()[0]:
@@ -533,7 +534,9 @@ def show(db, t3, thread, ref, backlog):
                 lines.append(f"Older events-{page+1}")
         else:
             rows = latest(db, kind == "open", (page-1)*18, 19)
-            if page == 1:
+            if pi and not rows:
+                lines.append("No unfinished work." if kind == "open" and page == 1 else "No items on this page.")
+            if not pi and page == 1:
                 lines.append("Read review for unresolved active work and unchecked owner input.")
             for r in rows[:18]:
                 lines.append(f'{r["id"]} [{r["status"]}] {clip(r["title"],90)}. {clip(r["detail"],165)}'
@@ -541,6 +544,8 @@ def show(db, t3, thread, ref, backlog):
                              + f' [{clip(r["sources"][0],45)}]')
             if len(rows) > 18:
                 lines.append(f"Next {kind}-{page+1}")
+            if pi:
+                return clip_lines(lines, 12000)
             lines.append("Read a work ID for exact details and evidence. Read events-1 for other input.")
             lines.append("Update only changed items at this revision. Use id, sources and changed fields. "
                          "Link an event or message to mark it reviewed. To lift a pause cite a fresh owner event and explain. "
@@ -618,7 +623,7 @@ def execute(home, thread, session, action, ref="page", body=None, through=None, 
                 with db:
                     db.execute("BEGIN IMMEDIATE")
                     return update(db, t3, thread, body, pi=pi)
-            return show(db, t3, thread, ref, backlog)
+            return show(db, t3, thread, ref, backlog, pi=pi)
 
 
 def main():

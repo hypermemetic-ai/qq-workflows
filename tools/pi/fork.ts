@@ -36,6 +36,17 @@ export function measureHead(input: unknown[], end: number, observe: (tag: string
   try { Object.defineProperty(input, Symbol.for("qq.pi.codex.head"), {value:{end, observe}}); }
   catch { /* An unavailable observation must not change the chosen route. */ }
 }
+// Private tool output exists on the wire only. Preserve the non-enumerable
+// cache observer when replacing the suffix, never alter the measured head.
+export function privateSuffix(input: unknown[], index: number, item: unknown) {
+  const next = input.with(index,item);
+  const tag = Object.getOwnPropertyDescriptor(input,Symbol.for("qq.pi.codex.head"))?.value;
+  if (tag) {
+    requireOk(index >= tag.end);
+    measureHead(next,tag.end,tag.observe);
+  }
+  return next;
+}
 const launched = (m: AgentMessage) => m.role === "assistant" && m.content.some(c =>
   c.type === "toolCall" && (c.name === operation || c.name === report));
 
@@ -53,7 +64,7 @@ function textBlocks(item: any): string[] {
 }
 // Only the exact opening request may carry private records after its role
 // update. Keep the signed head and its measurement intact across both hooks.
-export const forkPrivate = new WeakMap<object, {owner: any; offer: (source: "programme" | "mail", text: string) => unknown[]}>();
+export const forkPrivate = new WeakMap<object, {owner: any; offer: (source: "work" | "mail", text: string) => unknown[]}>();
 
 function foreground(p: any, ctx: ExtensionContext) {
   const {effort} = route(ctx);

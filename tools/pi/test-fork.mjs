@@ -149,7 +149,9 @@ globalThis.fetch=async(url,init)=>{
 async function open(sessionManager){
   const settingsManager=SettingsManager.inMemory({retry:{enabled:false},compaction:{enabled:false}});
   const resourceLoader=new DefaultResourceLoader({cwd:root,agentDir:env.PI_CODING_AGENT_DIR,settingsManager,noExtensions:true,
-    noSkills:true,noPromptTemplates:true,noThemes:true,noContextFiles:true,extensionFactories:[primary]});
+    noSkills:true,noPromptTemplates:true,noThemes:true,noContextFiles:true,
+    ...(programme ? {additionalExtensionPaths:[home+'/../t3-controls.ts'],appendSystemPrompt:[root+'/tools/pi/PROFILE.md']} :
+      {extensionFactories:[primary]})});
   await resourceLoader.reload();
   const {session,extensionsResult}=await createAgentSession({modelRuntime:runtime,model:runtime.getModel(provider,id),thinkingLevel:'xhigh',
     sessionManager,settingsManager,resourceLoader,noTools:'builtin'});
@@ -214,9 +216,9 @@ if(programme){
     CREATE TABLE ${table}provider_turns(thread_id,run_attempt_id,provider_thread_id,payload_json);
     CREATE TABLE ${table}run_attempts(thread_id,run_id,attempt_id,provider_thread_id,status,provider_instance_id,payload_json);
     CREATE TABLE ${table}turn_items(thread_id,run_id,ordinal,type,status,payload_json)`);
-  const withheld=/retained-private|updated-private|case-private|mail-private|Programme revision|Programme checked through/;
+  const withheld=/retained-private|updated-private|case-private|mail-private|unknown-private|Work revision|Work checked through/;
   const cold=await ask('Not enrolled yet',call('message',{action:'list'}),text('No notes.'));
-  assert.doesNotMatch(json(cold),/Private programme r/);
+  assert.doesNotMatch(json(cold),/Private work r[0-9]/);
   const folder=host+'/workflow-support/programme',file=folder+'/'+hash(actor)+'.sqlite';
   assert.ok(!existsSync(folder));
   parent.dispose();lead=SessionManager.open(lead.getSessionFile());parent=await open(lead);
@@ -233,33 +235,80 @@ init(Path(sys.argv[1]),"fixture",sys.argv[2],None,0,json.load(sys.stdin))
   const ref=randomUUID(),target='pi1:'+hash(json(['fixture',project,actor]));
   mailbox.prepare("INSERT INTO mail(id,sender,target,clientKey,kind,body,created,origin,sentCall) VALUES(?,'peer',?,'key','info','mail-private',0,'peer','c')").run(ref,target);
   mailbox.prepare('INSERT INTO pi_mail(id) VALUES(?)').run(ref);
-  const first=await ask('Context handoff\n\nResume now.',text('Resumed.'));
-  assert.equal(first.length,1);
-  assert.match(json(first),/retained-private/);assert.match(json(first),/mail-private/);
-  assert.equal(json(first).split('Resume now.').length,2);
+  const show=ref=>call('work_history',{programme:'show',ref});
+  const view=(view,ref)=>call('work_history',{view,ref});
+  const result=(p,c)=>p.input.find(m=>m.type==='function_call_output'&&m.call_id===c.call_id)?.output;
+  // A real handoff prepends context only to Pi's RPC. T3's opener and the
+  // checked owner event still contain just the current question.
+  const question='What comes next?';
+  const handoff='Context handoff (delta_since_target_last_seen):\nPrevious provider history.\n\nUser message:\n'+question;
+  const listed=show('open'),review=show('review');
+  begin(question);
+  const first=await play(parent,lead,handoff,[listed,review,call(bridge+'pull_request_read'),text('Resumed.')]);
+  assert.equal(first.length,4);
+  assert.match(json(first[0]),/retained-private/);assert.match(json(first[0]),/mail-private/);
+  assert.equal(json(first[0]).split(question).length,2);
   assert.ok(mailbox.prepare('SELECT boundary FROM mail WHERE id=?').get(ref).boundary);mailbox.close();
   assert.doesNotMatch(json(first[0].input.filter(m=>m.role==='developer')),withheld);
-  const show=ref=>call('work_history',{programme:'show',ref});
+  const opened=result(first[1],listed),checkedView=result(first[2],review);
+  assert.match(json(opened),/retained-private/);
+  assert.match(json(result(first[3],listed)),/retained-private/,'open result lost after review and another tool');
+  assert.equal(typeof opened,'string','the model must get ordinary tool text, not a marker plus an attachment');
+  assert.match(opened,/case-private \[active\]/);assert.match(checkedView,/What comes next/);
+  assert.equal(result(first[2],listed),opened);
+  assert.deepEqual(first[3].input.slice(0,first[2].input.length),first[2].input);
+  assert.match(first[0].input[1].content,/work_history\(\{view:"open"\}\)/);
+  assert.doesNotMatch(json(first),/If absent|read again to verify|programme/i);
+  assert.doesNotMatch(json(first.slice(1)),/mail-private/);
+  const schema=first[0].input[0].tools.find(t=>t.name==='work_history');
+  assert.deepEqual(schema.parameters.properties.view.enum,['open','review','detail','all']);
+  assert.deepEqual(schema.parameters.properties.action.enum,['update','finish']);
+  assert.equal(schema.parameters.properties.programme,undefined);
+  const openCall=view('open');
+  const answer=await ask('What is unfinished?',openCall,text('Answered.'));
+  assert.equal(answer.length,2);assert.doesNotMatch(json(answer[0]),withheld);
+  assert.match(result(answer[1],openCall),/retained-private/);
+  assert.doesNotMatch(json(answer[1]),/If absent|read again to verify|programme/i);
+  const all=show(),detail=view('detail','case-private'),wrong=view('detail','unknown-private');
+  const pages=await ask('Check work.',all,detail,wrong,text('Checked.'));
+  assert.match(result(pages[1],all),/retained-private/);
+  assert.match(result(pages[2],detail),/retained-private/);
+  assert.match(result(pages[3],wrong),/Unknown work ID/);
+  assert.doesNotMatch(json(pages),/unknown-private|If absent|read again to verify|programme/i);
+  const invalid=await ask('Reject conflicting selectors.',view('open','case-private'),
+    call('work_history',{programme:'show',view:'review',ref:'case-private'}),
+    [view('review'),view('open')],text('Rejected.'));
+  assert.doesNotMatch(json(invalid),withheld);
+  assert.match(json(invalid[1]),/Only view detail/);assert.match(json(invalid[2]),/invalid/);
+  assert.match(json(invalid[3]),/Call work_history alone/);
+  const trail=[view('open'),view('detail','case-private'),view('all'),view('detail','events-1'),view('review')];
+  const bounded=await ask('Inspect the evidence.',...trail,text('Checked.'));
+  assert.match(result(bounded.at(-1),trail[0]),/unavailable in this context/);
+  for(const c of trail.slice(1))assert.match(result(bounded.at(-1),c),/Private work r\d+/);
   const finish=revision=>call('work_history',{programme:'finish',change:{revision}});
   const update=revision=>call('work_history',{programme:'update',change:{revision,items:[
     {id:'case-private',detail:'updated-private',sources:['pr:539']}]}});
-  const revision=()=>Number(json(packets.at(-1)).match(/Private programme r(\d+)/)[1]);
+  const revision=()=>Number(packets.at(-1).input.at(-1).output.match(/Private work r(\d+)/)[1]);
   const quiet=await ask('What does this mean?',text('Explained.'));
   assert.doesNotMatch(json(quiet),withheld);
-  assert.doesNotMatch(json(quiet),/Private programme r/);
+  assert.doesNotMatch(json(quiet),/Private work r[0-9]/);
   db.prepare(`UPDATE ${table}runs SET status='interrupted' WHERE run_id=?`).run(run);
   const resumed=await ask('Pick up here.',text('Checking.'));
   assert.match(json(resumed),/retained-private/);
   assert.equal(json(resumed).split('Pick up here.').length,2);
+  // Reload only this disposable parent to test a new shared opening: the
+  // preceding explicit reads left the previous fork anchored at handoff.
+  parent.dispose();lead=SessionManager.open(lead.getSessionFile());parent=await open(lead);
+  await ask('Reopen after interruption.',text('Ready.'));
   const correction='Correction: hold the release.';
-  const receipt=await ask(correction,show('review'),()=>update(revision()),show('case-private'),show('page-1'),dispatch('Ordinary'),text('Checking.'));
+  const receipt=await ask(correction,view('review'),()=>update(revision()),show('case-private'),view('all'),dispatch('Ordinary'),text('Checking.'));
   assert.equal(receipt.length,6);
   assert.doesNotMatch(json(receipt[0]),withheld);
   assert.match(json(receipt[1]),/retained-private/);assert.match(json(receipt[1]),/Correction: hold/);
-  assert.match(json(receipt[2]),/Programme revision/);assert.match(json(receipt[3]),/updated-private/);
-  assert.match(json(receipt[4]),/pr:539/);assert.doesNotMatch(json(receipt[5]),withheld);
+  assert.match(json(receipt[2]),/Work revision/);assert.match(json(receipt[3]),/updated-private/);
+  assert.match(json(receipt[4]),/pr:539/);assert.match(json(receipt[5]),/updated-private/);
   const job=jobs.at(-1),snapshot=job.store.read('snapshot');
-  assert.ok(snapshot.fork);assert.doesNotMatch(json(snapshot),withheld);
+  assert.ok(snapshot.fork?.first);assert.doesNotMatch(json(snapshot),withheld);
   const worker=await child(job,[call('read',{path:'example.txt'}),text('Read example.')]);
   assert.doesNotMatch(json(worker),withheld);
   assert.match(json(worker.at(-1)),/real read result/);
@@ -280,7 +329,7 @@ init(Path(sys.argv[1]),"fixture",sys.argv[2],None,0,json.load(sys.stdin))
     call('manage_execution',{action:'accept',request:job.store.id,instruction:'Reviewed the fixture.'}),
     show('review'),()=>finish(revision()),text('Still verifying.')]);
   assert.doesNotMatch(json(accepted.slice(0,3)),withheld);
-  assert.match(json(accepted[1]),/Programme access unavailable/);
+  assert.match(json(accepted[1]),/Work record access unavailable/);
   assert.match(json(accepted[3]),/updated-private/);
   assert.match(json(accepted[4]),/Check active work before finishing/);
   begin(wake,delivery);
@@ -314,7 +363,7 @@ init(Path(sys.argv[1]),"fixture",sys.argv[2],None,0,json.load(sys.stdin))
     incoming('Actually pause this work.');
     return update(revision());
   },show('events-1'),text('Reconciled.'));
-  assert.match(json(stale[2]),/Programme changed/);assert.match(json(stale[3]),/Actually pause/);
+  assert.match(json(stale[2]),/Stale work revision/);assert.match(json(stale[3]),/Actually pause/);
   const privateDb=new DatabaseSync(file);
   assert.equal(privateDb.prepare('SELECT count(*) AS n FROM work').get().n,2);
   const count=privateDb.prepare('SELECT count(*) AS n FROM signals').get().n;
@@ -326,12 +375,22 @@ init(Path(sys.argv[1]),"fixture",sys.argv[2],None,0,json.load(sys.stdin))
   const busy=await ask('Continue while storage is busy.',text('Continued.'));
   assert.equal(busy.length,1);
   assert.doesNotMatch(json(busy),withheld);
+  const issue=view('open'),blocked=await ask('Check work while busy.',issue,text('Unavailable.'));
+  assert.equal(blocked.length,2);
+  assert.match(result(blocked[1],issue),/Work record unavailable/);
+  assert.doesNotMatch(json(blocked),withheld);
   privateDb.exec('ROLLBACK');
   register(randomUUID());
   const denied=await ask('Displaced primary',show('case-private'),text('Withheld.'));
   assert.doesNotMatch(json(denied),withheld);
   assert.equal(privateDb.prepare('SELECT count(*) AS n FROM signals').get().n,count);
   privateDb.close();register(actor);
+  const displaced=await ask('Verify privacy on a later call.',view('open'),()=>{
+    register(randomUUID());return call(bridge+'pull_request_read');
+  },text('Displaced.'));
+  assert.match(json(displaced[1]),/updated-private/);
+  assert.doesNotMatch(json(displaced[2]),withheld);
+  register(actor);
   parent.dispose();lead=SessionManager.open(lead.getSessionFile());parent=await open(lead);
   const reopened=await ask('Resume.',text('Checked.'));
   assert.match(json(reopened),/updated-private/);
@@ -350,7 +409,7 @@ init(Path(sys.argv[1]),"fixture",sys.argv[2],None,0,json.load(sys.stdin))
   assert.doesNotMatch(json(mid.filter(p=>p.prompt_cache_key===undefined)),withheld);
   assert.match(json(mid[at+1]),/updated-private/);
   assert.doesNotMatch(json(mid.at(-1)),withheld);
-  const done=(source,rev)=>call('work_history',{programme:'update',change:{revision:rev,items:[
+  const done=(source,rev)=>call('work_history',{action:'update',change:{revision:rev,items:[
     {id:'case-private',status:'done',detail:'Read the fixture and verified its contents.',next:'',sources:[source]}]}});
   let rev;
   const close=await ask('Verify the result.',show('review'),()=>done('pr:539',rev=revision()),
@@ -358,22 +417,25 @@ init(Path(sys.argv[1]),"fixture",sys.argv[2],None,0,json.load(sys.stdin))
     show('case-private'),text('Verified.'));
   assert.match(json(close[2]),/Record the actual outcome/);
   assert.match(json(close[3]),/Cite a returned receipt/);
-  assert.match(json(close[4]),/Programme revision/);assert.match(json(close[5]),/Read the fixture/);
+  assert.match(json(close[4]),/Work revision/);assert.match(json(close[5]),/Read the fixture/);
   const checked=await ask('Review the result.',finish(1),show('review'),()=>{
     incoming('Correction: confirm counts.');
     return finish(revision());
-  },show('review'),()=>finish(revision()),text('Checked.'));
+  },view('review'),()=>call('work_history',{action:'finish',change:{revision:revision()}}),text('Checked.'));
   assert.match(json(checked[1]),/Show the current review/);
-  assert.match(json(checked[3]),/Programme changed/);
+  assert.match(json(checked[3]),/Stale work revision/);
   assert.match(json(checked[4]),/confirm counts/);
-  assert.match(json(checked[5]),/Programme checked through/);
+  assert.match(json(checked[5]),/Work checked through/);
   parent.dispose();lead=SessionManager.open(lead.getSessionFile());parent=await open(lead);
   const clean=await ask('A fresh question.',text('Answered.'));
   assert.doesNotMatch(json(clean),/confirm counts/);
   assert.doesNotMatch(json(clean),withheld);
   assert.doesNotMatch(readFileSync(lead.getSessionFile(),'utf8'),withheld);
+  const none=await ask('Was anything left?',view('open'),text('Answered.'));
+  assert.match(none.at(-1).input.at(-1).output,/No unfinished work/);
+  assert.doesNotMatch(json(none[0]),/Private work r[0-9]/);
   parent.dispose();db.close();
-  console.log('Ordinary silence, interruption, manual and automatic cuts, signed writer wake and denial on replay, queued corrections, evidence, checked-through revision and private recovery verified.');
+  console.log('One-call work views, handoff, ordinary tool follow-up, stale access, no retry text, private recovery, cuts, signed writer wake, evidence and checked-through revision verified.');
   process.exit(0);
 }
 const [earlier]=await ask('Hold for correction.',text('Waiting.'));

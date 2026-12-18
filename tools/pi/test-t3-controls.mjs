@@ -79,7 +79,9 @@ export async function testBridge({open,tool,text,set}) {
   const old = ["rundown", "peer_mail", "control_outcome", "qq_record"];
   const current = ["work_history", "message", "manage_execution", "git"];
   const stale = "Keep shell, edits and reports exclusive.";
-  manager.appendMessage({role:"system",timestamp:0,content:"",sections:{addendum:"# Workflows on Pi\nUse `qq_record` and `control_outcome`. " + stale},
+  const legacy = 'If leading an enrolled programme, check `work_history({programme:"show",ref:"review"})`';
+  const retry = "Private programme result requested. If absent, read again to verify.";
+  manager.appendMessage({role:"system",timestamp:0,content:"",sections:{addendum:"# Workflows on Pi\nUse `qq_record` and `control_outcome`. " + stale + legacy},
     toolsAdded:[...old.map(name=>({name,description:"Retired",parameters:{type:"object",properties:{}}})),
       {name:"execute",description:"For parallel checkout reads",parameters:{type:"object",properties:{task:{type:"string"}}}}]});
   manager.appendMessage({role:"user",content:"Earlier work",timestamp:1});
@@ -87,6 +89,9 @@ export async function testBridge({open,tool,text,set}) {
   manager.appendMessage({role:"assistant",content:callsBefore,timestamp:2});
   for (const c of callsBefore) manager.appendMessage({role:"toolResult",toolName:c.name,toolCallId:c.id,isError:true,
     content:[text(c.name==="peer_mail" || c.name==="rundown" ? "PRIVATE" : "failed")],timestamp:3});
+  const earlier = tool("work_history",{programme:"show"});
+  manager.appendMessage({role:"assistant",content:[earlier],timestamp:4});
+  manager.appendMessage({role:"toolResult",toolName:earlier.name,toolCallId:earlier.id,isError:false,content:[text(retry)],timestamp:5});
   const primary = await open(manager,null,false,true);
   const inquiry = tool("work_history",{ref:"abcdef123456"});
   const dispatch = tool("execute",{title:"Later",assignment:"Check a separate item.",outcome:"Inspect a file"});
@@ -96,6 +101,8 @@ export async function testBridge({open,tool,text,set}) {
     assert.deepEqual(names.filter(n=>!n.startsWith("mcp__")).sort(),["execute","git","manage_execution","report_issue","work_history"]);
     assert.ok(!JSON.stringify(messages.filter(m=>m.role==="system")).includes("qq_record"));
     assert.ok(!JSON.stringify(messages.filter(m=>m.role==="system")).includes(stale));
+    assert.doesNotMatch(JSON.stringify(messages.filter(m=>m.role==="system")),/enrolled programme/);
+    assert.ok(!JSON.stringify(messages).includes(retry));
     const execute = getCurrentTools(messages).find(t=>t.name==="execute");
     assert.match(execute.description,/investigate/);
     assert.ok(execute.parameters.properties.continues);
@@ -108,6 +115,7 @@ export async function testBridge({open,tool,text,set}) {
   labels(primary);
   primary.dispose();
   assert.ok(manager.getBranch().some(e=>e.message?.sections?.addendum?.includes(stale)));
+  assert.ok(manager.getBranch().some(e=>e.message?.content?.[0]?.text===retry));
   if (process.permission) {
     assert.equal(manager.getBranch().find(e=>e.message?.toolCallId===inquiry.id).message.isError,true);
   } else {
