@@ -288,6 +288,15 @@ def project_guidance(seat, lead, worktree, *, planning=False, shared_plan=False,
         pin = support['direct_main_pin'](seat, controls)
         if pin and worktree is None:
             os.environ['QQ_PI_MAIN'] = pin
+        # The same GitHub namespace as Workflows. A repository selector is
+        # not a grant: recheck both actual destinations at publication.
+        if shared and not os.environ.get('GH_REPO') and not os.environ.get('GH_HOST'):
+            repository = 'hypermemetic-ai/' + NAME
+            try:
+                if checked('git', 'remote', 'get-url', '--all', 'origin') == 'https://github.com/' + repository + '.git':
+                    os.environ['QQ_PI_PR'] = repository
+            except SystemExit:
+                pass  # No matching origin: status only.
     # Consumed by the extension, not a command line or an inherited prompt.
     os.environ['QQ_PI_SEAT'] = '\n\n'.join(parts)
 
@@ -511,6 +520,7 @@ if __name__ == "__main__":
     os.environ.pop('QQ_PI_SEAT', None)
     os.environ.pop('QQ_PI_REVIEW', None)
     os.environ.pop('QQ_PI_MAIN', None)
+    os.environ.pop('QQ_PI_PR', None)
     try:
         shared_route(sys.argv[1:])
     except (KeyError, OSError, ValueError, TypeError, AttributeError, sqlite3.Error):

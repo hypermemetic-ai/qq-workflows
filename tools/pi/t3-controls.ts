@@ -6,11 +6,11 @@ import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { ExtensionAPI, ExtensionContext, Skill, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import controls, { cleanTopic, workHistory } from "./controls.ts";
-import background, { internal } from "./background.ts";
+import controls, { cleanTopic, projectTopic, workHistory } from "./controls.ts";
+import background, { internal, topicTools } from "./background.ts";
 import worker from "./worker.ts";
 import { historyTool, mailTool, projectCheckout, projectName, reviewTool, threadRead, trustedWorkspace } from "./execution.ts";
-import { hash, instance, model, requireOk, route, thread, type Grant } from "./handoff.ts";
+import { hash, instance, model, requireOk, route, thread, topicRepository, type Grant } from "./handoff.ts";
 import { mailbox, type Directory } from "./mail.ts";
 
 const names = [
@@ -123,6 +123,13 @@ function projectHistory(pi: ExtensionAPI, read: ToolDefinition["execute"]) {
 // never into the history or system prompt copied into a signed child task.
 function projectContext(pi: ExtensionAPI, guidance: string) {
   let skills: Skill[] = [];
+  if (topicRepository) guidance += "\n\nFor PR delivery, start with clean tracked work at origin/main. " +
+    "Have execution stage and verify only the intended paths. After acceptance use git commit with subject and exact paths. " +
+    "Call pull_request_create alone with title and body. Read by number and inspect the change, checks and reviews. " +
+    "Call pull_request_merge alone with number and full expectedHeadSha only when ready. " +
+    "Stop on missing checked merge support; never push directly, bypass a hold or repeat an uncertain submission. " +
+    "After a confirmed merge and deleted upstream, have execution fetch origin/main explicitly, verify the merged tree and clean tracked work, " +
+    "switch to main and fast-forward only. Preserve unrelated files and verify tracking before the next change.";
   pi.on("before_agent_start", (e) => {
     skills = e.systemPromptOptions.skills.filter(s => !s.disableModelInvocation);
     const catalog = skills.map(s => `${s.name}: ${s.description}`).join("\n");
@@ -262,8 +269,8 @@ export default async function primary(pi: ExtensionAPI) {
   else {
     const history = seat && home === join(homedir(), ".t3");
     const tools = guidance === undefined ? [...names, ...(history ? [historyTool] : [])] :
-      ["skill", threadRead, ...(process.env.QQ_PI_REVIEW ? [reviewTool] : [])];
-    publication = background(pi, [...tools, mailTool], seat, cleanTopic);
+      ["skill", threadRead, ...(process.env.QQ_PI_REVIEW ? [reviewTool] : []), ...(topicRepository ? topicTools : [])];
+    publication = background(pi, [...tools, mailTool], seat, cleanTopic, projectTopic);
     if (history) workHistory(pi, seat);
     if (guidance !== undefined) projectContext(pi, guidance);
     mailbox(pi, bindMail);
@@ -272,6 +279,7 @@ export default async function primary(pi: ExtensionAPI) {
   // No configurable MCP servers here. Use T3's public names only. When the
   // server-registration API is present T3 also remaps aliases at message_end.
   const {registerMcpServer: _unused, ...api} = pi;
+  let checkedMerge: ToolDefinition<any,any>["execute"] | undefined;
   await bridge({
     ...api,
     registerTool(source) {
@@ -280,6 +288,21 @@ export default async function primary(pi: ExtensionAPI) {
       if (internal.includes(tool.name)) pi.registerTool({...tool, exposure:"deferred"});
       if (projectName && tool.name === threadRead) projectHistory(pi, tool.execute);
       if (!projectName && tool.name === threadRead) return workflowsHistory(pi, tool);
+      // Bind the versioned T3 operation privately, regardless of discovery
+      // order. The lead sees only the normal signed merge control; no direct
+      // route or fallback to the older SHA-only host action is registered.
+      if (topicRepository && tool.name === "mcp__t3-code__pull_request_merge_checked_v1") {
+        const {required, properties} = (tool.parameters ?? {}) as {
+          required?: unknown; properties?: Record<string,{type?:unknown}>;
+        };
+        const fields = ["repository","number","expectedHeadSha","expectedBaseBranch","expectedHeadBranch"];
+        checkedMerge = typeof tool.execute === "function" && Array.isArray(required) && required.length === fields.length &&
+          fields.every(k => required.includes(k) && properties?.[k]?.type === (k === "number" ? "integer" : "string"))
+          ? tool.execute : undefined;
+      }
+      if (topicRepository && publication && topicTools.includes(tool.name)) {
+        pi.registerTool(publication({...tool,exposure:"model-only"}, () => checkedMerge));
+      }
       if (!projectName && names.includes(tool.name)) {
         const direct = {...tool, exposure: "model-only" as const};
         pi.registerTool(publication ? publication(direct) : direct);

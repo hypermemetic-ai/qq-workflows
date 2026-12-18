@@ -58,7 +58,7 @@ old sessions drain and reopen them to replace their in-memory request hooks.
   child and cancelling its task. The role split
   governs tool calls, not operating-system access in a full-access session.
 
-## Existing project conversation on Pi Workflows (routing prerequisite)
+## Existing project conversation on Pi Workflows
 
 The shared route needs no new provider, project override or `piProjects`
 entry. From the installed canonical checkout, this **read-only** plan checks
@@ -86,10 +86,10 @@ snapshot and matching T3 delegation. They get neither lead-only passages
 nor the lead's history, review or messaging tools. Project leads do not
 receive Workflows' private programme, case or publication tools.
 
-**Do not migrate a project requiring PR delivery yet.** Shared Git controls
-currently expose status only. Verify repository-bound topic commit, push,
-PR creation, review and expected-head merge separately before activation.
-Do not use a direct-main grant or a worker shell to fill that gap.
+Shared Git is status-only unless the registered project's sole ordinary
+origin matches `https://github.com/hypermemetic-ai/<name>.git`. Before
+activation verify [topic delivery](#shared-topic-delivery) separately from
+routing. No direct-main grant, general push or worker publication.
 
 After those checks and authorization, drain pending work and recheck the
 current selection and latest input. In the **existing thread's composer**
@@ -179,9 +179,12 @@ at prompt time, only with a matching strong journal. One execution at a time.
 canonical seats on dedicated and shared routes with disposable Git branches,
 synthetic T3 projections and an actual Pi journal. It exercises launcher
 arguments, advice binding, mail eligibility, scoped history reads, signed
-dispatch, a worker read, server notification and acceptance without launching
-providers. Node denies network, subprocesses and addons. This does **not**
-exercise a host switch, the host's handoff text or a live consultation.
+dispatch, a worker read, server notification and acceptance. A fresh shared
+seat launched with umask 022 runs a state-only Pi RPC, then the SDK fixture
+uses the actual controls, local Git and a synthetic T3 forge. Node denies
+network, subprocesses and addons; the Python parent supplies the Git and
+control operations. This does **not** exercise a host switch, the host's
+handoff text, live forge or consultation.
 
 Run `python3 -IB tools/pi/test-background/run.py --project-host` under
 `qq-job` (also with `--high`). This status-only test uses installed T3/Pi,
@@ -231,6 +234,50 @@ faces and prompts for CGX, checks final edits and decides. Use `finish`
 at completion. The harness checks the active seat, route and run, not
 whether the lead supplied every word or agreed. No reply interception,
 automatic patch forwarding, Git vote or routine Workflows consultation.
+
+### Shared topic delivery
+
+Start at the current `origin/main` with a clean index and tracked files, on
+`main` tracking `origin/main` or an unpublished `t3/<topic>`. The physical
+branch counts, not T3's thread label. The writer stages and checks the
+intended paths without publishing. The signed result pins the original
+branch, repository, base, untracked names and staged objects. The lead
+accepts it, then calls `git` with `action: commit`, exact `paths` and
+`subject`. On main this creates `t3/pi-<request>` at the pinned base.
+The same path and object bounds as below apply. The control never runs
+`git add` or cleans untracked files.
+
+`pull_request_create` with title and body publishes the recorded commit to
+that topic, verifies its upstream, then asks T3 to create and link the PR
+with explicit head and base. Alternate Git push and GitHub destinations are
+refused. Read by number and check the change, checks and reviews. The lead
+can use `ci_logs`, `watch_pull_request` and `unwatch_pull_request` by number.
+Only a server monitor stamp for the approved head can carry its merge past
+a watch wake. It grants no new work. Read again after the wake.
+
+The lead calls `pull_request_merge` alone with the PR number and exact
+`expectedHeadSha`. Pi binds the signed repository, number, head SHA, head
+branch and base branch to T3's `pull_request_merge_checked_v1`. Only this
+versioned operation may submit the shared topic. It must check fresh PR
+state, branches, CI, review and unresolved threads; a cached detail, list or
+watch wake cannot authorize a merge. GitHub pins the head, not the other
+preflight conditions. Keep forge protections in place.
+
+The [approval rules](EXECUTION.md) still apply. On T3 `606a112d63` the
+checked operation is absent. Keep the existing provider until support is
+verified. A signed local hold for missing host support or pending checks
+reserves no submission. After host upgrade or a checks wake, read the
+matching PR again and revalidate everything. Never repeat a submission
+or uncertain outcome, even if the response is lost.
+
+After a confirmed merge, a deleted upstream can make status fail. Have one
+execution confirm the remote topic is gone, tracked files and index are clean,
+and `HEAD` is the merged topic. Fetch `origin` with the explicit refspec
+`refs/heads/main:refs/remotes/origin/main` and verify the fetched tree matches
+that topic. Use `git switch --no-overwrite-ignore main` and
+`git merge --ff-only --no-overwrite-ignore origin/main`. Verify `main` tracks
+and equals `origin/main` and unrelated files are intact. Stop on mismatch;
+never reset, clean or force a switch. Start the next change with a new writer.
 
 ### Existing direct-delivery fixture (not CGX policy)
 

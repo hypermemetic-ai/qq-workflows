@@ -118,41 +118,85 @@ def remote():
 
 def publish(data, current):
     seat, run = current
-    require(not os.environ.get('QQ_PI_SHARED_SEAT') and Path.cwd() == Path.home() / 'projects' / seat['name'],
-            'Direct main delivery not authorized')
+    topic = data.get('staged', {}).get('topic')
+    if topic:
+        repository = 'hypermemetic-ai/' + seat['name']
+        require(os.environ.get('QQ_PI_SHARED_SEAT') == THREAD and not os.environ.get('QQ_PI_MAIN')
+                and repository == topic['repository'] == os.environ.get('QQ_PI_PR')
+                and seat['sharedPin'] == data['staged']['authorization']
+                and re.fullmatch(r'refs/heads/(main|t3/[a-zA-Z0-9][a-zA-Z0-9._-]*)', topic['from'])
+                and re.fullmatch('[0-9a-f-]{36}', data['request']), 'Project destination changed')
+        origin = 'https://github.com/' + repository + '.git'
+        branch = 't3/pi-' + data['request'] if topic['from'] == MAIN else topic['from'].removeprefix('refs/heads/')
+        target = 'refs/heads/' + branch
+    else:
+        require(not os.environ.get('QQ_PI_SHARED_SEAT') and Path.cwd() == Path.home() / 'projects' / seat['name'],
+                'Direct main delivery not authorized')
+        origin = seat.get('mainOrigin')
     pin = data['staged']
     base = pin['base']
     source = Path(os.environ['QQ_PI_SESSION_FILE'])
     request = source.parents[2]/'requests'/data['request']
 
-    def check(head, tree):
+    def check(head, tree, *, initial=False):
         require(live() == current and (request/f"result-{data['revision']}").is_file()
                 and not (request/'revoked').exists()
                 and not (request/f"steer-{data['revision']+1}").exists(), 'Project run stopped or replaced')
-        grant = support.direct_main_pin(THREAD, seat)
-        require(grant and grant == os.environ.get('QQ_PI_MAIN') == pin['authorization'],
-                'Direct main delivery not authorized')
-        origin = seat['mainOrigin']
+        if topic:
+            # T3 resolves GitHub separately from Git. One ordinary origin,
+            # no alternate gh selection, push routing or config rewrites.
+            admin = Path(git('rev-parse','--absolute-git-dir').decode().strip())
+            require(not any((admin/p).exists() for p in ('MERGE_HEAD','CHERRY_PICK_HEAD','REVERT_HEAD',
+                    'BISECT_START','sequencer','rebase-apply','rebase-merge')), 'Project base changed')
+            names = git('config','--name-only','--list').decode().lower().splitlines()
+            require(not os.environ.get('GH_REPO') and not os.environ.get('GH_HOST')
+                    and git('remote') == b'origin\n' and not any(
+                        n.startswith(('url.', 'remote.pushdefault', 'push.followtags')) or n.endswith('.pushremote')
+                        or n.startswith('remote.origin.') and n not in ('remote.origin.url', 'remote.origin.fetch')
+                        for n in names)
+                    and git('config','--get-all','remote.origin.fetch') == b'+refs/heads/*:refs/remotes/origin/*\n'
+                    and git('rev-parse','refs/remotes/origin/main').strip().decode() == base,
+                    'Project destination changed')
+            require(sha256(git('ls-files','-z','--others','--exclude-standard')).hexdigest() == topic['untracked'],
+                    'Accepted staged work changed')
+        else:
+            grant = support.direct_main_pin(THREAD, seat)
+            require(grant and grant == os.environ.get('QQ_PI_MAIN') == pin['authorization'],
+                    'Direct main delivery not authorized')
+        ref = (topic['from'] if initial else target) if topic else MAIN
         require(git('rev-parse','--path-format=absolute','--git-common-dir','--show-toplevel').decode().splitlines()
-                == [str(Path.cwd()/'.git'), str(Path.cwd())]
+                == [str(Path.home()/'projects'/seat['name']/'.git'), str(Path.cwd())]
                 and '\n' not in origin and git('remote','get-url','--all','origin').decode() == origin+'\n'
                 and git('remote','get-url','--push','--all','origin').decode() == origin+'\n'
-                and git('symbolic-ref','HEAD').strip() == MAIN.encode()
-                and git('rev-parse','--symbolic-full-name','@{u}').strip() == b'refs/remotes/origin/main',
+                and git('symbolic-ref','HEAD').strip() == ref.encode()
+                and (ref != MAIN or git('rev-parse','--symbolic-full-name','@{u}').strip() == b'refs/remotes/origin/main'),
                 'Project destination changed')
         require(git('rev-parse','HEAD').decode().strip() == head, 'Project base changed')
         require(git('write-tree').decode().strip() == tree and not git('diff','--name-only','-z'),
                 'Accepted staged work changed')
 
+    def tips():
+        refs = dict(line.split()[::-1] for line in git('-c','http.followRedirects=false','ls-remote','--refs',
+                                                        'origin',MAIN,target).decode().splitlines())
+        require(refs.get(MAIN) == base, 'Remote main moved')
+        return refs.get(target)
+
     if data['action'] == 'commit':
-        require(not (request/'commit').exists(), 'Commit already recorded. Use push with that commit')
+        require(not (request/'commit').exists(), 'Local commit needs reconciliation' if topic else
+                'Commit already recorded. Use push with that commit')
         subject = data['subject']
         require(subject.strip() == subject and 0 < len(subject) <= 240 and not re.search(r'[\r\n\x00]', subject),
                 'Supply a one-line change description')
         tree = git('write-tree').decode().strip()
-        check(base, tree)
+        check(base, tree, initial=True)
         checked_tree(base, tree, pin, data['paths'])
-        require(git('rev-parse','@{u}').decode().strip() == base == remote(), 'Remote main moved')
+        if topic:
+            require(not tips(), 'Topic already published')
+            check(base, tree, initial=True)
+            if topic['from'] == MAIN:
+                git('switch','-q','--no-track','--no-overwrite-ignore','-c',branch,base)
+        else:
+            require(git('rev-parse','@{u}').decode().strip() == base == remote(), 'Remote main moved')
         # Keep hooks. A separate index prevents concurrent staging from entering the commit.
         with tempfile.TemporaryDirectory(dir=os.environ['QQ_JOB_TMP']) as folder:
             index = Path(folder)/'index'
@@ -163,13 +207,39 @@ def publish(data, current):
         check(head, tree)
         require(git('show','-s','--format=format:%P%n%T%n%B',head) == f'{base}\n{tree}\n{subject}\n'.encode(),
                 'Local commit needs reconciliation')
-        print(json.dumps(dict(head=head, tree=tree, run=run)))
+        result = dict(head=head, tree=tree, run=run)
+        if topic:
+            result.update(branch=branch, repository=repository)
+        print(json.dumps(result))
         return
 
     # Only the saved, signed outcome of this execution's commit. Never recommit
     # or infer success from local tracking refs, even after an ambiguous push.
     saved = data['saved']
     head, tree = saved['head'], saved['tree']
+    if topic:
+        require(saved['branch'] == branch and saved['repository'] == repository and
+                data['action'] in ('prepare','verify'), 'Project destination changed')
+        check(head, tree)
+        tip = tips()
+        if data['action'] == 'prepare':
+            # Publish the exact signed object, never whatever HEAD points to
+            # when the host runs. An up-to-date upstream suppresses T3's push.
+            require(tip in (None, head), 'Topic already published')
+            check(head, tree)
+            if tip is None:
+                git('-c','http.followRedirects=false','push','--porcelain','--no-follow-tags',
+                    '--recurse-submodules=no','origin',head+':'+target)
+            require(tips() == head, 'Check remote before retrying')
+            check(head, tree)
+            git('branch','--set-upstream-to=origin/'+branch,branch)
+        else:
+            require(tip == head, 'Project destination changed')
+        check(head, tree)
+        require(git('rev-parse','--symbolic-full-name','@{u}').strip().decode() == 'refs/remotes/origin/'+branch
+                and git('rev-parse','@{u}').strip().decode() == head, 'Project destination changed')
+        print(json.dumps(dict(branch=branch,head=head)))
+        return
     require(data['action'] == 'push' and run == saved['run'], 'Project run stopped or replaced')
     check(head, tree)
     tip = remote()
@@ -189,7 +259,7 @@ def publish(data, current):
 
 if __name__ == '__main__':
     data = json.load(sys.stdin)
-    if data.get('action') in ('commit','push'):
+    if data.get('action') in ('commit','push','prepare','verify'):
         publish(data, live())
     else:
         consult(data, live())

@@ -15,6 +15,7 @@ import {
   model,
   projection,
   projectIndex,
+  topicRepository,
   requireOk,
   route,
   snapshotDigest,
@@ -58,6 +59,11 @@ function projectedInputs(ctx: ExtensionContext, previous?: string) {
           AND NOT coalesce(json_extract(v.payload_json,'$.promptDropped'),0))` :
       "r.status='running' AND m.node_id=json_extract(r.payload_json,'$.rootNodeId')";
     return db.prepare(`SELECT m.message_id AS id, m.message_id=json_extract(r.payload_json,'$.userMessageId') AS opener,
+        CASE WHEN json_extract(m.payload_json,'$.createdBy')='agent' AND json_extract(m.payload_json,'$.creationSource')='server'
+          AND json_extract(m.payload_json,'$.notification.source.kind')='monitor'
+          AND json_extract(m.payload_json,'$.notification.source.otherPullRequests') IS NULL
+          AND json_extract(r.payload_json,'$.restartContinuationOfRunId') IS NULL
+          THEN json_extract(m.payload_json,'$.notification.source.pullRequest') END AS monitor,
         json_extract(m.payload_json,'$.createdBy')='user' AND json_extract(m.payload_json,'$.creationSource') IN ('web','mobile')
           AND json_extract(m.payload_json,'$.scheduledTaskId') IS NULL
           AND (m.message_id<>json_extract(r.payload_json,'$.userMessageId')
@@ -170,13 +176,15 @@ function completed(ctx: ExtensionContext, grant: Grant, adopting = false) {
   return record;
 }
 
-function verifiedDelivery(ctx: ExtensionContext, grant: Grant) {
-  const branch = ctx.sessionManager.getBranch(), owner = currentOwner(branch), request = grant.request;
+function verifiedDelivery(ctx: ExtensionContext, grant: Grant, owner = currentOwner(ctx.sessionManager.getBranch())) {
+  const branch = ctx.sessionManager.getBranch(), request = grant.request;
   requireOk(owner);
   const record = completed(ctx, grant, true);
   const {receipt} = record;
   // Other wakes do not supersede this delivery. New owner input does.
-  const delivery = branch.slice(branch.indexOf(owner) + 1).findLast(e =>
+  const at = branch.findIndex(e => e.id === owner.id);
+  requireOk(at >= 0);
+  const delivery = branch.slice(at + 1).findLast(e =>
     e.type === "message" && e.message.role === "user" &&
     deliveries(e.message).some(d => d.request === request));
   const marker = delivery?.type === "message" && deliveries(delivery.message).find(d => d.request === request);
@@ -193,6 +201,7 @@ function verifiedDelivery(ctx: ExtensionContext, grant: Grant) {
 
 // Revalidate before completion or publication, including after a restart.
 export function requireReviewed(ctx: ExtensionContext) {
+  if (topicRepository) stable(ctx);
   requireOk(
     !pending(ctx).size && !ctx.hasPendingMessages() && !ctx.signal?.aborted,
     "Reconcile outstanding work and input first.",
@@ -216,7 +225,7 @@ export function requireReviewed(ctx: ExtensionContext) {
     last?.type === "message" && last.message.role === "toolResult" && !last.message.isError,
     "No reviewed execution.",
   );
-  const review = last.message.details as Receipt & { acceptedOwner: string; delivery: string };
+  const review = last.message.details as Receipt & { acceptedOwner: string; acceptedPayload: string; delivery: string };
   requireOk(!review?.inbox, "A workflow report cannot authorize publication.");
   const latest = branch.findLast((e) => e.type === "message" && e.message.role === "user");
   if (isDispatch(last.message.toolName) && !review?.request) {
@@ -234,9 +243,12 @@ export function requireReviewed(ctx: ExtensionContext) {
         currentName(entry.message.toolName) !== control) break;
     const accepted = entry.message.details as typeof review;
     if (!owner || accepted?.acceptedOwner !== owner.id || accepted.status !== "returned" || accepted.inbox) break;
-    const store = new Handoff(accepted.request);
-    const { receipt } = completed(ctx, store.read<Grant>("grant"), true);
+    const grant = new Handoff(accepted.request).read<Grant>("grant");
+    const verified = topicRepository ? verifiedDelivery(ctx,grant) : undefined;
+    const {receipt} = verified?.record ?? completed(ctx,grant,true);
     requireOk(isDeepStrictEqual({ ...accepted, ...receipt }, accepted));
+    if (verified) requireOk(owner.type === "message" && owner.message.role === "user" &&
+      accepted.delivery === verified.delivery.id && accepted.acceptedPayload === hash(JSON.stringify(owner.message.content)));
     if (!receipt.inspection) writer = receipt;
     current ||= latest?.id === accepted.delivery;
     if (writer && current) return writer;
@@ -247,7 +259,9 @@ export function requireReviewed(ctx: ExtensionContext) {
 }
 
 const createPR = prefix + "pull_request_create", mergePR = prefix + "pull_request_merge", readPR = prefix + "pull_request_read";
-const repository = "hypermemetic-ai/qq-workflows";
+const repository = topicRepository ?? "hypermemetic-ai/qq-workflows";
+const listPR = prefix + "pull_request_list";
+export const topicTools = [createPR,readPR,mergePR,listPR,prefix+"watch_pull_request",prefix+"unwatch_pull_request",prefix+"ci_logs"];
 type Topic = {head: string; branch: string};
 type Approval = Topic & {
   owner: string; payload: string; seat: string; writer: string; digest: string; call: string;
@@ -263,12 +277,17 @@ function identity(pr: Record<string, unknown>) {
 // delivery and acceptance. No crossing a different writer, report or steer.
 function reviewedMerge(ctx: ExtensionContext, seat: Seat, call: string, args: Record<string, unknown>) {
   stable(ctx);
-  const branch = ctx.sessionManager.getBranch(), owner = currentOwner(branch);
+  // Only this merge can look through a server watch wake. It still needs
+  // the original owner, the signed approval and a fresh read of that head.
+  const branch = ctx.sessionManager.getBranch();
+  const owner = currentOwner(topicRepository ? branch.filter(e => !(e.type === "message" &&
+    e.message.role === "user" && "qqWatch" in e.message)) : branch);
   const created = owner && branch.slice(branch.indexOf(owner) + 1).findLast(e => e.type === "message" &&
     e.message.role === "toolResult" && !e.message.isError && e.message.toolName === createPR);
   const after = created && branch.slice(branch.indexOf(created) + 1);
   if (created?.type !== "message" || created.message.role !== "toolResult" ||
-      !after?.some(e => e.type === "message" && e.message.role === "toolResult" && isExecutionControl(e.message.toolName))) {
+      !after || (!topicRepository && !after.some(e => e.type === "message" && e.message.role === "toolResult" && isExecutionControl(e.message.toolName)))) {
+    requireOk(!topicRepository, "No approved project PR.");
     requireReviewed(ctx); // Ordinary writer path. No rights acquired by reviewing.
     return;
   }
@@ -279,7 +298,7 @@ function reviewedMerge(ctx: ExtensionContext, seat: Seat, call: string, args: Re
   const writer = (created.message.details as {writer?: string})?.writer;
   requireOk(writer);
   const store = new Handoff(writer), pin = store.read<Approval>("merge-" + hash(created.message.toolCallId));
-  const {record:{receipt}} = verifiedDelivery(ctx,store.read<Grant>("grant"));
+  const {record:{receipt}} = verifiedDelivery(ctx,store.read<Grant>("grant"),owner);
   requireOk(pin.call === created.message.toolCallId && pin.writer === writer && receipt.request === writer &&
     !receipt.inspection && !receipt.inbox && receipt.digest === pin.digest && receipt.effort === ctx.thinkingLevel && pin.seat === seat(ctx) &&
     pin.owner === owner.id && pin.payload === hash(JSON.stringify(owner.message.content)) &&
@@ -288,16 +307,34 @@ function reviewedMerge(ctx: ExtensionContext, seat: Seat, call: string, args: Re
     Object.keys(args).every(k => ["number", "repository", "expectedHeadSha", "method", "auto", "stack"].includes(k)) &&
     !args.auto && !args.stack);
   const open = new Map<string,Grant>();
-  let reviewed = false;
+  let reviewed = false, read = false;
   for (const e of after) {
     if (e.type !== "message") continue;
     const m = e.message;
     if (m.role === "user") {
+      if (topicRepository && "qqWatch" in m) {
+        requireOk("qqOwnerHold" in m && m.qqWatch === `${pin.number}:${pin.head}`);
+        read = false;
+        continue;
+      }
       const notices = deliveries(m);
       requireOk(notices.length && notices.every(d => d.status === "returned" && open.has(d.request)));
     }
     if (m.role !== "toolResult") continue;
-    requireOk(m.toolName !== mergePR && m.toolName !== createPR);
+    if (m.toolName === mergePR) {
+      // Only a signed local preflight hold can establish no merge was sent.
+      // Keep older pending-check holds valid across an adapter upgrade.
+      const hold = m.details as {waitingForChecks?:string; waitingForHost?:string};
+      const wait = hold?.waitingForChecks ?? hold?.waitingForHost;
+      requireOk(topicRepository && m.isError && wait);
+      const proof = store.readSigned<string>("merge-wait-" + hash(m.toolCallId));
+      requireOk(proof.tag === wait && proof.value === pin.call);
+      read = false;
+      continue;
+    }
+    requireOk(m.toolName !== createPR);
+    if (topicRepository && m.toolName === readPR) read = !m.isError &&
+      (m.details as {reviewed?:string})?.reviewed === `${pin.number}:${pin.branch}:${pin.base}:${pin.head}`;
     if (!isExecutionControl(m.toolName)) continue;
     requireOk(!m.isError);
     const ref = m.details as Grant | Receipt;
@@ -309,19 +346,22 @@ function reviewedMerge(ctx: ExtensionContext, seat: Seat, call: string, args: Re
     } else {
       const grant = open.get(ref.request);
       requireOk(m.toolName === control && grant);
-      const {record,delivery} = verifiedDelivery(ctx,grant);
+      const {record,delivery} = verifiedDelivery(ctx,grant,owner);
       requireOk(record.receipt.errors === 0 && isDeepStrictEqual(ref,{...record.receipt,
         acceptedOwner:pin.owner,acceptedPayload:pin.payload,delivery:delivery.id}));
       open.delete(ref.request);
       reviewed = true;
     }
   }
-  requireOk(reviewed && !open.size);
+  if (topicRepository) requireOk(read, "Read the current PR before merge.");
+  requireOk((topicRepository || reviewed) && !open.size);
   return pin;
 }
 
 export default function background(pi: ExtensionAPI, primary: readonly string[], seat?: Seat,
-    checkout?: (ctx:ExtensionContext,signal?:AbortSignal) => Promise<Topic>) {
+    checkout?: (ctx:ExtensionContext,signal?:AbortSignal) => Promise<Topic>,
+    projectTopic?: (ctx:ExtensionContext,signal:AbortSignal | undefined,writer:Receipt,
+      action:"prepare"|"verify",expected?:string) => Promise<Topic>) {
   const exposed = [operation, ...(projectName ? [] : [report]), control, gitTool, ...primary];
   const nested = new Map<string, string>();
   let discovered = false,
@@ -346,7 +386,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[],
   const witness = seat && architectFork(pi, seat, exposed, () => sharedSystem, (ctx,call,request) =>
     accepted?.call === call && accepted.request === request && !ctx.hasPendingMessages() && !pending(ctx).size);
   pi.on("tool_call", (e, ctx) => {
-    if (e.toolName === createPR || (e.toolName === mergePR && (!seat || !checkout || projectName))) requireReviewed(ctx);
+    if (e.toolName === createPR || (e.toolName === mergePR && !topicRepository && (!seat || !checkout || projectName))) requireReviewed(ctx);
     const ok = e.parentToolCallId !== undefined ? nested.get(e.parentToolCallId) === e.toolName :
       exposed.includes(e.toolName) && (!seat || pi.getActiveTools().includes(e.toolName));
     if (!ok) return { block: true, reason: projectName ? "Use execute or manage_execution." : "Use execute, report_issue or manage_execution." };
@@ -375,13 +415,13 @@ export default function background(pi: ExtensionAPI, primary: readonly string[],
   // queued steers skip before_agent_start and can all be visible by message_end.
   // Never guess an order from text, timestamps or mutable display ordinals.
   let seenInputs = new Set<string>();
-  let ownerQueue: { owner: boolean; queued: boolean }[] | undefined = [];
+  let ownerQueue: { owner: boolean; queued: boolean; watch?: string }[] | undefined = [];
   pi.on("input", (e, ctx) => {
     if (ctx.mode !== "rpc") return;
     // Stop can drop a queued steer without emitting its message. Never
     // transfer that decision to a later prompt if the queues diverged.
     if (e.streamingBehavior && ownerQueue?.at(-1)?.queued && !ctx.hasPendingMessages()) ownerQueue = undefined;
-    let owner = false;
+    let owner = false, watch: string | undefined;
     try {
       const rows = projectedInputs(ctx);
       const openers = rows.filter(r => r.opener);
@@ -392,6 +432,11 @@ export default function background(pi: ExtensionAPI, primary: readonly string[],
           ownerQueue = [];
           seenInputs = new Set([id]);
           owner = !!openers[0].owner;
+          if (topicRepository && !owner && openers[0].monitor) {
+            const pr = JSON.parse(String(openers[0].monitor));
+            if (pr.host === "github.com" && pr.repository === topicRepository && !pr.watchEnded &&
+                Number.isSafeInteger(pr.number) && /^[a-f0-9]{40}$/.test(pr.headSha)) watch = `${pr.number}:${pr.headSha}`;
+          }
         } else if (seenInputs.has(id)) {
           const fresh = rows.filter(r => !seenInputs.has(String(r.id)));
           if (fresh.length === 1) {
@@ -401,7 +446,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[],
         }
       }
     } catch { /* Missing provenance is a hold. */ }
-    ownerQueue?.push({owner, queued: !!e.streamingBehavior});
+    ownerQueue?.push({owner, watch, queued: !!e.streamingBehavior});
   });
   pi.on("agent_settled", () => { ownerQueue = []; });
   pi.on("message_end", ({ message: m }, ctx) => {
@@ -410,7 +455,9 @@ export default function background(pi: ExtensionAPI, primary: readonly string[],
       return { message: compact };
     }
     if (m.role !== "user") return;
-    const owner = ctx.mode !== "rpc" || ownerQueue?.shift()?.owner;
+    const input = ctx.mode === "rpc" ? ownerQueue?.shift() : {owner:true};
+    if (input?.watch) return {message:{...m,qqOwnerHold:true,qqWatch:input.watch}};
+    const owner = input?.owner;
     const body =
       typeof m.content === "string" ? m.content : m.content.map((c) => (c.type === "text" ? c.text : "")).join("");
     if (!body.startsWith("Delegated task node:delegated-task:")) {
@@ -742,20 +789,67 @@ export default function background(pi: ExtensionAPI, primary: readonly string[],
     },
   });
 
-  if (!seat || !checkout || projectName) return;
-  async function verifyPR(ctx: ExtensionToolContext, call: string, pin: Approval, signal?: AbortSignal) {
+  if (!checkout || (projectName ? !topicRepository || !projectTopic : !seat)) return;
+  const signingSeat:Seat = seat ?? (ctx => hash(JSON.stringify([sharedSeat,route(ctx),process.env.QQ_PI_PROJECT_PIN])));
+  async function verifyPR(ctx: ExtensionToolContext, call: string, pin: Approval, signal?: AbortSignal, merge = false) {
     const target = {repository,number:pin.number};
     const pr = await invoke(ctx,call,"pull_request_read",target,signal);
     requireOk(identity(pr) && pr.number === pin.number && pr.state === "open" && pr.isDraft === false &&
       pr.headSha === pin.head && pr.headBranch === pin.branch && pr.baseBranch === pin.base);
+    // A pending read can avoid a submission. Cached detail and list results
+    // cannot authorize one: the checked host action verifies fresh readiness.
+    if (merge && topicRepository && Number.isSafeInteger(pr.checks?.pending) && pr.checks.pending > 0) return;
     return target;
   }
-  return (tool: ToolDefinition<any,any>): ToolDefinition<any,any> => {
-    // Only these two wrappers can place a PR read in the nested map. Send
-    // it through Pi's normal validation and hooks, not directly to the MCP.
+  return (tool: ToolDefinition<any,any>,
+      checkedMerge?: () => ToolDefinition<any,any>["execute"] | undefined): ToolDefinition<any,any> => {
+    // Nested calls use Pi's validation and hooks, not a second forge client.
+    if (topicRepository && tool.name !== createPR && tool.name !== mergePR) return {
+      ...tool,exposure:tool.name === readPR || tool.name === listPR ? "direct" : "model-only",
+      async execute(call,args,signal,update,ctx) {
+        stable(ctx,signal);
+        requireOk(args.environmentId === undefined && args.threadId === undefined &&
+          (args.repository ?? repository) === repository && (args.host ?? "github.com") === "github.com");
+        if (tool.name !== listPR) {
+          requireOk(Number.isSafeInteger(args.number) && args.number > 0 &&
+            (args.url === undefined || args.url === `https://github.com/${repository}/pull/${args.number}`),
+            "Supply this project's PR number.");
+          args = {...args,repository};
+        }
+        const out = await tool.execute(call,args,signal,update,ctx);
+        stable(ctx,signal);
+        if (out.isError) return out;
+        const part = out.content[0], pr = part?.type === "text" && JSON.parse(part.text);
+        if (tool.name === listPR) {
+          requireOk(pr.pullRequests.every((row:any) => row.url === `https://github.com/${repository}/pull/${row.number}`));
+          return out;
+        }
+        requireOk(identity(pr) && pr.number === args.number);
+        if (tool.name !== readPR || pr.state !== "open" || pr.isDraft !== false) return out;
+        return {...out,details:{...out.details,reviewed:`${pr.number}:${pr.headBranch}:${pr.baseBranch}:${pr.headSha}`}};
+      }
+    };
     if (tool.name === readPR) return {...tool,exposure:"direct"};
     if (tool.name === createPR) return {...tool,executionMode:"sequential",async execute(call,args,signal,update,ctx) {
+      let prepared: Topic | undefined;
+      if (topicRepository) {
+        stable(ctx,signal);
+        const active = pi.getActiveTools();
+        requireOk([createPR,readPR,mergePR].every(name => active.includes(name)), "T3 PR tools unavailable.");
+        const writer = requireReviewed(ctx), entries = ctx.sessionManager.getBranch();
+        const batch = entries.findLast(e=>e.type === "message" && e.message.role === "assistant");
+        const calls = batch?.type === "message" && batch.message.role === "assistant" && batch.message.content.filter(c=>c.type === "toolCall");
+        requireOk(writer && writer.effort === ctx.thinkingLevel && calls && calls.length === 1 && calls[0].id === call &&
+          calls[0].name === createPR && typeof args.title === "string" && args.title.trim() && typeof args.body === "string" &&
+          (args.base ?? "main") === "main" && !args.private && !args.draft &&
+          Object.keys(args).every(k=>["base","head","title","body","private","draft"].includes(k)));
+        prepared = await projectTopic!(ctx,signal,writer,"prepare",args.head);
+        stable(ctx,signal);
+        requireOk(requireReviewed(ctx)?.digest === writer.digest);
+        args = {head:prepared.branch,base:"main",title:args.title,body:args.body};
+      }
       const out = await tool.execute(call,args,signal,update,ctx);
+      if (topicRepository && out.isError) return out;
       try {
         const part = out.content[0], pr = part?.type === "text" && JSON.parse(part.text);
         requireOk(!out.isError && out.details?.server === "t3-code" && out.details.tool === "pull_request_create" &&
@@ -765,28 +859,55 @@ export default function background(pi: ExtensionAPI, primary: readonly string[],
           t.message.toolName === gitTool && (t.message.details as {writer?: string})?.writer);
         requireOk(commit?.type === "message" && commit.message.role === "toolResult" && !commit.message.isError &&
           owner?.type === "message" && owner.message.role === "user");
-        const {head,branch} = await checkout(ctx,signal);
+        const {head,branch} = prepared ?? await checkout(ctx,signal);
         const writer = requireReviewed(ctx);
         requireOk(writer && writer.effort === ctx.thinkingLevel && (args.head ?? branch) === branch && pr.headBranch === branch &&
           isDeepStrictEqual(commit.message.details,{head,writer:writer.request,digest:writer.digest}));
-        const pin: Approval = {head, branch, owner:owner.id, payload:hash(JSON.stringify(owner.message.content)), seat:seat(ctx),
+        const pin: Approval = {head, branch, owner:owner.id, payload:hash(JSON.stringify(owner.message.content)), seat:signingSeat(ctx),
           writer:writer.request, digest:writer.digest, repository, number:pr.number, base:"main", call};
         await verifyPR(ctx,call,pin,signal);
-        requireOk(!signal?.aborted && pin.seat === seat(ctx) && requireReviewed(ctx)?.digest === pin.digest);
+        if (topicRepository) requireOk(isDeepStrictEqual(prepared,await projectTopic!(ctx,signal,writer,"verify")));
+        requireOk(!signal?.aborted && pin.seat === signingSeat(ctx) && requireReviewed(ctx)?.digest === pin.digest);
         new Handoff(writer.request).save("merge-"+hash(call),pin);
         return {...out,details:{...out.details,writer:writer.request}};
-      } catch { return out; } // Creation already happened. No proof, no exception.
+      } catch {
+        if (topicRepository) throw Error("Topic push or PR may have succeeded. Reconcile before continuing; no merge approved.");
+        return out; // Workflows' ordinary path gets no merge exception.
+      }
     }};
     if (tool.name !== mergePR) return tool;
     return {...tool,executionMode:"sequential",async execute(call,args,signal,update,ctx) {
-      const pin = reviewedMerge(ctx,seat,call,args);
+      const pin = reviewedMerge(ctx,signingSeat,call,args);
+      const submit = topicRepository ? checkedMerge?.() : tool.execute;
       if (pin) {
-        const target = await verifyPR(ctx,call,pin,signal);
-        requireOk(isDeepStrictEqual(await checkout(ctx,signal),{head:pin.head,branch:pin.branch}));
-        requireOk(!signal?.aborted && isDeepStrictEqual(reviewedMerge(ctx,seat,call,args),pin));
-        args = {...target,expectedHeadSha:pin.head,...(args.method ? {method:args.method} : {})};
+        const target = submit && await verifyPR(ctx,call,pin,signal,true);
+        if (!target) {
+          requireOk(topicRepository && !signal?.aborted && isDeepStrictEqual(reviewedMerge(ctx,signingSeat,call,args),pin));
+          const tag = new Handoff(pin.writer).save("merge-wait-" + hash(call),pin.call);
+          return {...(submit
+            ? reply("Checks pending; merge not sent. Watch the PR and read it again after checks finish.", {waitingForChecks:tag})
+            : reply("T3 checked merge v1 unavailable. Merge not sent. Hold for host support.", {waitingForHost:tag})),
+            isError:true};
+        }
+        const actual = topicRepository ? await projectTopic!(ctx,signal,
+          completed(ctx,new Handoff(pin.writer).read<Grant>("grant"),true).receipt,"verify") : await checkout(ctx,signal);
+        requireOk(isDeepStrictEqual(actual,{head:pin.head,branch:pin.branch}));
+        requireOk(!signal?.aborted && isDeepStrictEqual(reviewedMerge(ctx,signingSeat,call,args),pin));
+        args = {...target,expectedHeadSha:pin.head,...(args.method ? {method:args.method} : {}),
+          ...(topicRepository ? {expectedBaseBranch:pin.base,expectedHeadBranch:pin.branch} : {})};
+        // Each writer has one signed commit. Creating the PR again can return
+        // the same PR under a new call ID, even after a lost merge response.
+        if (topicRepository) requireOk(new Handoff(pin.writer).publish("merge-attempt",{head:pin.head,create:pin.call,call}),
+          "Merge previously reserved. Reconcile; do not repeat it.");
       }
-      return tool.execute(call,args,signal,update,ctx);
+      requireOk(submit && (!topicRepository || pin));
+      const out = await submit(call,args,signal,update,ctx);
+      if (topicRepository && !out.isError) {
+        const part = out.content[0], merged = part?.type === "text" && JSON.parse(part.text);
+        requireOk(identity(merged) && merged.number === pin?.number && merged.state === "merged",
+          "Merge not confirmed. Read the PR; do not repeat the merge.");
+      }
+      return out;
     }};
   };
 }

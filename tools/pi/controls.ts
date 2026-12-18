@@ -8,7 +8,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { Type } from "typebox";
 import { requireReviewed } from "./background.ts";
 import { forkPrivate, privateSuffix, record, type Seat } from "./fork.ts";
-import { Handoff, deliveries, hash, thread } from "./handoff.ts";
+import { Handoff, deliveries, hash, thread, topicRepository, type Receipt } from "./handoff.ts";
 import { currentName, gitTool, guard, historyTool, projectName, reviewTool, scrub, trustedWorkspace } from "./execution.ts";
 
 const result = (text: string, details = {}) => ({content: [{type:"text" as const, text}], details});
@@ -33,7 +33,7 @@ const safeReasons = new Set([
   "Reconcile edited design history in a fresh turn", "No delivered checked Pi work after the current owner input",
   "Expected one Workflow-Record trailer. Try the recorded child commit", "Record does not match Git subject and tree",
   "Pi work identity or digest changed", "Missing final verification on Pi worker", "Damaged record",
-  "Project destination changed", "Project base changed", "Accepted staged work changed",
+  "Project destination changed", "Project base changed", "Accepted staged work changed", "Topic already published",
   "Name exactly the accepted paths", "Expected ordinary text files", "Changed blobs exceed 16 MiB",
   "Required project draft check unavailable", "Required draft checks unavailable", "Remote main moved",
   "Direct main delivery not authorized", "Commit already recorded. Use push with that commit",
@@ -308,13 +308,38 @@ export async function cleanTopic(ctx: ExtensionContext, signal?: AbortSignal) {
   return {head,branch};
 }
 
+const command = ["python3", "-IB", join(homedir(), "projects/qq-workflows/tools/pi/project-control.py")];
+
+// Only the host's create wrapper may publish the topic. The model supplies
+// neither the refspec nor the destination, and never gets a general push.
+export async function projectTopic(ctx: ExtensionContext, signal: AbortSignal | undefined, writer: Receipt,
+    action: "prepare" | "verify", expected?: string) {
+  const {request,revision,staged,digest} = writer;
+  const saved = new Handoff(request).read<{head:string;branch:string;repository:string;digest:string}>("commit");
+  requireCondition(topicRepository && staged?.topic?.repository === topicRepository &&
+    staged.authorization === process.env.QQ_PI_PROJECT_PIN && saved.digest === digest && saved.repository === topicRepository &&
+    (expected === undefined || expected === saved.branch), "Not the accepted local topic.");
+  if (action === "prepare") {
+    const commit = ctx.sessionManager.getBranch().findLast(e => e.type === "message" &&
+      e.message.role === "toolResult" && e.message.toolName === gitTool && (e.message.details as {writer?:string})?.writer);
+    const details = commit?.type === "message" && commit.message.role === "toolResult" && !commit.message.isError &&
+      commit.message.details as {head:string;writer:string;digest:string};
+    requireCondition(details && details.writer === request && details.head === saved.head && details.digest === digest,
+      "Reconcile the local commit before publishing.");
+  }
+  const actual = JSON.parse(await guarded("git " + action,command,ctx,signal,
+    JSON.stringify({action,request,revision,staged,saved})));
+  requireCondition(actual.head === saved.head && actual.branch === saved.branch, "Project destination changed");
+  return {head:saved.head,branch:saved.branch};
+}
+
 export default function controls(pi: ExtensionAPI) {
   const inspect = async (action: string, ctx: ExtensionContext, signal?: AbortSignal) =>
     status(await guarded(`git ${action}`, ["node",join(homedir(),"projects/qq-workflows/scripts/git-status.mjs"),
       ...(action === "cached" ? ["--cached"] : [])],ctx,signal));
   if (projectName) {
     const direct = !!process.env.QQ_PI_MAIN;
-    const command = ["python3", "-IB", join(homedir(), "projects/qq-workflows/tools/pi/project-control.py")];
+    const topic = !!topicRepository;
     if (process.env.QQ_PI_REVIEW) pi.registerTool({
       name:reviewTool, label:"private advice", exposure:"model-only", executionMode:"sequential",
       description:"Consult before owner replies. Supply draft, verbatim changed wording, evidence and what continues. You decide.",
@@ -326,18 +351,20 @@ export default function controls(pi: ExtensionAPI) {
     });
     pi.registerTool({
       name:gitTool, label:"git", exposure:"model-only", executionMode:"sequential",
-      description:direct ? "Status, commit accepted paths with subject, or push the exact returned commit to main." : "Project status only (cached offline).",
-      parameters:Type.Object({action:Type.String({enum:["status","cached", ...(direct ? ["commit","push"] : [])]}),
-        ...(direct ? {
+      description:topic ? "Status or commit accepted paths with subject to a topic. pull_request_create publishes it." :
+        direct ? "Status, commit accepted paths with subject, or push the exact returned commit to main." : "Project status only (cached offline).",
+      parameters:Type.Object({action:Type.String({enum:["status","cached", ...(direct ? ["commit","push"] : topic ? ["commit"] : [])]}),
+        ...(direct || topic ? {
           subject:Type.Optional(Type.String({minLength:1,maxLength:240})),
           paths:Type.Optional(Type.Array(Type.String({minLength:1,maxLength:512}),{minItems:1,maxItems:64})),
-          commit:Type.Optional(Type.String({pattern:"^[a-f0-9]{40}([a-f0-9]{24})?$"})),
+          ...(direct ? {commit:Type.Optional(Type.String({pattern:"^[a-f0-9]{40}([a-f0-9]{24})?$"}))} : {}),
         } : {})}, {additionalProperties:false}),
       async execute(_id,{action,subject,paths,commit},signal,_update,ctx) {
         if (action === "status" || action === "cached") return inspect(action,ctx,signal);
         const receipt = requireReviewed(ctx);
         const batch = ctx.sessionManager.getBranch().findLast(e => e.type === "message" && e.message.role === "assistant");
-        requireCondition(direct && receipt?.staged && receipt.staged.authorization === process.env.QQ_PI_MAIN &&
+        requireCondition(receipt?.staged && (topic ? action === "commit" && receipt.staged.topic?.repository === topicRepository &&
+          receipt.staged.authorization === process.env.QQ_PI_PROJECT_PIN : direct && receipt.staged.authorization === process.env.QQ_PI_MAIN) &&
           batch?.type === "message" && batch.message.role === "assistant" &&
           batch.message.content.filter(c => c.type === "toolCall").length === 1,
           "Call separately for the current accepted staged work.");
@@ -349,7 +376,8 @@ export default function controls(pi: ExtensionAPI) {
           const saved = JSON.parse(await guarded("git commit",command,ctx,signal,
             JSON.stringify({...input,subject,paths})));
           store.save("commit", {...saved, digest});
-          return result(`Local commit ${saved.head}. Not pushed.`);
+          return topic ? result(`Local commit ${saved.head} on ${saved.branch}. Not pushed.`,{head:saved.head,writer:request,digest}) :
+            result(`Local commit ${saved.head}. Not pushed.`);
         }
         requireCondition(action === "push" && commit && !paths && !subject, "Supply only the returned commit.");
         const saved = store.read<{digest:string; head:string}>("commit");
