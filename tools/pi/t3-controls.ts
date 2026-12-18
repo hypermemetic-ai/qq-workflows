@@ -6,11 +6,11 @@ import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { ExtensionAPI, ExtensionContext, Skill, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import controls, { cleanTopic, workHistory } from "./controls.ts";
-import background, { internal } from "./background.ts";
+import controls, { cleanTopic, projectTopic, workHistory } from "./controls.ts";
+import background, { internal, topicTools } from "./background.ts";
 import worker from "./worker.ts";
 import { historyTool, mailTool, projectCheckout, projectName, reviewTool, threadRead, trustedWorkspace } from "./execution.ts";
-import { hash, instance, model, requireOk, route, thread, type Grant } from "./handoff.ts";
+import { hash, instance, model, requireOk, route, thread, topicRepository, type Grant } from "./handoff.ts";
 import { mailbox, type Directory } from "./mail.ts";
 
 const names = [
@@ -123,6 +123,10 @@ function projectHistory(pi: ExtensionAPI, read: ToolDefinition["execute"]) {
 // never into the history or system prompt copied into a signed child task.
 function projectContext(pi: ExtensionAPI, guidance: string) {
   let skills: Skill[] = [];
+  if (topicRepository) guidance += "\n\nFor PR delivery, start with clean tracked work at origin/main. " +
+    "Have execution stage and verify only the intended paths. After acceptance use git commit with subject and exact paths. " +
+    "Call pull_request_create with title and body to publish that topic. Read by PR number, check the change, checks and reviews, " +
+    "then pull_request_merge with number and expectedHeadSha. Call each alone. Never push directly. Reconcile any uncertain result.";
   pi.on("before_agent_start", (e) => {
     skills = e.systemPromptOptions.skills.filter(s => !s.disableModelInvocation);
     const catalog = skills.map(s => `${s.name}: ${s.description}`).join("\n");
@@ -262,8 +266,8 @@ export default async function primary(pi: ExtensionAPI) {
   else {
     const history = seat && home === join(homedir(), ".t3");
     const tools = guidance === undefined ? [...names, ...(history ? [historyTool] : [])] :
-      ["skill", threadRead, ...(process.env.QQ_PI_REVIEW ? [reviewTool] : [])];
-    publication = background(pi, [...tools, mailTool], seat, cleanTopic);
+      ["skill", threadRead, ...(process.env.QQ_PI_REVIEW ? [reviewTool] : []), ...(topicRepository ? topicTools : [])];
+    publication = background(pi, [...tools, mailTool], seat, cleanTopic, projectTopic);
     if (history) workHistory(pi, seat);
     if (guidance !== undefined) projectContext(pi, guidance);
     mailbox(pi, bindMail);
@@ -280,6 +284,9 @@ export default async function primary(pi: ExtensionAPI) {
       if (internal.includes(tool.name)) pi.registerTool({...tool, exposure:"deferred"});
       if (projectName && tool.name === threadRead) projectHistory(pi, tool.execute);
       if (!projectName && tool.name === threadRead) return workflowsHistory(pi, tool);
+      if (topicRepository && publication && topicTools.includes(tool.name)) {
+        pi.registerTool(publication({...tool,exposure:"model-only"}));
+      }
       if (!projectName && names.includes(tool.name)) {
         const direct = {...tool, exposure: "model-only" as const};
         pi.registerTool(publication ? publication(direct) : direct);

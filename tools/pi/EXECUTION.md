@@ -35,8 +35,9 @@ independent reviewer. T3 and job limits still apply. End the turn when waiting.
   can authorize publication. Accept concurrent results in either order.
   A new dispatch, failed control, cancellation, correction or owner input
   after writer acceptance requires fresh writer review, with one exception:
-  Workflows can carry a signed approval for an already opened PR through
-  later `read-only` or `review` tasks. Each must return without errors and
+  Workflows and [shared project topics](HOST.md#shared-topic-delivery) can
+  carry a signed approval for an already opened PR through later `read-only`
+  or `review` tasks. Each must return without errors and
   be accepted. This authorizes only `pull_request_merge` called alone with
   that PR number and exact `expectedHeadSha`, never another commit, create,
   automatic merge or stack. Creation checks the accepted writer's recorded

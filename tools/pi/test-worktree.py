@@ -1,4 +1,4 @@
-"""Disposable Git + T3 projections. Build arguments only, never start a provider or advisor."""
+"""Disposable Git + T3 projections. State-only RPC and signed controls, no inference or advisor."""
 from contextlib import redirect_stdout
 from hashlib import sha256
 from io import StringIO
@@ -27,7 +27,7 @@ def denied(fn, reason):
         raise AssertionError('Expected rejection: ' + reason)
 
 
-def test(home, shared):
+def test(home, shared, topic=False):
     os.umask(0o077)
     env = os.environ
     env.clear()
@@ -44,7 +44,7 @@ def test(home, shared):
     for folder in [data, t3/'workflow-support', t3/'astra-reply', root/'openspec', tools, scripts, bridge.parent,
                    home/'projects/qq-agents', skill, work/'vendor/openspec/skills/explore']:
         folder.mkdir(parents=True)
-    for file in ['pi-architect','host.mjs','PROJECT.md','project-control.py','test-worktree.mjs', *src.glob('*.ts')]:
+    for file in ['pi-architect','host.mjs','PROJECT.md','project-control.py','test-worktree.mjs','test-topic.mjs', *src.glob('*.ts')]:
         shutil.copy(src/file, tools)
     for file in ('workflow_support.py','astra_reply.py','advisor_reports.py'):
         shutil.copy(src.parents[1]/'skills/t3-openspec-architect/scripts'/file, scripts)
@@ -170,6 +170,92 @@ def test(home, shared):
     install(pin)
     env.update(T3CODE_THREAD_ID=tid,T3_PI_RUNTIME_MODE='full-access',T3_PI_MCP_EXTENSION_PATH=str(bridge),
                PI_CODING_AGENT_DIR=str(base/'routed'))
+    if topic:
+        # Ordinary repository, a stale branch label, no runtime directories,
+        # pre-existing untracked work and a real upstream. Git network commands
+        # in this fixture are redirected to a local bare repo only.
+        select(tree=None)
+        db.execute(f"UPDATE {table}threads SET payload_json=json_set(payload_json,'$.branch','absent')")
+        insert('runs',tid,'run','new',lead,'running',1,dict(activeAttemptId='attempt',rootNodeId='root'))
+        git('config','user.name','Fixture');git('config','user.email','test@example.invalid')
+        git('init','-qb','main','--bare',str(home/'upstream.git'))
+        git('remote','add','origin','https://github.com/hypermemetic-ai/logic.git')
+        (root/'untracked').write_text('Not part of this change')
+        bin = home/'.local/bin'; bin.mkdir(parents=True)
+        def script(file, text):
+            file.write_text('#!/bin/sh\nset -eu\n'+text)
+            file.chmod(0o700)
+        script(bin/'git', '''export GIT_ALLOW_PROTOCOL=file
+case " $* " in
+  *' push '*|*' fetch '*|*' ls-remote '*)
+     exec /usr/bin/git -c "url.file://$HOME/upstream.git.insteadOf=https://github.com/hypermemetic-ai/logic.git" "$@";;
+esac
+exec /usr/bin/git "$@"
+''')
+        env['PATH'] = str(bin)+':/usr/bin:/bin'
+        git('push','-qu','origin','main')
+        bridge.write_text("""export default pi => {
+          if (globalThis.forge) return globalThis.forge(pi);
+          for(const key of ['net','child','addons']) if(process.permission.has(key)) throw Error(key);
+          for(const name of ['pull_request_create','pull_request_read','pull_request_list','pull_request_merge',
+              'watch_pull_request','unwatch_pull_request','ci_logs','t3_thread_read']) pi.registerTool({
+                name:'mcp__t3-code__'+name,label:name,description:name,parameters:{type:'object',properties:{}},
+                execute(){ throw Error('state only') }
+              });
+        }""")
+        stub = launcher['MODULES']/'.bin/pi'
+        stub.parent.mkdir(parents=True)
+        # Pi checks for trust-requiring resources all the way up to /.
+        probes = [parent/'.agents/skills' for parent in home.parents]
+        assert not any(p.exists() for p in probes)
+        allow = ' '.join(f'--allow-fs-read="{p}"' for p in probes)
+        script(stub, f"""/usr/bin/python3 -I -c 'import os,json; print(json.dumps(dict(os.environ)))' > "$HOME/env"
+exec "{node}" --permission {allow} --allow-fs-read="$HOME" --allow-fs-read="{mods}" --allow-fs-write="$HOME" "{mods}/.bin/pi" "$@"
+""")
+        launch_env = {k:v for k,v in env.items() if not k.startswith(('QQ_PI_', 'PI_'))}
+        assert not base.exists() and not receipt.exists()
+        umask = os.umask(0o022)
+        try:
+            state = subprocess.run([tools/'pi-architect','--mode','rpc','--extension',bridge],
+                env=dict(launch_env, **origin),cwd=root,timeout=18,capture_output=True,
+                input=b'{"id":"probe","type":"get_state"}\n')
+            assert state.returncode == 0 and not state.stderr, (state.stdout[:500],state.stderr[-700:])
+            rpc = json.loads(state.stdout)['data']
+            assert rpc['thinkingLevel']=='xhigh' and rpc['model']['id']=='gpt-6.3-astra' and rpc['messageCount']==0
+            assert Path(rpc['sessionFile']).parent == base/'sessions'/sha256(tid.encode()).hexdigest()
+            assert not (base/'routed').stat().st_mode & 0o077
+            actual = json.loads((home/'env').read_bytes())
+        finally:
+            os.umask(umask)
+        assert actual['QQ_PI_PR']=='hypermemetic-ai/logic' and 'QQ_PI_MAIN' not in actual
+        assert receipt.stat().st_mode & 0o077 == 0 and receipt.parent.stat().st_mode & 0o077 == 0
+        # The SDK never gets subprocess, network or addon permission. This
+        # parent supplies real local Git and the project control over stdio.
+        commands = {'rev-parse','diff','diff-index','symbolic-ref','ls-files','remote','branch','config',
+                    'add','restore','switch','status','update-ref','commit'}
+        with subprocess.Popen([node,'--permission',f'--allow-fs-read={home}',f'--allow-fs-read={mods}',
+                               f'--allow-fs-write={home}',tools/'test-topic.mjs',topic],env=actual,cwd=root,
+                              stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True) as child:
+            for line in child.stdout:
+                request = json.loads(line)
+                if 'git' in request:
+                    args = request['git']
+                    if args[:2] == ['-C', str(home/'upstream.git')]:
+                        assert args[2] in ('rev-parse','branch','update-ref')
+                    else:
+                        assert args[0 if args[0]!='--no-replace-objects' else 1] in commands
+                    result = subprocess.run(['git',*args],cwd=root,capture_output=True,timeout=5)
+                else:
+                    assert json.loads(request['input'])['action'] in ('commit','prepare','verify')
+                    result = subprocess.run(['/usr/bin/python3','-IB',tools/'project-control.py'],
+                        env=dict(actual,QQ_JOB_TMP=str(home),QQ_PI_SESSION_FILE=request['session']),
+                        cwd=root,input=request['input'].encode(),capture_output=True,timeout=8)
+                print(json.dumps([result.returncode,result.stdout.decode(),result.stderr.decode()]),
+                      file=child.stdin,flush=True)
+            assert child.wait(timeout=8) == 0
+        db.close()
+        return
+
     def launch(cwd=linked, journal=None):
         os.chdir(cwd)
         for key in ['QQ_PI_REVIEW','QQ_PI_MAIN','QQ_PI_SEAT']:
@@ -367,5 +453,7 @@ with tempfile.TemporaryDirectory(dir=os.environ['QQ_JOB_TMP']) as directory:
     try:
         for shared in (False,True):
             test(Path(directory).resolve()/('shared' if shared else 'dedicated'),shared)
+        for mode in ('ordinary','review'):
+            test(Path(directory).resolve()/mode,True,mode)
     finally:
         os.chdir(src)

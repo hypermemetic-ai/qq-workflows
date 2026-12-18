@@ -46,6 +46,9 @@ export function route(ctx: ExtensionContext) {
 }
 
 export type Inbox = { environmentId: string; threadId: string };
+export const topicRepository = sharedSeat && projectName && process.env.QQ_PI_PR === `hypermemetic-ai/${projectName}` &&
+  !process.env.QQ_PI_MAIN && !process.env.QQ_PI_REQUEST ? process.env.QQ_PI_PR : undefined;
+type ProjectBase = { base: string; authorization: string; topic?: {repository:string; from:string; untracked:string} };
 export type Snapshot = Pick<ReturnType<typeof project>, "history"> &
   ReturnType<typeof route> & {
     refs: ReturnType<typeof project>["refs"] & { continues?: string; projectPin?: string };
@@ -56,7 +59,7 @@ export type Snapshot = Pick<ReturnType<typeof project>, "history"> &
     system: string;
     fork?: import("./fork.ts").Prefix; // Signed wire witness, never authority.
     audio?: "wav-v1"; // Parent understands, verifies and retires private audio.
-    cleanBase?: { base: string; authorization: string };
+    cleanBase?: ProjectBase;
   };
 export type Grant = Snapshot["refs"] & {
   request: string;
@@ -89,7 +92,7 @@ export type Receipt = Omit<Grant, "status"> & {
   last: string;
   digest: string;
   errors: number;
-  staged?: { base: string; index: string; authorization: string };
+  staged?: ProjectBase & {index:string};
 };
 
 export type Delivery = Pick<Grant, "request" | "taskId" | "childThreadId"> & {
@@ -130,17 +133,32 @@ export function inheritedHistory(snapshot: Snapshot) {
   });
 }
 
-// A direct landing needs an empty starting index and the exact staged delta
-// returned by the worker. Other work remains reviewable but cannot publish.
+// No work already in the index may enter a delivery. For a shared project
+// also pin the physical branch and pre-existing untracked names: even if
+// accidentally staged by a writer, they cannot become approved changes.
 export function projectIndex(start?: Snapshot["cleanBase"]) {
-  const authorization = start ? start.authorization : process.env.QQ_PI_MAIN;
+  const authorization = start ? start.authorization : topicRepository ? process.env.QQ_PI_PROJECT_PIN : process.env.QQ_PI_MAIN;
   if (!authorization) return;
   try {
     const git = (...args: string[]) => execFileSync("git", ["--no-replace-objects", ...args], {timeout:3000, stdio:["ignore","pipe","ignore"]});
     const base = git("rev-parse", "--verify", "HEAD").toString().trim();
     if (start && base !== start.base) return;
     const raw = git("diff-index", "--cached", "--no-renames", "--no-abbrev", "-z", base, "--");
-    if (start ? raw.length : !raw.length) return { base, index: hash(raw), authorization };
+    if (start ? !raw.length : raw.length) return;
+    const repository = start ? start.topic?.repository : topicRepository;
+    const pin = { base, index: hash(raw), authorization };
+    if (!repository) return pin;
+    const from = git("symbolic-ref", "HEAD").toString().trim();
+    const untracked = hash(git("ls-files", "-z", "--others", "--exclude-standard"));
+    const url = `https://github.com/${repository}.git\n`;
+    if (authorization !== process.env.QQ_PI_PROJECT_PIN || repository !== `hypermemetic-ai/${projectName}` ||
+        !sharedSeat || (start && (start.topic?.from !== from || start.topic.untracked !== untracked)) ||
+        !/^refs\/heads\/(main|t3\/[a-zA-Z0-9][a-zA-Z0-9._-]*)$/.test(from) ||
+        git("rev-parse","refs/remotes/origin/main").toString().trim() !== base ||
+        git("remote","get-url","--all","origin").toString() !== url ||
+        git("remote","get-url","--push","--all","origin").toString() !== url ||
+        git("diff","--name-only","-z","--ignore-submodules=none","--").length) return;
+    return {...pin,topic:{repository,from,untracked}};
   } catch { /* Missing Git metadata grants no publication. */ }
 }
 export const hash = (bytes: string | Buffer) => createHash("sha256").update(bytes).digest("hex");
