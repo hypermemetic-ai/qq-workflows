@@ -9,7 +9,7 @@ import { Type } from "typebox";
 import controls, { cleanTopic, projectTopic, workHistory } from "./controls.ts";
 import background, { internal, topicTools } from "./background.ts";
 import worker from "./worker.ts";
-import { historyTool, mailTool, projectCheckout, projectName, reviewTool, threadRead, trustedWorkspace } from "./execution.ts";
+import { historyTool, mailTool, projectCheckout, projectName, reviewTool, sharedEffort, sharedSeat, threadRead, trustedWorkspace } from "./execution.ts";
 import { hash, instance, model, requireOk, route, thread, topicRepository, type Grant } from "./handoff.ts";
 import { mailbox, type Directory } from "./mail.ts";
 
@@ -180,7 +180,7 @@ function directory(ctx: ExtensionContext, seatOnly = false, grant?: Grant): Dire
   const db = new DatabaseSync(join(home, "userdata/statev2.sqlite"), { readOnly: true });
   try {
     const primary = db.prepare(`SELECT json_extract(p.payload_json,'$.nativeThreadRef.nativeId') AS file,
-        json_extract(t.payload_json,'$.worktreePath') AS worktree,
+        json_extract(t.payload_json,'$.worktreePath') AS worktree, t.payload_json->'$.modelSelection' AS choice,
         (SELECT json_extract(value,'$.value') FROM json_each(t.payload_json,'$.modelSelection.options')
           WHERE json_extract(value,'$.id')='thinking') AS effort
       FROM orchestration_v2_projection_threads t JOIN orchestration_v2_projection_provider_threads p
@@ -207,7 +207,8 @@ function directory(ctx: ExtensionContext, seatOnly = false, grant?: Grant): Dire
       const root = join(homedir(), "projects", name);
       const rows = primary.all(id, pid, provider, root, model);
       if (rows.length !== 1) return;
-      const { file: journal, worktree, effort } = rows[0];
+      const { file: journal, worktree, choice } = rows[0];
+      const effort = provider === "piWorkflows" && pid !== workflows ? sharedEffort(db, id, choice, true) : rows[0].effort;
       if (typeof journal !== "string" || !journal.endsWith(".jsonl")) return;
       if (pid === workflows) {
         if (worktree !== null && (typeof worktree !== "string" || dirname(worktree) !== join(home, "worktrees/qq-workflows"))) return;
@@ -263,6 +264,18 @@ export default async function primary(pi: ExtensionAPI) {
   const guidance = projectName ? process.env.QQ_PI_SEAT : undefined;
   delete process.env.QQ_PI_SEAT;
   if (projectName && guidance === undefined) throw Error("Missing project guidance.");
+  // T3 sends set_model even for the same model. Pi can then apply a local
+  // settings default instead of --thinking. Restore only the verified lead's
+  // pinned selection, without persisting a setting or changing worker grants.
+  if (sharedSeat && !request) {
+    const effort = process.env.QQ_PI_EFFORT;
+    requireOk(effort === "high" || effort === "xhigh");
+    pi.on("input", (e, ctx) => {
+      if (e.source === "rpc" && !e.streamingBehavior && ctx.thinkingLevel !== effort &&
+          `${ctx.model?.provider}/${ctx.model?.id}` === model && trustedWorkspace(ctx.cwd, ctx.sessionManager.getSessionFile() ?? ""))
+        pi.setThinkingLevel(effort);
+    });
+  }
   const seat = !projectName && process.env.QQ_PI_PROJECT_ID === workflows ? prefixSeat : undefined;
   let publication: ReturnType<typeof background>;
   if (request) worker(pi, request, guidance, seat);

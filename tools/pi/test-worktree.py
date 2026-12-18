@@ -5,8 +5,10 @@ from io import StringIO
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import shutil
+import signal
 import sqlite3
 import subprocess
 import tempfile
@@ -115,19 +117,22 @@ def test(home, shared, topic=False):
         insert('provider_threads',tid,key,driver,None,instance,dict(nativeThreadRef=native and dict(driver=driver,strength='strong',nativeId=native)))
     for idx,text in enumerate(['Initial choice: left. '+('source '*610),'Correction: use right.']):
         insert('messages',tid,'original','user',str(idx),dict(text=text))
-    def select(provider=lead, tree=str(linked)):
+    shared_default = dict(instanceId='piWorkflows', model='openai-codex/gpt-6.3-astra')
+    def select(provider=lead, tree=str(linked), selection=None):
         db.execute(f'DELETE FROM {table}threads WHERE thread_id=?',(tid,))
         pi = provider == lead
         key = 'new' if pi else 'old'
         model = dict(instanceId=provider,model=('openai-codex/' if pi else '')+'gpt-6.3-astra',
                      options=[dict(id='thinking' if pi else 'reasoningEffort',value='xhigh')])
+        if pi and shared:
+            model = shared_default if selection is None else selection
         insert('threads',tid,pid,provider,'full-access',None,None,key,dict(id=tid,projectId=pid,activeProviderThreadId=key,
                modelSelection=model,worktreePath=tree))
         return db.execute(f"SELECT json_extract(payload_json,'$.nativeThreadRef.nativeId') FROM {table}provider_threads WHERE provider_thread_id=?",(key,)).fetchone()[0]
     assert select('codex') == codex
     if shared:
         old = dict(instanceId='codex', model='gpt-6.3-astra', options=[dict(id='reasoningEffort', value='xhigh')])
-        insert('runs',tid,'original','old','codex','completed',0,dict(modelSelection=old))
+        insert('runs',tid,'original','old','codex','completed',472,dict(modelSelection=old))
     env.update(QQ_PI_PROJECT_ID=pid,QQ_PI_PROJECT_NAME='logic',QQ_PI_WORKSPACE='1',QQ_PI_EFFORT='xhigh')
     test_settings = data/'settings.json'
     origin = dict(QQ_PI_PROJECT_ID='f222c9ae-9138-4e9e-aed8-ac655b6ee144',QQ_PI_EFFORT='xhigh',QQ_PI_WORKSPACE='1')
@@ -143,14 +148,14 @@ def test(home, shared, topic=False):
     base = launcher['BASE']/'projects'/sha256(pid.encode()).hexdigest()
     build.__globals__['BASE'] = base  # Namespace normally set by __main__; never exec Pi.
     receipt = base.parent/'bindings'/sha256(tid.encode()).hexdigest()
-    def plan():
+    def plan(effort='xhigh'):
         if shared:
-            response = subprocess.run([node,tools/'host.mjs','plan','--shared','logic',pid,tid,'xhigh'],
+            response = subprocess.run([node,tools/'host.mjs','plan','--shared','logic',pid,tid,effort],
                                       text=True,capture_output=True,timeout=8)
             if response.returncode:
                 raise ValueError('wrong checkout or provider')
             result = json.loads(response.stdout)
-            assert result['instanceId'] == lead and result['effort'] == 'xhigh'
+            assert result['instanceId'] == lead and result['effort'] == effort
             assert result['eligible'] == (not receipt.exists() or result['pin'] == json.loads(receipt.read_text())['sharedPin'])
             return result['pin']
         with redirect_stdout(StringIO()) as output:
@@ -176,7 +181,12 @@ def test(home, shared, topic=False):
         # in this fixture are redirected to a local bare repo only.
         select(tree=None)
         db.execute(f"UPDATE {table}threads SET payload_json=json_set(payload_json,'$.branch','absent')")
-        insert('runs',tid,'run','new',lead,'running',1,dict(activeAttemptId='attempt',rootNodeId='root'))
+        # First composer pick and the failed turn both omit the default. No
+        # native Pi journal exists yet. Recover on the same provider thread.
+        insert('runs',tid,'failed','new',lead,'failed',473,dict(modelSelection=shared_default))
+        assert plan() == pin.split('.')[0]
+        start = dict(activeAttemptId='attempt',rootNodeId='root',modelSelection=shared_default,userMessageId='opener')
+        insert('runs',tid,'run','new',lead,'starting' if topic=='rpc' else 'running',474,start)
         git('config','user.name','Fixture');git('config','user.email','test@example.invalid')
         git('init','-qb','main','--bare',str(home/'upstream.git'))
         git('remote','add','origin','https://github.com/hypermemetic-ai/logic.git')
@@ -214,6 +224,123 @@ exec "{node}" --permission {allow} --allow-fs-read="$HOME" --allow-fs-read="{mod
 """)
         launch_env = {k:v for k,v in env.items() if not k.startswith(('QQ_PI_', 'PI_'))}
         assert not base.exists() and not receipt.exists()
+        if topic == 'rpc':
+            # T3 d0efe05e1e applySelection: a concrete model with omitted options
+            # gets set_model and no set_thinking_level. Exercise Pi 1.10 RPC,
+            # serializer and HTTP adapter, replacing only login and transport.
+            router = tools/'codex-route.ts'
+            mock = '''async function lookup() {
+              const claim = {"https://api.openai.com/auth":{chatgpt_account_id:"fixture"}};
+              return {account:"fixture",token:"a."+Buffer.from(JSON.stringify(claim)).toString("base64url")+".b"};
+            }'''
+            code, count = re.subn(r'function lookup\([\s\S]*?\n}',mock,router.read_text())
+            assert count==1
+            router.write_text(code)
+            bridge.write_text(bridge.read_text().replace('if (globalThis.forge)', '''
+              if (process.env.DRIFT==='effort') pi.on('before_provider_request', ({payload}) =>
+                ({...payload,reasoning:{effort:'high'}}));
+              if (globalThis.forge)''')+r'''
+              import {appendFileSync,writeFileSync} from 'node:fs';
+              import {zstdDecompressSync} from 'node:zlib';
+              globalThis.fetch = async (url,init) => {
+                const body = JSON.parse(typeof init.body==='string'?init.body:zstdDecompressSync(init.body));
+                appendFileSync(process.env.HOME+'/wire',JSON.stringify([body.model,body.reasoning.effort,body.prompt_cache_key])+'\n');
+                if (process.env.DRIFT==='retry') {
+                  writeFileSync(process.env.HOME+'/.t3/workflow-support/registry.json','{}');
+                  return new Response(null,{status:401});
+                }
+                const item={type:'message',role:'assistant',id:'msg_1',status:'completed',
+                  content:[{type:'output_text',text:'Checked.',annotations:[]}]};
+                const events=[{type:'response.created',response:{id:'resp_1'}},
+                  {type:'response.output_item.done',output_index:0,item},
+                  {type:'response.completed',response:{id:'resp_1',status:'completed',output:[item],
+                    usage:{input_tokens:12,output_tokens:2,total_tokens:14}}}];
+                return new Response(events.map(e=>'data: '+JSON.stringify(e)+'\n\n').join(''),
+                  {headers:{'content-type':'text/event-stream'}});
+              };
+            ''')
+            db.execute(f'ALTER TABLE {table}messages ADD COLUMN node_id')
+            settings = base/'routed/settings.json'
+            settings.parent.mkdir(parents=True)
+            journal = None
+            expected_sends = 0
+            def bind(ref):
+                db.execute(f"UPDATE {table}provider_threads SET payload_json=? WHERE provider_thread_id='new'",
+                           (json.dumps(dict(nativeThreadRef=ref)),))
+            drift = ('effort','withdrawn','selection','weak','displaced','inactive','retry')
+            for idx, (local, lowered, failure) in enumerate([({},'xhigh',None), (dict(defaultThinkingLevel='medium'),'medium',None),
+                    (dict(modelThinkingLevels={shared_default['model']:'high'}),'high',None),
+                    *(({},'xhigh',case) for case in drift)]):
+                settings.write_text(json.dumps(local))
+                if idx:
+                    db.execute(f"UPDATE {table}runs SET status='completed' WHERE status='running'")
+                    start['userMessageId']='opener'+str(idx)
+                    insert('runs',tid,'run'+str(idx),'new',lead,'starting',474+idx,start)
+                db.execute(f"INSERT INTO {table}messages VALUES (?,?,'user',?,?,'root')",
+                           (tid,'run'+(str(idx) if idx else ''),start['userMessageId'],
+                            json.dumps(dict(createdBy='user',creationSource='mobile'))))
+                command = [tools/'pi-architect','--mode','rpc',*(['--session',journal] if journal else []),'--extension',bridge]
+                with subprocess.Popen(command,env=dict(launch_env,**origin,DRIFT=failure or ''),cwd=root,text=True,
+                                      stdin=subprocess.PIPE,stdout=subprocess.PIPE) as child:
+                    def rpc(action, **extra):
+                        print(json.dumps(dict(type=action,**extra)),file=child.stdin,flush=True)
+                        for line in child.stdout:
+                            event = json.loads(line)
+                            assert event['type'] != 'extension_error',event
+                            if event['type']=='response':
+                                assert event['command']==action and event['success'],event
+                                return event.get('data')
+                        raise AssertionError('Unexpected EOF')
+                    signal.alarm(20)
+                    state = rpc('get_state')
+                    assert state['thinkingLevel']=='xhigh' and bool(state['messageCount'])==bool(idx)
+                    journal = journal or state['sessionFile']
+                    assert state['sessionFile']==journal
+                    native = dict(driver='pi',strength='strong',nativeId=journal)
+                    bind(native)
+                    db.execute(f"UPDATE {table}runs SET status='running' WHERE status='starting'")
+                    rpc('set_model',provider='openai-codex',modelId='gpt-6.3-astra')
+                    assert rpc('get_state')['thinkingLevel']==lowered
+                    # Revoke only after initialization and strong journal binding.
+                    if failure=='withdrawn':
+                        (t3/'workflow-support/registry.json').write_text(json.dumps(dict(registry,seats={})))
+                    if failure=='selection':
+                        choice = dict(shared_default, options=[dict(id='thinking',value='high')])
+                        db.execute(f"UPDATE {table}runs SET payload_json=json_set(payload_json,'$.modelSelection',json(?)) WHERE status='running'",
+                                   (json.dumps(choice),))
+                    if failure=='weak': bind(dict(native,strength='weak'))
+                    if failure=='displaced': bind(dict(native,nativeId=journal+'.other'))
+                    if failure=='inactive':
+                        db.execute(f"UPDATE {table}runs SET status='failed' WHERE status='running'")
+                    rpc('prompt',message='Test' if not idx else 'Next',streamingBehavior='steer')
+                    result = None
+                    for line in child.stdout:
+                        event=json.loads(line)
+                        assert event['type']!='extension_error',event
+                        if event['type']=='message_end': result = event['message']
+                        if event['type']=='agent_settled': break
+                    sends = (home/'wire').read_text().splitlines()
+                    # A 401 comes from one authorized call; never submit the retry after withdrawal.
+                    if failure in (None,'retry'): expected_sends+=1
+                    assert len(sends)==expected_sends,(failure,len(sends))
+                    assert result['stopReason']==('error' if failure else 'stop'),result
+                    if failure: assert 'Stopped before sending' in result['errorMessage'],result
+                    assert rpc('get_state')['thinkingLevel']=='xhigh'
+                    child.stdin.close()
+                    assert child.wait(timeout=5)==0
+                    signal.alarm(0)
+                if failure in ('withdrawn','retry'): save()
+                if failure in ('weak','displaced'): bind(native)
+                assert json.loads(settings.read_text())==local
+                entries = [json.loads(line) for line in Path(journal).read_text().splitlines()]
+                owners = [e['message'] for e in entries if e.get('message',{}).get('role')=='user']
+                assert len(owners)==idx+1 and bool(owners[-1].get('qqOwnerHold'))==(failure in ('displaced','inactive'))
+                assert [json.loads(row) for row in sends]==[['gpt-6.3-astra','xhigh',state['sessionId']]]*expected_sends
+            assert select('codex')==codex and select(tree=None)==journal
+            print('Pi RPC: native-null recovery, strong same-file resume. After set_model (xhigh/medium/high), three xhigh successes;',
+                  'zero additional sends after', ', '.join(drift),flush=True)
+            db.close()
+            return
         umask = os.umask(0o022)
         try:
             state = subprocess.run([tools/'pi-architect','--mode','rpc','--extension',bridge],
@@ -283,8 +410,11 @@ exec "{node}" --permission {allow} --allow-fs-read="$HOME" --allow-fs-read="{mod
             assert str(base/'sessions'/sha256(tid.encode()).hexdigest()) in args
         return args
     select()
+    active = dict(activeAttemptId='attempt',rootNodeId='root',modelSelection=shared_default)
     if shared:
         assert plan()==pin and not receipt.exists()
+        denied(launch,'wrong shared parent')
+        insert('runs',tid,'run','new',lead,'starting',474,active)
         for item in registry['seats'][tid]:
             item['path'] = str(work/'PROJECT.md')
         save()
@@ -305,8 +435,47 @@ exec "{node}" --permission {allow} --allow-fs-read="$HOME" --allow-fs-read="{mod
         db.execute(f"UPDATE {table}provider_threads SET driver='wrong' WHERE provider_thread_id='old'")
         denied(launch,'expected one original Codex journal')
         db.execute(f"UPDATE {table}provider_threads SET driver='codex' WHERE provider_thread_id='old'")
-        db.execute(f"UPDATE {table}threads SET payload_json=json_set(payload_json,'$.modelSelection.options[0].value','high')")
+        high = dict(shared_default,options=[dict(id='thinking',value='high')])
+        xhigh = dict(shared_default,options=[dict(id='thinking',value='xhigh')])
+        for bad in [{}, dict(shared_default,model='other'), dict(shared_default,instanceId='other'), high,
+                    *[dict(shared_default,options=v) for v in (None,[],{},[{}],xhigh['options']*2,
+                      [dict(id='thinking',value='low')],[dict(id='serviceTier',value='default')])]]:
+            select(selection=bad)
+            denied(launch,'wrong shared effort')
+            denied(plan,'wrong checkout or provider')
+        select()
+        env['T3CODE_THREAD_ID']='unknown'
+        denied(launch,'unexpected T3 identity')
+        env['T3CODE_THREAD_ID']=tid
+        def choice(run, value):
+            db.execute(f"UPDATE {table}runs SET payload_json=json_set(payload_json,'$.modelSelection',json(?)) WHERE run_id=?",
+                       (json.dumps(value),run))
+        for bad in [None,dict(shared_default,options=None),high,dict(shared_default,model='other')]:
+            choice('run',bad)
+            denied(launch,'wrong shared effort')
+        choice('run',shared_default)
+        db.execute(f"UPDATE {table}runs SET provider_thread_id='other' WHERE run_id='run'")
+        denied(launch,'wrong shared effort')
+        db.execute(f"UPDATE {table}runs SET provider_thread_id='new' WHERE run_id='run'")
+        db.execute(f"INSERT INTO {table}runs SELECT * FROM {table}runs WHERE run_id='run'")
+        denied(launch,'wrong shared effort')
+        db.execute(f"DELETE FROM {table}runs WHERE rowid=(SELECT max(rowid) FROM {table}runs)")
+        prior_high = dict(old,options=[dict(id='reasoningEffort',value='high')])
+        choice('original',prior_high)
         denied(launch,'unexpected prior model or effort')
+        denied(lambda:plan('high'),'wrong checkout or provider')
+        assert not receipt.exists()
+        select(selection=high)
+        choice('run',high)
+        high_pin=plan('high')
+        args=launch()
+        assert args[args.index('--thinking')+1]=='high' and env['QQ_PI_PROJECT_PIN']==high_pin
+        receipt.unlink()  # discard the synthetic high seat before the xhigh case
+        choice('original',old)
+        denied(launch,'unexpected prior model or effort')
+        choice('run',shared_default)
+        select(selection=xhigh)
+        assert plan()==pin
         select()
         assert not receipt.exists()
         # Exercise the real Python entry point and its exec handoff without Pi,
@@ -370,7 +539,10 @@ exec "{node}" --permission {allow} --allow-fs-read="$HOME" --allow-fs-read="{mod
     journal = select()
     snapshot = Path(journal).read_bytes()
     env['QQ_PI_SESSION_FILE'] = journal
-    insert('runs',tid,'run','new',lead,'running',1,dict(activeAttemptId='attempt',rootNodeId='root'))
+    if shared:
+        db.execute(f"UPDATE {table}runs SET status='running' WHERE run_id='run'")
+    else:
+        insert('runs',tid,'run','new',lead,'running',1,dict(activeAttemptId='attempt',rootNodeId='root'))
     insert('run_attempts',tid,'run','new',lead,'running','attempt',dict(nativeThreadId=journal))
     control = runpy.run_path(str(tools/'project-control.py'))
     live = control['live']
@@ -390,6 +562,11 @@ exec "{node}" --permission {allow} --allow-fs-read="$HOME" --allow-fs-read="{mod
         settings.write_text(original)
     if shared:
         assert test_settings.read_bytes() == initial
+        choice('run',high)
+        denied(live,'No registered project lead')
+        assert not control['advisor'].CaseReporter.for_parent(t3,tid)
+        choice('run',shared_default)
+        assert live()[1]==['run','attempt']
         for kind in ['disabled','revoked','launcher']:
             cfg = json.loads(original)
             if kind == 'disabled': cfg['providerInstances'][lead]['enabled'] = False
@@ -427,6 +604,9 @@ exec "{node}" --permission {allow} --allow-fs-read="$HOME" --allow-fs-read="{mod
     assert env['QQ_PI_REQUEST'] and 'QQ_PI_MAIN' not in env and 'QQ_PI_REVIEW' not in env
     if shared:
         snapshot_file = base/'requests'/env['QQ_PI_REQUEST']/'snapshot'
+        db.execute(f"UPDATE {table}threads SET payload_json=json_remove(payload_json,'$.modelSelection.options') WHERE thread_id='child'")
+        denied(launch,'wrong shared effort')
+        db.execute(f"UPDATE {table}threads SET payload_json=json_set(payload_json,'$.modelSelection',json(?)) WHERE thread_id='child'", (json.dumps(xhigh),))
         db.execute(f"UPDATE {table}threads SET payload_json=json_set(payload_json,'$.forkedFrom.nodeId','wrong') WHERE thread_id='child'")
         denied(launch,'wrong shared child')
         db.execute(f"UPDATE {table}threads SET payload_json=json_set(payload_json,'$.forkedFrom.nodeId',(SELECT subagent_id FROM {table}subagents)) WHERE thread_id='child'")
@@ -457,7 +637,7 @@ with tempfile.TemporaryDirectory(dir=os.environ['QQ_JOB_TMP']) as directory:
     try:
         for shared in (False,True):
             test(Path(directory).resolve()/('shared' if shared else 'dedicated'),shared)
-        for mode in ('review','host','lost','ordinary'):
+        for mode in ('rpc','review','host','lost','ordinary'):
             test(Path(directory).resolve()/mode,True,mode)
     finally:
         os.chdir(src)

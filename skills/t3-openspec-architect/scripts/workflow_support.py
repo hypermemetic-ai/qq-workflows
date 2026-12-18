@@ -361,6 +361,29 @@ def pi_shared_env(home, settings, seat):
                 QQ_PI_WORKSPACE='1', QQ_PI_PROJECT_PIN=pin)
 
 
+def pi_shared_effort(db, thread, selection, *, primary, launching=False):
+    """Only the shared primary may omit T3's advertised default. Never default a grant."""
+    model = dict(instanceId='piWorkflows', model='openai-codex/gpt-6.3-astra')
+    def effort(choice):
+        if primary and choice == model:
+            return 'xhigh'  # pi_shared_env pins discovery to this exact default.
+        for value in ('high', 'xhigh'):
+            if choice == dict(model, options=[dict(id='thinking', value=value)]):
+                return value
+    selected = effort(selection)
+    if primary and selected:
+        # The adapter applies the run selection, not the thread projection.
+        # An idle plan or an already bound parent need not have a current run.
+        active = db.execute("""SELECT r.payload_json->'$.modelSelection',
+                r.provider_instance_id='piWorkflows' AND r.provider_thread_id=t.active_provider_thread_id
+            FROM orchestration_v2_projection_runs r JOIN orchestration_v2_projection_threads t ON t.thread_id=r.thread_id
+            WHERE r.thread_id=? AND r.status IN ('starting','running') LIMIT 2""", (thread,)).fetchall()
+        if (launching and selection == model and not active) or len(active) > 1 or any(
+                not current or effort(json.loads(choice or 'null')) != selected for choice, current in active):
+            return None
+    return selected
+
+
 def pi_project(home, db, thread, row, profile, settings):
     """An explicit seat, not an arbitrary Pi provider or a similarly named checkout."""
     shared = row[0] == 'piWorkflows'
@@ -382,8 +405,10 @@ def pi_project(home, db, thread, row, profile, settings):
             or (root / name).resolve() != root / name):
         return False
     current = db.execute("""
-        SELECT json_extract(t.payload_json,'$.worktreePath') FROM orchestration_v2_projection_threads t
-        JOIN orchestration_v2_projection_provider_threads p
+        SELECT json_extract(t.payload_json,'$.worktreePath'), t.payload_json->'$.modelSelection',
+               (SELECT json_extract(value,'$.value') FROM json_each(t.payload_json,'$.modelSelection.options')
+                  WHERE json_extract(value,'$.id')='thinking')
+        FROM orchestration_v2_projection_threads t JOIN orchestration_v2_projection_provider_threads p
           ON p.thread_id=t.thread_id AND p.provider_thread_id=t.active_provider_thread_id
         JOIN projection_projects q ON q.project_id=t.project_id
         WHERE t.thread_id=? AND t.runtime_mode='full-access' AND q.workspace_root=?
@@ -393,12 +418,14 @@ def pi_project(home, db, thread, row, profile, settings):
           AND json_extract(t.payload_json,'$.modelSelection.instanceId')=t.provider_instance_id
           AND json_extract(t.payload_json,'$.settledAt') IS NULL
           AND json_extract(t.payload_json,'$.lineage.relationshipToParent') IS NULL
+          AND json_extract(t.payload_json,'$.lineage.parentThreadId') IS NULL
           AND json_extract(t.payload_json,'$.forkedFrom') IS NULL
           AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_subagents WHERE child_thread_id=t.thread_id)
-          AND (SELECT json_extract(value,'$.value') FROM json_each(t.payload_json,'$.modelSelection.options')
-               WHERE json_extract(value,'$.id')='thinking')=?
-    """, (thread, str(root / name), env['QQ_PI_EFFORT'])).fetchone()
+    """, (thread, str(root / name))).fetchone()
     if not current:
+        return False
+    effort = pi_shared_effort(db, thread, json.loads(current[1]), primary=True) if shared else current[2]
+    if effort != env['QQ_PI_EFFORT']:
         return False
     pin = env['QQ_PI_PROJECT_PIN']
     if current[0] is None:

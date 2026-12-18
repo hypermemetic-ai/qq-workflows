@@ -176,7 +176,27 @@ export function projectCheckout(name: string, project: string, effort: unknown, 
   } catch { /* Missing registration or displaced worktree. */ }
 }
 
-function activeCheckout(name: string, cwd: string, session?: string) {
+// Match workflow_support.pi_shared_effort. The shared provider advertises
+// xhigh, not a caller-selected fallback. A child must always be explicit.
+export function sharedEffort(db: DatabaseSync, thread: string, selection: unknown, primary: boolean, sending = false) {
+  const model = {instanceId:"piWorkflows", model:"openai-codex/gpt-6.3-astra"};
+  function decode(raw: unknown) {
+    const choice = typeof raw === "string" && JSON.parse(raw);
+    if (primary && isDeepStrictEqual(choice, model)) return "xhigh";
+    return ["high", "xhigh"].find(value => isDeepStrictEqual(choice, {...model, options:[{id:"thinking",value}]}));
+  }
+  const effort = decode(selection);
+  if ((primary || sending) && effort) {
+    const active = db.prepare(`SELECT r.payload_json->'$.modelSelection' AS choice,
+        r.provider_instance_id='piWorkflows' AND r.provider_thread_id=t.active_provider_thread_id AS current
+      FROM orchestration_v2_projection_runs r JOIN orchestration_v2_projection_threads t ON t.thread_id=r.thread_id
+      WHERE r.thread_id=? AND r.status IN ('starting','running') LIMIT 2`).all(thread);
+    if ((sending && !active.length) || active.length > 1 || active.some(r => !r.current || decode(r.choice) !== effort)) return;
+  }
+  return effort;
+}
+
+function activeCheckout(name: string, cwd: string, session?: string, sending = false) {
   if (!process.env.QQ_PI_PROJECT_PIN || cwd !== process.cwd()) return false;
   const db = new DatabaseSync(join(homedir(), ".t3/userdata/statev2.sqlite"), {readOnly:true});
   try {
@@ -195,7 +215,8 @@ function activeCheckout(name: string, cwd: string, session?: string) {
       if (seat !== sharedSeat || process.env.QQ_PI_MAIN || (!process.env.QQ_PI_REQUEST && row.parent !== null)) return false;
       // The bridge loads before T3 records the new journal. Require the
       // strong current native identity at tool use, not at extension load.
-      const actors = db.prepare(`SELECT t.thread_id AS id, json_extract(p.payload_json,'$.nativeThreadRef.nativeId') AS file,
+      const actors = db.prepare(`SELECT t.thread_id AS id, t.payload_json->'$.modelSelection' AS choice,
+        json_extract(p.payload_json,'$.nativeThreadRef.nativeId') AS file,
         json_extract(p.payload_json,'$.nativeThreadRef.strength') AS strength,
         json_extract(p.payload_json,'$.nativeThreadRef.driver') AS driver FROM orchestration_v2_projection_threads t
         JOIN orchestration_v2_projection_provider_threads p ON t.thread_id=p.thread_id AND p.provider_thread_id=t.active_provider_thread_id
@@ -205,16 +226,15 @@ function activeCheckout(name: string, cwd: string, session?: string) {
           AND json_extract(t.payload_json,'$.activeProviderThreadId')=t.active_provider_thread_id
           AND json_extract(t.payload_json,'$.modelSelection.instanceId')=t.provider_instance_id
           AND json_extract(t.payload_json,'$.modelSelection.model')='openai-codex/gpt-6.3-astra'
-          AND (SELECT json_extract(value,'$.value') FROM json_each(t.payload_json,'$.modelSelection.options')
-            WHERE json_extract(value,'$.id')='thinking')=?
-          AND json_array_length(t.payload_json,'$.modelSelection.options')=1
           AND json_extract(t.payload_json,'$.worktreePath') IS ? AND json_extract(t.payload_json,'$.settledAt') IS NULL
           AND t.deleted_at IS NULL AND t.archived_at IS NULL
           AND (t.thread_id<>? OR (p.owner_node_id IS NULL AND json_extract(t.payload_json,'$.lineage.parentThreadId') IS NULL
             AND json_extract(t.payload_json,'$.lineage.relationshipToParent') IS NULL
             AND json_extract(t.payload_json,'$.forkedFrom') IS NULL AND json_extract(t.payload_json,'$.delegatedFrom') IS NULL
             AND NOT EXISTS(SELECT 1 FROM orchestration_v2_projection_subagents c WHERE c.child_thread_id=t.thread_id)))`)
-        .all(sharedSeat, process.env.T3CODE_THREAD_ID!, process.env.QQ_PI_PROJECT_ID!, process.env.QQ_PI_EFFORT!,row.worktree,sharedSeat);
+        .all(sharedSeat, process.env.T3CODE_THREAD_ID!, process.env.QQ_PI_PROJECT_ID!, row.worktree, sharedSeat);
+      if (actors.some(a => sharedEffort(db, String(a.id), a.choice, a.id === sharedSeat,
+          sending && a.id === process.env.T3CODE_THREAD_ID) !== process.env.QQ_PI_EFFORT)) return false;
       const self = actors.filter(a => a.id === process.env.T3CODE_THREAD_ID);
       const parent = actors.filter(a => a.id === sharedSeat);
       if (parent.length !== 1 || self.length !== 1 ||
@@ -227,11 +247,12 @@ function activeCheckout(name: string, cwd: string, session?: string) {
   } finally { db.close(); }
 }
 
-export function trustedWorkspace(cwd: string, session?:string) {
+export function trustedWorkspace(cwd: string, session?:string, sending = false) {
+  if (sending && (!sharedSeat || !projectName || !session)) return false;
   const root = relative(homedir(), realpathSync(cwd));
   const authorized = projectName
     ? projectName !== "qq-workflows" && Boolean(process.env.QQ_PI_PROJECT_ID) &&
-      process.env.PI_CODING_AGENT_DIR === join(profileDir, "routed") && activeCheckout(projectName, cwd, session)
+      process.env.PI_CODING_AGENT_DIR === join(profileDir, "routed") && activeCheckout(projectName, cwd, session, sending)
     : root === "projects/qq-workflows" || /^\.t3\/worktrees\/qq-workflows\/[^/]+$/.test(root);
   return process.env.QQ_PI_WORKSPACE === "1" && authorized &&
     Boolean(process.env.T3CODE_THREAD_ID) &&
