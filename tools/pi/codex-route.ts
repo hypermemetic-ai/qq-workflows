@@ -51,21 +51,23 @@ function lookup(mode: "check" | "request", signal?: AbortSignal, rejected?: Acce
 
 // Match final payload and raw completion in the same stream. Pi can substitute
 // the requested tier for a reported default when pricing; that's not a receipt.
-function fastObservation(options?: StreamOptions): Pick<StreamOptions, "onPayload" | "onProviderStreamEvent"> {
+function fastObservation(route: { hint?: string }, options?: StreamOptions): Pick<StreamOptions, "onPayload" | "onProviderStreamEvent"> {
   const { QQ_PI_PROJECT_ID: project, T3CODE_THREAD_ID: thread } = process.env;
   const onPayload = options?.onPayload;
-  if (!project || !thread || process.env.QQ_PI_PROJECT_NAME || !onPayload) return {};
-  let priority = false;
+  if (!project || process.env.QQ_PI_PROJECT_NAME || !onPayload) return {};
   return {
     async onPayload(payload, model) {
       const changed = await onPayload(payload, model);
-      const body = (changed === undefined ? payload : changed) as { service_tier?: string };
-      priority = body?.service_tier === "priority";
+      const body = (changed === undefined ? payload : changed) as { model?: string; service_tier?: string };
+      // Match Codex's HTTP routing hint to this payload, including on retry.
+      // Don't reread the family switch between serialization and transport.
+      route.hint = body?.model === "gpt-6.3-astra" && body.service_tier === "priority"
+        ? `model=${body.model};tier=priority` : undefined;
       return changed;
     },
     onProviderStreamEvent(data, model) {
       const event = data as { type?: string; response?: { service_tier?: unknown } };
-      if (priority && event?.type === "response.completed") {
+      if (thread && route.hint && event?.type === "response.completed") {
         const value = event.response?.service_tier;
         const reported = value === "priority" || value === "default" ? value : "unknown";
         const actor = createHash("sha256").update(`${project}\0${thread}`).digest("hex");
@@ -88,12 +90,14 @@ function fastObservation(options?: StreamOptions): Pick<StreamOptions, "onPayloa
 async function routed<T extends StreamOptions>(baseUrl: string, options?: T) {
   if (baseUrl !== endpoint) throw new Error(unavailable);
   const access = (await lookup("request", options?.signal))!;
+  const route: { hint?: string } = {};
   const fetch: typeof globalThis.fetch = async (url, init) => {
     if (url !== endpoint + "/codex/responses" || init?.method !== "POST") throw new Error(unavailable);
     const send = (auth: Access) => {
       const headers = new Headers(init.headers);
       headers.set("authorization", "Bearer " + auth.token);
       headers.set("chatgpt-account-id", auth.account);
+      if (route.hint) headers.set("x-codex-routing-hint", route.hint);
       return globalThis.fetch(url, { ...init, headers, redirect: "error" });
     };
     const response = await send(access);
@@ -107,7 +111,7 @@ async function routed<T extends StreamOptions>(baseUrl: string, options?: T) {
   };
   // A pooled websocket can outlive the identity used to open it. Use one
   // authenticated HTTP request per inference, including on restored sessions.
-  return { ...options, ...fastObservation(options), apiKey: access.token, transport: "sse" as const, maxRetries: 0, fetch };
+  return { ...options, ...fastObservation(route, options), apiKey: access.token, transport: "sse" as const, maxRetries: 0, fetch };
 }
 
 export default function codexRoute(pi: ExtensionAPI) {

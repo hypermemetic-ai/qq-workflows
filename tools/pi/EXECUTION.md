@@ -9,26 +9,32 @@ keep the synchronous [approved-read route](execution.ts).
 
 ## Parallel checks
 
-Use `execute({task:"Check the old reader", constraints:"read-only"})` for
-independent checkout inspections. Send multiple calls together or add one
-later. The first line of `constraints` must be `read-only` or `review`;
-put further limits on following lines. Five requests may be outstanding
-per architect, plus one `review` for an independent reviewer. T3 and job
-limits still apply. End the turn when waiting. No queue or automatic retry.
+In Workflows, send independent calls together or add one later. For example,
+`execute({task:"Check the reference source", constraints:"investigate"})`
+can run alongside a second shell investigation and one ordinary writer.
+Put the scope on the first line of `constraints` and any limits below it.
+Five requests may be outstanding per architect, plus one `review` for an
+independent reviewer. T3 and job limits still apply. End the turn when waiting.
 
-* The calls launch sequentially, but their children run concurrently. The
-  signed scope permits `read`, `ls` and installed `grep`/`find` inside the
-  checkout, not shell, edit, write, reporting or publication. This is a
-  tool boundary, not filesystem isolation. Older workers reject the reader
-  digest instead of silently taking a full-access assignment.
+* Calls launch sequentially and the children run concurrently. `read-only`
+  and `review` permit `read`, `ls` and installed `grep`/`find` inside the
+  checkout. Neither supplies shell, edit or write.
+* `investigate` adds guarded Bash. Bubblewrap mounts the live filesystem
+  read-only and permits temporary files in a fresh `$QQ_JOB_TMP` per command.
+  Group dependent steps in one command. Network and external reads remain
+  available. No external mutations are authorized. Check for changes to inputs
+  when a writer overlaps. Isolation failure denies the shell command.
 * Reader snapshots keep intervening dialogue but omit raw execution-control
   calls, results and delivery notices. T3 may combine completions. Review
   each by its own request ID, in any order. Another completion doesn't
   invalidate a notice; newer owner input still does. A stopped or stale
   task must be reconciled and cancelled, not restarted automatically.
-* Ordinary `execute` and `report_issue` remain exclusive. Finish all readers
-  before starting either. A reader cannot approve the checkout for commit:
-  the final staged change still needs a separate ordinary execution and review.
+* A second ordinary writer is refused. `report_issue` runs alone. Enrolled projects
+  retain their existing checkout-only parallel reads and exclusive writer.
+* Reconcile every task before publishing. Only an accepted ordinary worker
+  can authorize publication. Accept concurrent results in either order.
+  A new dispatch, failed control, cancellation, correction or owner input
+  after writer acceptance requires fresh writer review.
 
 ## Architect tools
 
@@ -201,16 +207,15 @@ checkout, route, signed snapshot and single-use claim before activating the
 task’s tools. Display text never grants authority. Old parents and pending
 jobs retain the signed `QQ-EXEC` / `QQ-STEER` protocol until they drain.
 
-Only ordinary work gets read, grep, find, ls, edit, write and guarded bash.
-Each call rechecks authority. The bash spawn hook removes
-T3 MCP variables and passes the literal command to `qq-job --shell-command`
-once. Validation, permission hooks and command cards see the original call.
+Only ordinary work gets edit, write and unrestricted guarded Bash.
+Each call rechecks authority. The Bash spawn hook removes T3 MCP variables
+and calls `qq-job --shell-command` once. Investigations wrap the command
+inside this guard. Validation, permission hooks and command cards see the original call.
 On infer1, both Bash and the primary's guarded controls use Linux `setpriv`
 to signal the guard with TERM if Pi dies, checking the parent again after
 arming the signal. This is not a rollback or a guarantee that a command
-will obey TERM. These checks prevent accidental misuse, **not** a process
-running as the same user. A full-access shell can still publish directly;
-there is no OS sandbox.
+will obey TERM. These checks prevent accidental misuse. A full-access shell
+can still publish directly. An investigation restricts local writes only.
 
 Until the first successful worker compaction, every request starts with the
 same inherited messages. Pi 1.10 chooses its cut from the child's local
@@ -221,7 +226,7 @@ checkpoint starts the next prefix. The worker restores the exact assignment
 and applied corrections that left the retained tail. The signed snapshot
 and full trace stay available for audit.
 
-Overlapping readers can share one inherited checkpoint. At startup they
+Overlapping readers and investigators can share one inherited checkpoint. At startup they
 advertise only signed prefix hashes, positions and size estimates. At the
 first automatic cut, consider active siblings from the same parent branch,
 project, agent, model and effort. A branch change, parent edit or compaction,
@@ -318,6 +323,10 @@ run `run.py steer issue-preview bad-copy wrong-opener wrong-send claimed snapsho
 It reads T3's stored thread titles, task prompts, messages and mobile feed
 items, verifies the worker received the private text, and stops the report
 before preparation.
+
+`--investigate` runs two guarded shell checks and one writer in both launch
+orders, checks isolation, steering and cancellation, and verifies that the
+ordinary work can be recorded after all three are reconciled.
 
 `--parallel` exercises real concurrent children with an intercepted Codex
 serializer: five readers and the reviewer, an owner side question, targeted

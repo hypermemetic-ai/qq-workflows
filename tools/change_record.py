@@ -333,7 +333,8 @@ def pi_worker(ref, owner, start, task, corrections=(), detailed=False):
             checked = False
         calls.update(row["calls"])
         if row["role"] == "toolResult":
-            require(not start.get("inspection") or row["tool"] in {"read", "grep", "ls", "find"},
+            require(not start.get("inspection") or row["tool"] in {"read", "grep", "ls", "find"}
+                    or (start["inspection"] == "investigate" and row["tool"] == "bash"),
                     "Unexpected tool in read-only work")
             require(row["tool"] and calls.pop(row["call"], None) == row["tool"], "Unpaired Pi tool result")
             checked = row["error"] is False and (row["tool"] == "prepare_case" if start.get("inbox")
@@ -382,7 +383,7 @@ def pi_capture(path, first=None, detailed=False, publishing=False):
     selected = rows[next(i for i, r in enumerate(rows) if r["item"] == first):]
     require(not any(r["edit"] for r in selected), "Reconcile edited design history in a fresh turn")
     jobs, events = [], []
-    latest = start = delivery = None
+    latest = start = delivery = writer = None
     pending, notices, reviews, seen = {}, {}, {}, {}
     for row in selected:
         if row["notice"]:
@@ -393,6 +394,10 @@ def pi_capture(path, first=None, detailed=False, publishing=False):
         elif row["role"] == "user":
             notices.clear()
             owner = row
+            writer = None
+        if row["tool"] in PI_CONTROLS and (row["error"] or row["tool"] in PI_DISPATCH
+                                           or row["details"]["status"] != "returned"):
+            writer = None
         if row["role"] in {"user", "assistant"}:
             events.append(pi_event(row) if detailed else {k: row[k] for k in ("role", "time", "item", "hash")})
         if row["link"]:
@@ -432,13 +437,18 @@ def pi_capture(path, first=None, detailed=False, publishing=False):
                     jobs[-1].update(delivery=ref["delivery"], review=row["item"])
                 del pending[key]
                 delivery, end, latest = row, len(events), ref
+                if not ref.get("inspection") and not ref.get("inbox"):
+                    writer = ref
         if row["tool"] in PI_DISPATCH and not row["error"]:
             ref = row["details"]
             if ref and ref["status"] == "dispatched":
                 call = seen[ref["callEntry"]]
                 require(bool(ref.get("inbox")) == (row["tool"] == "report_issue"), "Mismatched reporting scope")
-                require(ref["request"] not in pending and (not pending or (ref.get("inspection") and
-                        all(job.get("inspection") for job, _ in pending.values())))
+                require(ref.get("inspection") in (None, "read-only", "review", "investigate")
+                        and not (ref.get("inbox") and ref.get("inspection"))
+                        and ref["request"] not in pending and all(
+                            not ref.get("inbox") and not job.get("inbox") and
+                            (ref.get("inspection") or job.get("inspection")) for job, _ in pending.values())
                         and ref["owner"] == owner["item"] and ref["call"] == row["call"]
                         and ref["parentFile"] == str(path) and ref["parent"] == header["id"]
                         and call["parent"] == ref["checkpoint"] and call["calls"].get(ref["call"]) == row["tool"],
@@ -461,7 +471,7 @@ def pi_capture(path, first=None, detailed=False, publishing=False):
     require(jobs and not pending and latest and not latest.get("inbox") and latest == delivery["details"]
             and latest.get("acceptedOwner", latest["owner"]) == owner["item"],
             "No delivered checked Pi work after the current owner input")
-    require(not publishing or not latest.get("inspection"), "Read-only work cannot authorize publication")
+    require(not publishing or not latest.get("inspection") or writer, "Read-only work cannot authorize publication")
     parent = dict(thread=header["id"], path=str(path), first=first, last=delivery["item"], events=events[:end])
     return dict(version=1, harness="pi", partial=False, design=parent, work=jobs)
 

@@ -115,33 +115,45 @@ export function requireReviewed(ctx: ExtensionContext) {
       !batch.message.content.some((c) => c.type === "toolCall" && isExecutionControl(c.name)),
     "Finish execution controls in a separate turn before publication.",
   );
-  const last = branch.findLast(
+  const controls = branch.filter(
     (e) =>
       e.type === "message" &&
       e.message.role === "toolResult" &&
       isExecutionControl(e.message.toolName),
   );
+  const last = controls.at(-1);
   requireOk(
     last?.type === "message" && last.message.role === "toolResult" && !last.message.isError,
     "No reviewed execution.",
   );
   const review = last.message.details as Receipt & { acceptedOwner: string; delivery: string };
   requireOk(!review?.inbox, "A workflow report cannot authorize publication.");
-  requireOk(!review?.inspection, "Read-only work cannot authorize publication.");
   const latest = branch.findLast((e) => e.type === "message" && e.message.role === "user");
   if (isDispatch(last.message.toolName) && !review?.request) {
     // Synchronous SDK route only. No pre-migration result authorizes a new T3 publication.
     requireOk(!process.env.QQ_PI_PROJECT_ID && review?.status === "returned" && review.owner === latest?.id);
     return;
   }
-  requireOk(
-    !last.message.isError && review?.status === "returned" && latest?.id === review.delivery,
-    "No current reviewed execution.",
-  );
-  const store = new Handoff(review.request);
-  const { receipt } = completed(ctx, store.read<Grant>("grant"), true);
-  requireOk(isDeepStrictEqual({ ...review, ...receipt }, review));
-  return receipt;
+  // Sibling deliveries and their reviews can arrive in different orders.
+  // Only contiguous acceptances under the current owner input qualify.
+  // Never look through a new dispatch, failed control, steer or cancellation.
+  const owner = branch.findLast(e => e.type === "message" && e.message.role === "user" && !("qqDelivery" in e.message));
+  let writer: Receipt | undefined, current = false;
+  for (const entry of controls.reverse()) {
+    if (entry.type !== "message" || entry.message.role !== "toolResult" || entry.message.isError ||
+        currentName(entry.message.toolName) !== control) break;
+    const accepted = entry.message.details as typeof review;
+    if (!owner || accepted?.acceptedOwner !== owner.id || accepted.status !== "returned" || accepted.inbox) break;
+    const store = new Handoff(accepted.request);
+    const { receipt } = completed(ctx, store.read<Grant>("grant"), true);
+    requireOk(isDeepStrictEqual({ ...accepted, ...receipt }, accepted));
+    if (!receipt.inspection) writer = receipt;
+    current ||= latest?.id === accepted.delivery;
+    if (writer && current) return writer;
+    if (projectName) break;
+  }
+  requireOk(!review?.inspection, "Read-only work cannot authorize publication.");
+  throw Error("No current reviewed execution.");
 }
 
 export default function background(pi: ExtensionAPI, primary: readonly string[]) {
@@ -246,8 +258,9 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
     label: "Execute",
     exposure: "model-only",
     executionMode: "sequential",
-    description:
-      "Background task. For parallel checkout reads, start constraints with a line: read-only (or review for a reviewer). Results arrive automatically.",
+    description: projectName ?
+      "Background task. For parallel checkout reads, start constraints with a line: read-only (or review for a reviewer). Results arrive automatically." :
+      "Background task. Run independent tasks together. First line of constraints: investigate for shell with scratch writes, read-only or review for checkout reads. One shared writer. Results arrive automatically.",
     ...executeInput,
     async execute(call, input, signal, _update, ctx) {
       return dispatch(call, input, signal, ctx);
@@ -270,10 +283,14 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
     const reporting = "issue" in input;
     requireOk(!reporting || !projectName);
     const first = !reporting && input.constraints?.split("\n", 1)[0].trim();
-    const inspection = first === "read-only" || first === "review" ? first : undefined;
+    requireOk(!projectName || first !== "investigate", "Parallel shell requires Workflows.");
+    const inspection = first === "read-only" || first === "review" || first === "investigate" ? first : undefined;
     const jobs = new Map([...pending(ctx), ...started]);
-    requireOk(!launching && (!jobs.size || (inspection && [...jobs.values()].every(j => j.inspection))),
-      "Review or cancel the outstanding execution first. Only checkout reads can overlap.");
+    // Old grants without an inspection scope reserve the writer too.
+    const compatible = [...jobs.values()].every(job => !reporting && !job.inbox &&
+      (projectName ? inspection && job.inspection : inspection || job.inspection));
+    requireOk(!launching && compatible,
+      "Review or cancel the conflicting outstanding execution first.");
     requireOk(jobs.size < 5 || (jobs.size === 5 && inspection === "review"),
       "Five outstanding checks; only one additional reviewer is allowed.");
     const { refs, history, raw } = project(ctx, call, reporting ? report : operation, inspection);
