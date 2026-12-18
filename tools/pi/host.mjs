@@ -58,7 +58,7 @@ let serial = 0;
 // T3 0.1.16 replaces the entire project's override entry on a patch. Never
 // echo a stale, possibly redacted entry back. Only create against a reserved
 // switch. The instance itself is always disabled machine-wide.
-function projectPlan([name, projectId, seat, effort, expected]) {
+function projectPlan([name, projectId, seat, effort, expected], shared = false) {
   if (home !== join(homedir(), '.t3') || realpathSync(path) !== path ||
       import.meta.dirname !== join(homedir(), 'projects/qq-workflows/tools/pi'))
     fail('Use the canonical Workflows checkout and T3 home.');
@@ -66,11 +66,12 @@ function projectPlan([name, projectId, seat, effort, expected]) {
     QQ_PI_WORKSPACE: '1', QQ_PI_EFFORT: effort };
   let check;
   try {
-    check = JSON.parse(execFileSync('/usr/bin/python3', ['-IB', path, '--project-plan', seat], {
+    check = JSON.parse(execFileSync('/usr/bin/python3', ['-IB', path, shared ? '--shared-plan' : '--project-plan', seat], {
       env: { HOME: homedir(), PATH: '/usr/bin:/bin', ...env }, timeout: 10000,
       stdio: ['ignore','pipe','pipe'], encoding: 'utf8',
     }));
   } catch { fail('Project, seat, checkout or registered guidance unavailable or mismatched.'); }
+  if (shared) return {instanceId:'piWorkflows', effort, pin:check.pin, eligible:check.eligible};
   if (mode !== 'plan' && (expected !== check.pin || !check.enrolled))
     fail('Expected the reviewed plan pin and matching status-only Pi seat.');
   env.QQ_PI_PROJECT_PIN = check.pin;
@@ -94,9 +95,11 @@ function projectPlan([name, projectId, seat, effort, expected]) {
 
 async function run() {
   const [flag, ...args] = process.argv.slice(3);
+  if (flag === '--shared' && mode === 'plan' && args.length === 4)
+    return console.log(JSON.stringify(projectPlan(args,true),null,2));
   if (!['plan','install','verify','remove-drained'].includes(mode) ||
       (flag !== undefined && (flag !== '--project' || args.length !== (mode === 'plan' ? 4 : 5))))
-    fail('Usage: node host.mjs [plan | install | verify | remove-drained] [--project NAME PROJECT_ID THREAD EFFORT [PIN]]');
+    fail('Usage: node host.mjs plan --shared NAME PROJECT_ID THREAD EFFORT or [plan | install | verify | remove-drained] [--project NAME PROJECT_ID THREAD EFFORT [PIN]]');
   const project = flag ? projectPlan(args) : null;
   const {instanceId, instance, effort} = project ?? {instanceId:'piWorkflows', instance:workflows, effort:'xhigh'};
   const add = { operation:'create', instanceId, instance };

@@ -26,7 +26,10 @@ def require(ok, reason):
 def live():
     env = os.environ
     profile = support.registry(HOME)['architectProfile']
-    seat = profile['piProjects'][THREAD]
+    shared = env.get('QQ_PI_SHARED_SEAT')
+    seat = (support.pi_shared_seat(HOME, env['QQ_PI_PROJECT_ID'], THREAD) if shared
+            else profile.get('piProjects', {}).get(THREAD))
+    require(seat and (not shared or (shared == THREAD and not env.get('QQ_PI_MAIN'))), 'Wrong project lead')
     root = Path.home() / 'projects' / seat['name']
     source = env['QQ_PI_SESSION_FILE']
     require(not env.get('QQ_PI_REQUEST') and env.get('QQ_PI_REVIEW') == '1'
@@ -41,9 +44,10 @@ def live():
             FROM orchestration_v2_projection_threads WHERE thread_id=?''', (THREAD,)).fetchone()
         require(current and str(Path.cwd()) == (str(root) if current[0] is None else current[0])
                 and (current[0] is None or not env.get('QQ_PI_MAIN')), 'Wrong project lead')
-        if current[0] is not None:
+        if current[0] is not None or shared:
             settings = json.loads((HOME/'userdata/settings.json').read_text(encoding='utf-8-sig'))
-            binding = support.pi_project_env(HOME, settings, seat['name'], seat['projectId'])
+            binding = support.pi_shared_env(HOME, settings, seat) if shared else support.pi_project_env(
+                HOME, settings, seat['name'], seat['projectId'])
             require(binding and binding['QQ_PI_PROJECT_PIN'] == env.get('QQ_PI_PROJECT_PIN'), 'Wrong project lead')
         role, passages = support.architect_binding(HOME, db, THREAD, source, profile)
         require(role == 'advice' and passages, 'No registered project lead')
@@ -57,7 +61,7 @@ def live():
               AND json_extract(a.payload_json,'$.nativeThreadId')=?
               AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_runs q WHERE q.thread_id=t.thread_id
                               AND (q.status='queued' OR q.ordinal>r.ordinal))''',
-                          (THREAD, 'piProject-' + seat['name'], source)).fetchall()
+                          (THREAD, 'piWorkflows' if shared else 'piProject-' + seat['name'], source)).fetchall()
     require(len(runs) == 1, 'Project run stopped or replaced')
     return seat, list(runs[0])
 
@@ -114,7 +118,8 @@ def remote():
 
 def publish(data, current):
     seat, run = current
-    require(Path.cwd() == Path.home() / 'projects' / seat['name'], 'Direct main delivery not authorized')
+    require(not os.environ.get('QQ_PI_SHARED_SEAT') and Path.cwd() == Path.home() / 'projects' / seat['name'],
+            'Direct main delivery not authorized')
     pin = data['staged']
     base = pin['base']
     source = Path(os.environ['QQ_PI_SESSION_FILE'])

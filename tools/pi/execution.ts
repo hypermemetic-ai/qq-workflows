@@ -84,32 +84,77 @@ export const directionRule = "\n[Architect] assignments and corrections are dele
 export const direction = (text: string, correction = false) =>
   `[Architect] ${correction ? "" : "Assignment: "}${text}`;
 
-// pi-architect binds this project to a separate provider, checkout, seat and
+// pi-architect binds this project to its provider, checkout, seat and
 // session namespace before loading any tools. Never inherit Workflows powers.
-export const projectName = process.env.QQ_PI_PROJECT_NAME;
+export const projectName = process.env.QQ_PI_PROJECT_NAME, sharedSeat = process.env.QQ_PI_SHARED_SEAT;
+export const projectInstance = projectName && !sharedSeat ? `piProject-${projectName}` : "piWorkflows";
+const workflowsProject = "f222c9ae-9138-4e9e-aed8-ac655b6ee144";
 const base = join(homedir(), ".local/share/qq-workflows/pi");
 export const profileDir = projectName ? join(base, "projects",
   createHash("sha256").update(process.env.QQ_PI_PROJECT_ID ?? "").digest("hex")) : base;
+// Match workflow_support.pi_shared_{source,seat,env}. A launch record
+// pins the existing registration; it can never replace that registration.
+function sharedPin(settings: any, name: string, project: string, effort: unknown, seat: string) {
+  const home = join(homedir(), ".t3"), path = join(home, "workflow-support/registry.json"), stat = lstatSync(path);
+  if (realpathSync(path) !== path || !stat.isFile() || stat.uid !== process.getuid?.() ||
+      stat.nlink !== 1 || stat.mode & 0o077) return;
+  const { environmentId, seats, inbox, architectProfile: profile } = JSON.parse(readFileSync(path, "utf8").replace(/^\uFEFF/, ""));
+  const sources = seats?.[seat];
+  const hash = (s:string) => createHash("sha256").update(s).digest("hex");
+  const file = join(base,"projects","bindings",hash(seat)), info = lstatSync(file);
+  if (realpathSync(file) !== file || !info.isFile() || info.uid !== process.getuid?.() ||
+      info.nlink !== 1 || info.size > 1024 || info.mode & 0o077) return;
+  const record = JSON.parse(readFileSync(file,"utf8"));
+  if (!/^[a-z][a-z0-9-]{0,47}$/.test(name) || name === "qq-workflows") return;
+  const root = join(homedir(),"projects",name);
+  const meta = [environmentId,seat,sources,profile?.projectAdvisors?.passages];
+  for (const path of [root, join(root,".git")]) {
+    const stat = lstatSync(path,{bigint:true});
+    if (realpathSync(path) !== path || !stat.isDirectory()) return;
+    meta.push(String(stat.dev),String(stat.ino));
+  }
+  const source = hash(JSON.stringify(meta));
+  const provider = settings.providerInstances.piWorkflows, switches = settings.projectSettingsOverrides?.[project]?.providerInstances ?? {};
+  const entries = [["QQ_PI_EFFORT","xhigh"],["QQ_PI_WORKSPACE","1"],["QQ_PI_PROJECT_ID",workflowsProject]]
+    .map(([name,value])=>({name,value,sensitive:false}));
+  const legacy = [{name:"QQ_PI_PRIORITY",value:"1",sensitive:false},...entries];
+  if (!environmentId || environmentId !== readFileSync(join(home,"userdata/environment-id"),"utf8").trim() ||
+      !inbox || seat === inbox.threadId || project === workflowsProject || profile?.excludedProjects?.includes(project) ||
+      profile?.projectAdvisors?.scratchProject === project || !profile?.projectAdvisors?.passages?.length ||
+      !Array.isArray(sources) || !sources.some(s => s.draftCheck === true || s.draftCheck === "advisorOnly") ||
+      !sources.some(s => s.draftCheck !== "advisorOnly") || Object.hasOwn(profile.piProjects ?? {},seat) ||
+      typeof record?.sharedPin !== "string" || !isDeepStrictEqual(record,{name,projectId:project,effort,source,sharedPin:record.sharedPin}) ||
+      provider.driver !== "pi" || provider.enabled !== true ||
+      !(isDeepStrictEqual(provider.environment,entries) || isDeepStrictEqual(provider.environment,legacy)) ||
+      (Object.hasOwn(switches,"piWorkflows") && !isDeepStrictEqual(switches.piWorkflows,{enabled:true}))) return;
+  return record.sharedPin;
+}
+
 // Match workflow_support.pi_checkout_pin. Git verified the physical top,
 // common directory and reciprocal links at launch; recheck their identities
 // against the registered pin without running a subprocess per tool or peer.
-export function projectCheckout(name: string, project: string, effort: unknown, seat: string, worktree: unknown, expected?: string) {
+export function projectCheckout(name: string, project: string, effort: unknown, seat: string, worktree: unknown,
+    expected?: string, shared = false) {
   try {
-    // Same project-only registration as workflow_support.pi_project_env.
-    // A still-running process and its pin do not survive a withdrawn override.
     const settings = JSON.parse(readFileSync(join(homedir(), ".t3/userdata/settings.json"), "utf8").replace(/^\uFEFF/, ""));
-    const key = "piProject-" + name, provider = settings.providerInstances[key];
-    const switches = Object.entries(settings.projectSettingsOverrides ?? {}).flatMap(([id, entry]) => {
-      const instances = (entry as {providerInstances?:Record<string,unknown>}).providerInstances ?? {};
-      return Object.hasOwn(instances,key) ? [[id,instances[key]]] : [];
-    });
-    const env = Object.fromEntries(provider.environment.map(({name,value}: {name:string;value:string}) => [name,value]));
-    const pin = env.QQ_PI_PROJECT_PIN, root = join(homedir(), "projects", name);
-    if (provider.driver !== "pi" || provider.enabled !== false || !isDeepStrictEqual(switches, [[project,{enabled:true}]]) ||
-        !isDeepStrictEqual(provider.config, {binaryPath:join(homedir(),"projects/qq-workflows/tools/pi/pi-architect"),launchArgs:""}) ||
-        provider.environment.length !== 5 || env.QQ_PI_PROJECT_NAME !== name || env.QQ_PI_PROJECT_ID !== project ||
-        env.QQ_PI_WORKSPACE !== "1" || env.QQ_PI_EFFORT !== effort || (effort !== "high" && effort !== "xhigh") ||
-        typeof pin !== "string" || (expected !== undefined && expected !== pin)) return;
+    const key = shared ? "piWorkflows" : "piProject-" + name, provider = settings.providerInstances[key];
+    if (!isDeepStrictEqual(provider.config, {binaryPath:join(homedir(),"projects/qq-workflows/tools/pi/pi-architect"),launchArgs:""}) ||
+        (effort !== "high" && effort !== "xhigh")) return;
+    const root = join(homedir(), "projects", name);
+    let pin: string | undefined;
+    if (shared) pin = sharedPin(settings,name,project,effort,seat);
+    else {
+      const switches = Object.entries(settings.projectSettingsOverrides ?? {}).flatMap(([id, entry]) => {
+        const instances = (entry as {providerInstances?:Record<string,unknown>}).providerInstances ?? {};
+        return Object.hasOwn(instances,key) ? [[id,instances[key]]] : [];
+      });
+      const env = Object.fromEntries(provider.environment.map(({name,value}: {name:string;value:string}) => [name,value]));
+      if (provider.driver !== "pi" || provider.enabled !== false || !isDeepStrictEqual(switches, [[project,{enabled:true}]]) ||
+          provider.environment.length !== 5 || env.QQ_PI_PROJECT_NAME !== name || env.QQ_PI_PROJECT_ID !== project ||
+          env.QQ_PI_WORKSPACE !== "1" || env.QQ_PI_EFFORT !== effort) return;
+      pin = env.QQ_PI_PROJECT_PIN;
+    }
+    if (typeof pin !== "string" || (expected !== undefined && expected !== pin)) return;
     if (worktree === null) return /^[a-f0-9]{64}$/.test(pin) && realpathSync(root) === root &&
       lstatSync(join(root, ".git")).isDirectory() ? root : undefined;
     if (typeof worktree !== "string" || !/^[a-f0-9]{64}\.[a-f0-9]{64}$/.test(pin) ||
@@ -131,28 +176,62 @@ export function projectCheckout(name: string, project: string, effort: unknown, 
   } catch { /* Missing registration or displaced worktree. */ }
 }
 
-function activeCheckout(name: string, cwd: string) {
+function activeCheckout(name: string, cwd: string, session?: string) {
   if (!process.env.QQ_PI_PROJECT_PIN || cwd !== process.cwd()) return false;
   const db = new DatabaseSync(join(homedir(), ".t3/userdata/statev2.sqlite"), {readOnly:true});
   try {
-    const row = db.prepare(`SELECT json_extract(t.payload_json,'$.worktreePath') AS worktree,
+    db.exec("BEGIN");
+    const rows = db.prepare(`SELECT json_extract(t.payload_json,'$.worktreePath') AS worktree,
         json_extract(t.payload_json,'$.lineage.parentThreadId') AS parent
       FROM orchestration_v2_projection_threads t JOIN projection_projects p ON p.project_id=t.project_id
       WHERE t.thread_id=? AND t.project_id=? AND p.workspace_root=? AND t.provider_instance_id=?
         AND t.runtime_mode='full-access' AND json_extract(t.payload_json,'$.settledAt') IS NULL
         AND t.deleted_at IS NULL AND t.archived_at IS NULL AND p.deleted_at IS NULL AND p.archived_at IS NULL`)
-      .get(process.env.T3CODE_THREAD_ID!, process.env.QQ_PI_PROJECT_ID!, join(homedir(),"projects",name), "piProject-"+name);
+      .all(process.env.T3CODE_THREAD_ID!, process.env.QQ_PI_PROJECT_ID!, join(homedir(),"projects",name), projectInstance);
+    if (rows.length !== 1) return false;
+    const [row] = rows;
     const seat = process.env.QQ_PI_REQUEST ? row?.parent : process.env.T3CODE_THREAD_ID;
-    return !!row && typeof seat === "string" && !(row.worktree !== null && process.env.QQ_PI_MAIN) &&
-      projectCheckout(name,process.env.QQ_PI_PROJECT_ID!,process.env.QQ_PI_EFFORT,seat,row.worktree,process.env.QQ_PI_PROJECT_PIN) === cwd;
+    if (sharedSeat) {
+      if (seat !== sharedSeat || process.env.QQ_PI_MAIN || (!process.env.QQ_PI_REQUEST && row.parent !== null)) return false;
+      // The bridge loads before T3 records the new journal. Require the
+      // strong current native identity at tool use, not at extension load.
+      const actors = db.prepare(`SELECT t.thread_id AS id, json_extract(p.payload_json,'$.nativeThreadRef.nativeId') AS file,
+        json_extract(p.payload_json,'$.nativeThreadRef.strength') AS strength,
+        json_extract(p.payload_json,'$.nativeThreadRef.driver') AS driver FROM orchestration_v2_projection_threads t
+        JOIN orchestration_v2_projection_provider_threads p ON t.thread_id=p.thread_id AND p.provider_thread_id=t.active_provider_thread_id
+        WHERE t.thread_id IN (?,?) AND t.project_id=? AND t.provider_instance_id='piWorkflows'
+          AND p.provider_instance_id=t.provider_instance_id AND p.driver='pi' AND t.runtime_mode='full-access'
+          AND json_extract(t.payload_json,'$.id')=t.thread_id AND json_extract(t.payload_json,'$.projectId')=t.project_id
+          AND json_extract(t.payload_json,'$.activeProviderThreadId')=t.active_provider_thread_id
+          AND json_extract(t.payload_json,'$.modelSelection.instanceId')=t.provider_instance_id
+          AND json_extract(t.payload_json,'$.modelSelection.model')='openai-codex/gpt-6.3-astra'
+          AND (SELECT json_extract(value,'$.value') FROM json_each(t.payload_json,'$.modelSelection.options')
+            WHERE json_extract(value,'$.id')='thinking')=?
+          AND json_array_length(t.payload_json,'$.modelSelection.options')=1
+          AND json_extract(t.payload_json,'$.worktreePath') IS ? AND json_extract(t.payload_json,'$.settledAt') IS NULL
+          AND t.deleted_at IS NULL AND t.archived_at IS NULL
+          AND (t.thread_id<>? OR (p.owner_node_id IS NULL AND json_extract(t.payload_json,'$.lineage.parentThreadId') IS NULL
+            AND json_extract(t.payload_json,'$.lineage.relationshipToParent') IS NULL
+            AND json_extract(t.payload_json,'$.forkedFrom') IS NULL AND json_extract(t.payload_json,'$.delegatedFrom') IS NULL
+            AND NOT EXISTS(SELECT 1 FROM orchestration_v2_projection_subagents c WHERE c.child_thread_id=t.thread_id)))`)
+        .all(sharedSeat, process.env.T3CODE_THREAD_ID!, process.env.QQ_PI_PROJECT_ID!, process.env.QQ_PI_EFFORT!,row.worktree,sharedSeat);
+      const self = actors.filter(a => a.id === process.env.T3CODE_THREAD_ID);
+      const parent = actors.filter(a => a.id === sharedSeat);
+      if (parent.length !== 1 || self.length !== 1 ||
+          (process.env.QQ_PI_REQUEST && (parent[0].driver !== "pi" || parent[0].strength !== "strong")) ||
+          (session !== undefined && (self[0].driver !== "pi" || self[0].strength !== "strong" || self[0].file !== session))) return false;
+    }
+    return typeof seat === "string" && !(row.worktree !== null && process.env.QQ_PI_MAIN) &&
+      projectCheckout(name,process.env.QQ_PI_PROJECT_ID!,process.env.QQ_PI_EFFORT,seat,row.worktree,
+        process.env.QQ_PI_PROJECT_PIN,!!sharedSeat) === cwd;
   } finally { db.close(); }
 }
 
-export function trustedWorkspace(cwd: string) {
+export function trustedWorkspace(cwd: string, session?:string) {
   const root = relative(homedir(), realpathSync(cwd));
   const authorized = projectName
     ? projectName !== "qq-workflows" && Boolean(process.env.QQ_PI_PROJECT_ID) &&
-      process.env.PI_CODING_AGENT_DIR === join(profileDir, "routed") && activeCheckout(projectName, cwd)
+      process.env.PI_CODING_AGENT_DIR === join(profileDir, "routed") && activeCheckout(projectName, cwd, session)
     : root === "projects/qq-workflows" || /^\.t3\/worktrees\/qq-workflows\/[^/]+$/.test(root);
   return process.env.QQ_PI_WORKSPACE === "1" && authorized &&
     Boolean(process.env.T3CODE_THREAD_ID) &&

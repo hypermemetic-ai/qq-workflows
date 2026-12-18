@@ -19,18 +19,19 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { dialogue, profileDir, project, projectName, trustedWorkspace } from "./execution.ts";
+import { dialogue, profileDir, project, projectInstance, projectName, sharedSeat, trustedWorkspace } from "./execution.ts";
 
 export const model = "openai-codex/gpt-6.3-astra",
-  instance = projectName ? `piProject-${projectName}` : "piWorkflows";
+  instance = projectInstance;
 export const thread = () => process.env.T3CODE_THREAD_ID!;
 export function requireOk(condition: unknown, why = "Missing or superseded execution authority."): asserts condition {
   if (!condition) throw new Error(why);
 }
 export function route(ctx: ExtensionContext) {
   requireOk(
-    trustedWorkspace(ctx.cwd) &&
+    trustedWorkspace(ctx.cwd, sharedSeat ? ctx.sessionManager.getSessionFile() ?? "" : undefined) &&
       process.env.QQ_PI_PROJECT_ID &&
+      (!sharedSeat || ctx.thinkingLevel === process.env.QQ_PI_EFFORT) &&
       ctx.model &&
       `${ctx.model.provider}/${ctx.model.id}` === model &&
       ctx.model.api === "openai-codex-responses" &&
@@ -47,7 +48,7 @@ export function route(ctx: ExtensionContext) {
 export type Inbox = { environmentId: string; threadId: string };
 export type Snapshot = Pick<ReturnType<typeof project>, "history"> &
   ReturnType<typeof route> & {
-    refs: ReturnType<typeof project>["refs"] & { continues?: string };
+    refs: ReturnType<typeof project>["refs"] & { continues?: string; projectPin?: string };
     thread: string;
     request: string;
     inbox?: Inbox;
@@ -293,6 +294,10 @@ export function verifyMessage(grant: Grant, delivery?: { message: string; client
 // Do not authorize from prompt text, a CLI argument or cached MCP output.
 // Re-check the running projection on each worker tool and on acceptance.
 export function projection(grant: Grant, notification?: string) {
+  // A changed pin or a switch to a dedicated provider cannot inherit a
+  // shared grant, even when the project and native journal happen to match.
+  requireOk(sharedSeat ? grant.thread === sharedSeat && grant.projectPin === process.env.QQ_PI_PROJECT_PIN
+    : grant.projectPin === undefined);
   const db = projections();
   try {
     const row = db
@@ -368,7 +373,7 @@ export function projection(grant: Grant, notification?: string) {
     );
     if (notification !== undefined) {
       // Unlike explicit acceptance, an automatic delivery has no tool preflight.
-      if (projectName) requireOk(trustedWorkspace(process.cwd()));
+      if (projectName) requireOk(trustedWorkspace(process.cwd(), grant.parentFile));
       const delivered = db
         .prepare(`SELECT m.message_id FROM orchestration_v2_projection_messages m
         JOIN orchestration_v2_projection_runs r ON r.run_id=m.run_id AND r.thread_id=m.thread_id

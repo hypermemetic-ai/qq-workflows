@@ -2,6 +2,7 @@
 """The Pi commands issued by T3 on infer1. Reject unknown invocation shapes."""
 from contextlib import closing
 from hashlib import sha256
+import hmac
 import json
 import os
 import re
@@ -17,8 +18,10 @@ T3 = Path(os.environ.get("T3CODE_HOME") or HOME / ".t3")
 BASE = HOME / ".local/share/qq-workflows/pi"
 MODULES = BASE / "runtime/1.10.0/node_modules"
 PROVIDER, MODEL = "openai-codex", "gpt-6.3-astra"
-# Only a separately configured provider can enter the project pilot. The
-# existing registration, paths and in-flight Workflows grants stay unchanged.
+# Shared project routes must be resolved before choosing the journal or loading
+# any instructions. Discovery, Workflows and existing dedicated seats stay put.
+WORKFLOWS = 'f222c9ae-9138-4e9e-aed8-ac655b6ee144'
+SHARED = None
 NAME = os.environ.get('QQ_PI_PROJECT_NAME')
 ROOT = HOME / 'projects' / (NAME or 'qq-workflows')
 INSTANCE = 'piProject-' + NAME if NAME else 'piWorkflows'
@@ -55,10 +58,153 @@ def trusted_source(path):
     return target
 
 
-def project_guidance(seat, lead, worktree, *, planning=False):
+def support_api():
+    return runpy.run_path(str(HERE.parents[1] / 'skills/t3-openspec-architect/scripts/workflow_support.py'))
+
+
+def original_journal(db, seat, effort):
+    # A registered, existing Codex conversation, not a new project or a fork.
+    roots = db.execute("""SELECT 1 FROM orchestration_v2_projection_threads t
+        JOIN projection_projects p ON t.project_id=p.project_id JOIN projection_projects q ON p.workspace_root=q.workspace_root
+        WHERE t.thread_id=? AND q.archived_at IS NULL AND q.deleted_at IS NULL LIMIT 2""", (seat,)).fetchall()
+    require(len(roots) == 1, 'ambiguous project identity.')
+    rows = db.execute("""SELECT (SELECT json_extract(r.payload_json,'$.modelSelection')
+            FROM orchestration_v2_projection_runs r WHERE r.thread_id=p.thread_id
+              AND r.provider_thread_id=p.provider_thread_id AND r.provider_instance_id='codex'
+              AND r.status='completed' ORDER BY r.ordinal DESC LIMIT 1)
+        FROM orchestration_v2_projection_provider_threads p
+        WHERE thread_id=? AND driver='codex' AND provider_instance_id='codex' AND owner_node_id IS NULL
+          AND json_extract(payload_json,'$.nativeThreadRef.driver')='codex'
+          AND json_extract(payload_json,'$.nativeThreadRef.strength')='strong'
+          AND length(json_extract(payload_json,'$.nativeThreadRef.nativeId'))>0 LIMIT 2""", (seat,)).fetchall()
+    require(len(rows) == 1 and rows[0][0], 'expected one original Codex journal.')
+    prior = json.loads(rows[0][0])
+    require(prior['instanceId'] == 'codex' and prior['model'] == MODEL and
+            [o['value'] for o in prior['options'] if o['id'] == 'reasoningEffort'] == [effort] and
+            [o['value'] for o in prior['options'] if o['id'] == 'serviceTier'] in ([], ['default']),
+            'unexpected prior model or effort.')
+
+
+def shared_route(args):
+    global SHARED, NAME, ROOT
+    env = os.environ
+    env.pop('QQ_PI_SHARED_SEAT', None)
+    if (NAME is not None or env.get('QQ_PI_PROJECT_ID') != WORKFLOWS or args[:2] != ['--mode','rpc']
+            or '--extension' not in args or not env.get('T3CODE_THREAD_ID')):
+        return
+    require(T3 == HOME / '.t3', 'wrong T3 home.')
+    thread = env['T3CODE_THREAD_ID']
+    uri = (T3 / 'userdata/statev2.sqlite').resolve().as_uri() + '?mode=ro'
+    with closing(sqlite3.connect(uri, uri=True, timeout=1)) as db:
+        db.execute('BEGIN')
+        rows = db.execute("""SELECT t.project_id, json_extract(t.payload_json,'$.lineage.parentThreadId'),
+                       p.workspace_root, json_extract(t.payload_json,'$.modelSelection.options')
+                FROM orchestration_v2_projection_threads t JOIN projection_projects p ON t.project_id=p.project_id
+                WHERE t.thread_id=? AND p.deleted_at IS NULL AND p.archived_at IS NULL LIMIT 2""", (thread,)).fetchall()
+        require(len(rows) == 1, 'unexpected T3 identity.')
+        project, parent, root, options = rows[0]
+        if project == WORKFLOWS:
+            return
+        seat = parent or thread
+        selected = json.loads(options)
+        effort = selected[0]['value'] if selected else None
+        require(effort in ('high','xhigh') and selected == [dict(id='thinking',value=effort)], 'wrong shared effort.')
+        original_journal(db, seat, effort)
+    require(HERE == HOME / 'projects/qq-workflows/tools/pi' and env.get('QQ_PI_EFFORT') == 'xhigh'
+            and env.get('QQ_PI_WORKSPACE') == '1', 'wrong shared provider.')
+    api = support_api()
+    cfg = api['registry'](T3)
+    NAME = Path(root).name
+    ROOT = HOME / 'projects' / NAME
+    require(str(ROOT) == root and ROOT.resolve() == ROOT and api['pi_shared_source'](T3, cfg, seat, ROOT),
+            'missing shared project binding.')
+    SHARED = env['QQ_PI_SHARED_SEAT'] = seat
+    env.update(QQ_PI_PROJECT_NAME=NAME, QQ_PI_PROJECT_ID=project, QQ_PI_EFFORT=effort)
+    env.pop('QQ_PI_PROJECT_PIN', None)
+    if parent:
+        prior = api['pi_shared_seat'](T3, project, seat)
+        require(prior, 'missing parent launch.')
+        env['QQ_PI_PROJECT_PIN'] = prior['sharedPin']
+
+
+def shared_identity(db, thread, worktree, task, session):
+    # T3 may start a child before returning its grant to the parent. The
+    # signed snapshot already exists; only the later grant enables tools.
+    project, effort = os.environ['QQ_PI_PROJECT_ID'], os.environ['QQ_PI_EFFORT']
+    rows = db.execute("""SELECT json_extract(t.payload_json,'$.modelSelection.options'),
+                   json_extract(p.payload_json,'$.nativeThreadRef')
+            FROM orchestration_v2_projection_threads t JOIN orchestration_v2_projection_provider_threads p
+              ON t.thread_id=p.thread_id AND t.active_provider_thread_id=p.provider_thread_id
+            WHERE t.thread_id=? AND t.project_id=? AND t.provider_instance_id='piWorkflows'
+              AND p.driver='pi' AND p.provider_instance_id=t.provider_instance_id AND p.owner_node_id IS NULL
+              AND t.runtime_mode='full-access' AND t.deleted_at IS NULL AND t.archived_at IS NULL
+              AND json_extract(t.payload_json,'$.id')=t.thread_id AND json_extract(t.payload_json,'$.projectId')=t.project_id
+              AND json_extract(t.payload_json,'$.activeProviderThreadId')=t.active_provider_thread_id
+              AND json_extract(t.payload_json,'$.modelSelection.instanceId')=t.provider_instance_id
+              AND json_extract(t.payload_json,'$.modelSelection.model')=?
+              AND json_extract(t.payload_json,'$.worktreePath') IS ? AND json_extract(t.payload_json,'$.settledAt') IS NULL
+              AND json_extract(t.payload_json,'$.lineage.parentThreadId') IS NULL
+              AND json_extract(t.payload_json,'$.lineage.relationshipToParent') IS NULL
+              AND json_extract(t.payload_json,'$.delegatedFrom') IS NULL AND json_extract(t.payload_json,'$.forkedFrom') IS NULL
+              AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_subagents WHERE child_thread_id=t.thread_id)
+            LIMIT 2""", (SHARED, project, PROVIDER + '/' + MODEL, worktree)).fetchall()
+    require(len(rows) == 1 and json.loads(rows[0][0]) == [dict(id='thinking',value=effort)], 'wrong shared parent.')
+    if not task:
+        require(thread == SHARED, 'wrong lead.')
+        require(bool(session) == bool(rows[0][1]), 'wrong shared journal.')
+        if session:
+            native = json.loads(rows[0][1])
+            require(native['driver'] == 'pi' and native['strength'] == 'strong' and native['nativeId'] == session,
+                    'wrong shared journal.')
+        return
+    node, _, parent = task[0]
+    require(len(task) == 1 and parent == SHARED and thread != parent and
+            db.execute('SELECT count(*) FROM orchestration_v2_projection_subagents WHERE child_thread_id=?',
+                       (thread,)).fetchone() == (1,), 'wrong shared child.')
+    match_child = db.execute("""SELECT 1 FROM orchestration_v2_projection_threads c
+        JOIN orchestration_v2_projection_subagents s ON s.child_thread_id=c.thread_id
+        WHERE c.thread_id=? AND s.thread_id=? AND s.subagent_id=?
+          AND json_extract(c.payload_json,'$.forkedFrom.nodeId')=s.subagent_id
+          AND json_extract(c.payload_json,'$.lineage.relationshipToParent')='subagent'
+          AND json_extract(c.payload_json,'$.lineage.parentThreadId')=s.thread_id
+          AND json_extract(s.payload_json,'$.createdBy')='agent'
+          AND json_extract(s.payload_json,'$.completionWake')='always'
+          AND json_extract(s.payload_json,'$.childThreadId')=c.thread_id
+          AND json_extract(s.payload_json,'$.threadId')=s.thread_id
+          AND json_extract(s.payload_json,'$.id')=s.subagent_id LIMIT 2""", (thread, parent, node)).fetchall()
+    require(len(match_child) == 1, 'wrong shared child.')
+    key = node.partition('%3Adelegate-task%3A')[2]
+    match = re.fullmatch(r'qq-exec-([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})-([a-f0-9]{64})', key)
+    require(match, 'expected a signed project task.')
+    request, digest = match.groups()
+    folder = BASE / 'requests' / request
+    def private(name):
+        path = folder / name
+        st = path.stat()
+        require(path.resolve() == path and path.is_file() and st.st_uid == os.getuid() and not st.st_mode & 0o077
+                and st.st_nlink == 1 and st.st_size <= 32 * 1024 * 1024, 'invalid project snapshot.')
+        return path.read_bytes()
+    tag, body = private('snapshot').split(b'\n',1)
+    require(not (folder/'revoked').exists() and hmac.compare_digest(tag, hmac.new(private('key'),
+            f'{request}:snapshot:'.encode() + body, sha256).hexdigest().encode()), 'invalid project snapshot.')
+    snap = json.loads(body)
+    refs = snap['refs']
+    scope = refs.get('inspection')
+    native = json.loads(rows[0][1])
+    require(scope in (None, 'read-only', 'review') and not snap.get('inbox') and
+            sha256((f'{scope}:'.encode() if scope else b'') + tag).hexdigest() == digest and
+            snap['request'] == request and snap['thread'] == SHARED and snap['project'] == project and
+            refs['projectPin'] == os.environ['QQ_PI_PROJECT_PIN'] and snap['cwd'] == str(Path.cwd()) and
+            snap['model'] == PROVIDER + '/' + MODEL and snap['effort'] == effort and
+            native['driver'] == 'pi' and native['strength'] == 'strong' and native['nativeId'] == refs['parentFile'] and
+            Path(refs['parentFile']).parent == BASE/'sessions'/sha256(SHARED.encode()).hexdigest(),
+            'wrong signed project task.')
+
+
+def project_guidance(seat, lead, worktree, *, planning=False, shared_plan=False, resume=False):
     # Reuse the registered passages and method pins. Never invoke lifecycle
     # hooks (which may consult other threads, send mail or record delivery).
-    support = runpy.run_path(str(HERE.parents[1] / 'skills/t3-openspec-architect/scripts/workflow_support.py'))
+    support = support_api()
     trusted_source(T3 / 'workflow-support/registry.json')
     cfg = support['registry'](T3)
     profile = cfg['architectProfile']
@@ -67,8 +213,17 @@ def project_guidance(seat, lead, worktree, *, planning=False):
             project != profile.get('projectAdvisors', {}).get('scratchProject') and cfg['seats'].get(seat),
             'expected an enrolled project architect.')
     controls = profile.get('piProjects', {}).get(seat)
+    shared = SHARED or shared_plan
+    if shared:
+        # Physical Git validation precedes reading guidance, not just its use.
+        try:
+            support['pi_checkout_pin'](ROOT, worktree, seat, '')
+        except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+            raise SystemExit('Pi: wrong checkout.') from None
+        source_hash = support['pi_shared_source'](T3, cfg, seat, ROOT)
+        require(source_hash, 'missing shared project binding.')
     advisors = profile['projectAdvisors']['passages']
-    require(advisors and ((controls is None and planning) or (controls and
+    require(advisors and (shared or (controls is None and planning) or (controls and
             controls['projectId'] == project and controls['name'] == NAME)), 'wrong Pi seat registration.')
     sources = cfg['seats'][seat]
     for source in sources + advisors:
@@ -98,13 +253,34 @@ def project_guidance(seat, lead, worktree, *, planning=False):
     if planning or worktree is not None:
         require(not controls or not (controls.get('directMain') or controls.get('mainOrigin')),
                 'registration requires a status-only seat.')
-    if planning:
+    if planning or shared:
         advisor = runpy.run_path(str(HERE.parents[1] / 'skills/t3-openspec-architect/scripts/astra_reply.py'))
         require(advisor['local_object'](T3 / 'astra-reply/advisor.json') == advisor['ASTRA'],
                 'missing project advice route.')
+    if planning and not shared:
         return dict(pin=digest, enrolled=controls is not None)
     settings = json.loads((T3 / 'userdata/settings.json').read_text(encoding='utf-8-sig'))
-    binding = support['pi_project_env'](T3, settings, NAME, project)
+    if shared:
+        controls = dict(name=NAME, projectId=project, effort=os.environ['QQ_PI_EFFORT'], sharedPin=digest, source=source_hash)
+        binding = support['pi_shared_env'](T3, settings, controls)
+        require(binding, 'shared provider unavailable.')
+        path = support['pi_shared_file'](T3, seat)
+        require(path.resolve() == path, 'invalid shared launch record.')
+        if planning:
+            eligible = (support['pi_shared_seat'](T3, project, seat) == controls if path.exists() else
+                        not (BASE/'sessions'/sha256(seat.encode()).hexdigest()).exists())
+            return dict(pin=digest, eligible=eligible)
+        # Pin once on the first legitimate selected primary RPC. A resume,
+        # child, plan, advice request or mailbox lookup can never create it.
+        if lead and not resume and not path.exists():
+            require(not (BASE/'sessions'/sha256(seat.encode()).hexdigest()).exists(), 'missing shared launch record.')
+            path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+            with path.open('x') as out:
+                json.dump(controls, out)
+        require(support['pi_shared_seat'](T3, project, seat) == controls, 'project seat or instructions changed.')
+        os.environ['QQ_PI_PROJECT_PIN'] = digest
+    else:
+        binding = support['pi_project_env'](T3, settings, NAME, project)
     require(binding and all(os.environ.get(k) == v for k, v in binding.items())
             and binding['QQ_PI_PROJECT_PIN'] == digest, 'project seat or instructions changed.')
     if lead:
@@ -116,7 +292,8 @@ def project_guidance(seat, lead, worktree, *, planning=False):
     os.environ['QQ_PI_SEAT'] = '\n\n'.join(parts)
 
 
-def registration(seat):
+def registration(seat, shared=False):
+    instance_id = 'piWorkflows' if shared else INSTANCE
     # Offline preflight for host.mjs. Never start Pi, open a T3 session, or
     # consult login storage. A T3 title or checkout name is not a seat.
     require(NAME and HERE == HOME / 'projects/qq-workflows/tools/pi', 'expected canonical launcher.')
@@ -136,23 +313,25 @@ def registration(seat):
               AND json_extract(t.payload_json,'$.forkedFrom') IS NULL
               AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_subagents WHERE child_thread_id=t.thread_id)
             LIMIT 2''', (seat, project, str(ROOT))).fetchall()
+        if shared:
+            original_journal(db, seat, effort)
         bound = db.execute('''SELECT 1 FROM orchestration_v2_projection_threads WHERE provider_instance_id=?
             UNION ALL SELECT 1 FROM orchestration_v2_projection_provider_threads WHERE provider_instance_id=?
-            LIMIT 1''', (INSTANCE, INSTANCE)).fetchone() is not None
+            LIMIT 1''', (instance_id, instance_id)).fetchone() is not None
     require(len(rows) == 1, 'wrong project or seat.')
     instance, selection = rows[0][0], json.loads(rows[0][1])
-    option = 'thinking' if instance == INSTANCE else 'reasoningEffort'
+    option = 'thinking' if instance == instance_id else 'reasoningEffort'
     def selected(key):
         return [i['value'] for i in selection['options'] if i['id'] == key]
-    require(instance in ('codex', INSTANCE) and selection['instanceId'] == instance and
-            selection['model'] == (PROVIDER + '/' + MODEL if instance == INSTANCE else MODEL) and
+    require(instance in ('codex', instance_id) and selection['instanceId'] == instance and
+            selection['model'] == (PROVIDER + '/' + MODEL if instance == instance_id else MODEL) and
             effort in ('high', 'xhigh') and selected(option) == [effort] and
             selected('serviceTier') in ([], ['default']),
             'unexpected provider, model or effort.')
-    print(json.dumps(dict(project_guidance(seat, True, rows[0][2], planning=True), referenced=bound)))
+    print(json.dumps(dict(project_guidance(seat, True, rows[0][2], planning=True, shared_plan=shared), referenced=bound)))
 
 
-def verify_session(extension):
+def verify_session(extension, session=None):
     env = os.environ
     expected = T3 / "caches/pi-t3-mcp-extension.ts"
     require(extension == env.get("T3_PI_MCP_EXTENSION_PATH") == str(expected)
@@ -166,6 +345,7 @@ def verify_session(extension):
     uri = (T3 / "userdata/statev2.sqlite").resolve().as_uri() + "?mode=ro"
     try:
         with closing(sqlite3.connect(uri, uri=True, timeout=1)) as db:
+            db.execute("BEGIN")
             rows = db.execute("""
                 SELECT runtime_mode, json_extract(payload_json,'$.worktreePath'),
                        json_extract(payload_json,'$.lineage.relationshipToParent'),
@@ -198,7 +378,9 @@ def verify_session(extension):
                       AND json_extract(payload_json,'$.worktreePath') IS ?
                       AND deleted_at IS NULL AND archived_at IS NULL''',
                     (task[0][2], project, INSTANCE, rows[0][1])).fetchone(), 'wrong parent checkout.')
-    except sqlite3.Error:
+            if SHARED and len(rows) == 1:
+                shared_identity(db, thread, rows[0][1], task, session)
+    except (sqlite3.Error, KeyError, OSError, TypeError, ValueError):
         raise SystemExit("Pi Workflows: local thread metadata unavailable.") from None
     require(len(rows) == 1, 'T3 project or permission mismatch.')
     mode, worktree, lineage, delegated, parent_thread, settled, thinking = rows[0]
@@ -235,7 +417,7 @@ def verify_session(extension):
                 and ((lead and not lineage) or env.get('QQ_PI_REQUEST')), 'unsupported project role.')
         require(thinking == env.get('QQ_PI_EFFORT', 'xhigh'), 'project effort mismatch.')
         try:
-            project_guidance(thread if lead else parent_thread, lead, worktree)
+            project_guidance(thread if lead else parent_thread, lead, worktree, resume=session is not None)
         except (KeyError, OSError, ValueError, TypeError, AttributeError):
             # Source errors can quote private passage anchors.
             raise SystemExit('Pi: project guidance unavailable.') from None
@@ -275,11 +457,15 @@ def build(args):
             len(rest) == 5 and rest[:-1] == ["--offline", "--no-extensions", "--no-tools", "--fork"]
             and Path(rest[-1]).is_absolute()):
         if '--fork' in rest:
+            require(Path.cwd() == ROOT or Path.cwd().parent == HOME/'.t3/worktrees/qq-workflows',
+                    'unavailable fork source.')
             require(not NAME and Path(rest[-1]).resolve().parent.parent == BASE / 'agent/sessions',
                     'unavailable fork source.')
         return [*common, "--no-context-files", "--no-tools", *args]
+    session = None
     if len(rest) == 4 and rest[0] == "--session" and Path(rest[1]).is_absolute():
-        path = Path(rest[1])
+        session = rest[1]
+        path = Path(session)
         require(path.resolve() == path and path.parent == sessions and path.is_file(), 'wrong session location.')
         try:
             with path.open() as stream:
@@ -290,7 +476,7 @@ def build(args):
                 and header.get('cwd') == str(Path.cwd()), 'wrong session root.')
         rest = rest[2:]
     require(len(rest) == 2 and rest[0] == "--extension", "unknown Pi launch flags.")
-    lead = verify_session(rest[1])
+    lead = verify_session(rest[1], session)
     if NAME:
         # Pi discovers ancestor instructions and AGENTS.override.md even with
         # --no-approve. Only the registered passages may supply project policy.
@@ -325,15 +511,19 @@ if __name__ == "__main__":
     os.environ.pop('QQ_PI_SEAT', None)
     os.environ.pop('QQ_PI_REVIEW', None)
     os.environ.pop('QQ_PI_MAIN', None)
+    try:
+        shared_route(sys.argv[1:])
+    except (KeyError, OSError, ValueError, TypeError, AttributeError, sqlite3.Error):
+        raise SystemExit('Pi: shared project route unavailable.') from None
     if NAME is not None:
         project = os.environ.get('QQ_PI_PROJECT_ID', '')
         require(re.fullmatch('[a-z][a-z0-9-]{0,47}', NAME) and NAME != 'qq-workflows'
-                and T3 == HOME / '.t3' and project and project != 'f222c9ae-9138-4e9e-aed8-ac655b6ee144',
+                and T3 == HOME / '.t3' and project and project != WORKFLOWS,
                 'invalid project binding.')
         BASE = BASE / 'projects' / sha256(project.encode()).hexdigest()
-    if len(sys.argv) == 3 and sys.argv[1] == '--project-plan':
+    if len(sys.argv) == 3 and sys.argv[1] in ('--project-plan','--shared-plan'):
         try:
-            registration(sys.argv[2])
+            registration(sys.argv[2], sys.argv[1] == '--shared-plan')
         except (KeyError, OSError, ValueError, TypeError, AttributeError, sqlite3.Error):
             raise SystemExit('Pi: project registration sources unavailable.') from None
         sys.exit(0)

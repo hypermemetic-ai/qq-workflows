@@ -50,7 +50,7 @@ old sessions drain and reopen them to replace their in-memory request hooks.
   Reopen attachments as needed and check outstanding work. Native fork
   state and approvals do not transfer. After restart, verify the Pi session
   file and check any interrupted work before repeating it.
-* The full-access primary retains T3 thread reading, private sign-in,
+* The Workflows primary retains T3 thread reading, private sign-in,
   PR creation, reading, linking, watching and merging, and CI logs and
   reruns. The [registration filter](t3-controls.ts) exposes only those
   controls. Workers receive none of them. Only execution controls can
@@ -58,7 +58,50 @@ old sessions drain and reopen them to replace their in-memory request hooks.
   child and cancelling its task. The role split
   governs tool calls, not operating-system access in a full-access session.
 
-## Scoped project registration (rehearsed, not activated)
+## Existing project conversation on Pi Workflows (routing prerequisite)
+
+The shared route needs no new provider, project override or `piProjects`
+entry. From the installed canonical checkout, this **read-only** plan checks
+an existing registered lead without changing T3, writing a launch record,
+starting Pi or consulting an advisor:
+
+```sh
+node tools/pi/host.mjs plan --shared "$name" "$project" "$thread" "$effort"
+```
+
+`eligible` describes routing only, not permission to switch or publish. The
+existing private seat must reference the canonical project in its registered
+sources or methods. It must have a unique full-access primary and original
+Codex journal, matching completed Astra selection, checked guidance,
+private review and a verified Git checkout. A dedicated registration, project
+disable, missing or ambiguous identity, fork, excluded project or different
+checkout fails closed. No title matching or fallback to Workflows.
+
+Only a selected primary's first launch records a private continuity pin in
+`projects/bindings/<thread hash>` under Pi's data root. It binds the project,
+checkout, effort and instructions; it does not grant access. Session files,
+requests and traces use the project namespace. Reconcile a changed pin;
+never delete it to force a resume. Workers also require the signed parent
+snapshot and matching T3 delegation. They get neither lead-only passages
+nor the lead's history, review or messaging tools. Project leads do not
+receive Workflows' private programme, case or publication tools.
+
+**Do not migrate a project requiring PR delivery yet.** Shared Git controls
+currently expose status only. Verify repository-bound topic commit, push,
+PR creation, review and expected-head merge separately before activation.
+Do not use a direct-main grant or a worker shell to fill that gap.
+
+After those checks and authorization, drain pending work and recheck the
+current selection and latest input. In the **existing thread's composer**
+select **Pi Workflows** → `openai-codex/gpt-6.3-astra` and the same Thinking
+level. Keep permissions unchanged. Send the next genuine message there;
+never create, fork or clear a thread. Follow the continuity checks below.
+To return, drain work again and select the original **Codex** model, effort
+and service tier in that composer. Verify the original native ID on the
+next turn; keep both journals. This does not undo work. No automated switch
+or rollback: the host does not enforce a prior-selection precondition.
+
+## Dedicated project registration (rehearsed, not activated)
 
 From the canonical checkout, supply the checkout basename, exact T3 project
 and lead thread IDs and current Astra effort (`high` or `xhigh`). The plan
@@ -133,9 +176,10 @@ at prompt time, only with a matching strong journal. One execution at a time.
 ### Reversible handoff rehearsal
 
 `python3 -IB tools/pi/test-worktree.py` under `qq-job` checks linked and
-canonical seats with disposable Git branches, synthetic T3 projections and
-an actual Pi journal. It exercises the argument builder, advice binding,
-mail eligibility, scoped history reads and a signed worker without launching
+canonical seats on dedicated and shared routes with disposable Git branches,
+synthetic T3 projections and an actual Pi journal. It exercises launcher
+arguments, advice binding, mail eligibility, scoped history reads, signed
+dispatch, a worker read, server notification and acceptance without launching
 providers. Node denies network, subprocesses and addons. This does **not**
 exercise a host switch, the host's handoff text or a live consultation.
 
@@ -177,9 +221,10 @@ separately verify the architect can publish a branch and handle the PR
 through checks, review and merge under repository rules without owner work.
 Registration does not supply or test that path.
 
-`architectProfile.piProjects[threadId]` in the private workflow registry
-with matching `projectId`, `name` and registered seat enables `review`.
-It calls the existing private Astra high advisor with the seat’s draft
+For dedicated instances, `architectProfile.piProjects[threadId]` in the private
+workflow registry with matching `projectId`, `name` and registered seat enables
+`review`. The shared route uses the existing registration and launch pin.
+The tool calls the existing private Astra high advisor with the seat’s draft
 checks and owner history, even without a Git change. The lead consults
 before each owner reply, question or update, including verbatim changed
 faces and prompts for CGX, checks final edits and decides. Use `finish`

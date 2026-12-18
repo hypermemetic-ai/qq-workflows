@@ -17,7 +17,8 @@ function requireCondition(ok: unknown, message: string): asserts ok {
 }
 
 function requireLive(ctx: ExtensionContext, signal?: AbortSignal) {
-  requireCondition(trustedWorkspace(ctx.cwd) && ctx.sessionManager.getSessionFile(), "Expected an authorized Pi session.");
+  const session = ctx.sessionManager.getSessionFile();
+  requireCondition(session && trustedWorkspace(ctx.cwd, session), "Expected an authorized Pi session.");
   requireCondition(!signal?.aborted, "Control interrupted. Check for prior effects.");
   requireCondition(!ctx.hasPendingMessages(), "Reconcile queued input first.");
 }

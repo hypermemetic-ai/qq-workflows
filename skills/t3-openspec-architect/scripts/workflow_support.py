@@ -287,17 +287,92 @@ def pi_project_env(home, settings, name, project):
     return env
 
 
+WORKFLOWS_PROJECT = 'f222c9ae-9138-4e9e-aed8-ac655b6ee144'
+
+
+def pi_shared_source(home, config, thread, root):
+    """The existing seat must itself reference this checkout. No title or cwd inference."""
+    path = home / 'workflow-support/registry.json'
+    stat = path.stat()
+    profile = config['architectProfile']
+    rules = config.get('seats', {}).get(thread, [])
+    if (path.resolve() != path or stat.st_uid != os.getuid() or stat.st_mode & 0o077 or stat.st_nlink != 1
+            or thread == config['inbox']['threadId'] or thread in profile.get('piProjects', {})
+            or not any(s.get('draftCheck') in (True, 'advisorOnly') for s in rules)
+            or not any(s.get('draftCheck') != 'advisorOnly' for s in rules)
+            or not any(Path(p).is_relative_to(root) and Path(p).resolve() == Path(p)
+                       for rule in rules for p in [rule['path'], *rule.get('methods', [])])):
+        return None
+    git = root / '.git'
+    if root.resolve() != root or git.resolve() != git or not git.is_dir():
+        return None
+    metadata = [config['environmentId'], thread, rules, profile['projectAdvisors']['passages']]
+    for directory in (root, git):
+        st = directory.stat()
+        metadata.extend((str(st.st_dev), str(st.st_ino)))
+    return hashlib.sha256(json.dumps(metadata, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest()
+
+
+def pi_shared_file(home, thread):
+    # Key on the immutable thread, so moving it cannot create a second binding.
+    return home.parent / '.local/share/qq-workflows/pi/projects/bindings' / hashlib.sha256(thread.encode()).hexdigest()
+
+
+def pi_shared_seat(home, project, thread):
+    """A previous launch pins continuity, not permission to launch or change provider."""
+    path = pi_shared_file(home, thread)
+    try:
+        stat = path.stat()
+        if (path.resolve() != path or not path.is_file() or stat.st_uid != os.getuid() or stat.st_mode & 0o077
+                or stat.st_nlink != 1 or stat.st_size > 1024):
+            return None
+        seat = json.loads(path.read_text())
+        config = registry(home)
+        if not re.fullmatch('[a-z][a-z0-9-]{0,47}', seat['name']) or seat['name'] == 'qq-workflows':
+            return None
+        root = home.parent / 'projects' / seat['name']
+        if (seat['projectId'] == project and seat['source'] and
+                seat['source'] == pi_shared_source(home, config, thread, root)):
+            return seat
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+
+
+def pi_shared_env(home, settings, seat):
+    """Route one pinned seat, never install or rewrite a T3 provider or override."""
+    if set(seat) != {'name', 'projectId', 'effort', 'sharedPin', 'source'}:
+        return {}
+    name, project, effort, pin = (seat[k] for k in ('name', 'projectId', 'effort', 'sharedPin'))
+    provider = settings.get('providerInstances', {}).get('piWorkflows', {})
+    override = settings.get('projectSettingsOverrides', {}).get(project, {}).get('providerInstances', {})
+    launcher = home.parent / 'projects/qq-workflows/tools/pi/pi-architect'
+    entries = [dict(name=k, value=v, sensitive=False) for k,v in (
+        ('QQ_PI_EFFORT', 'xhigh'), ('QQ_PI_WORKSPACE', '1'), ('QQ_PI_PROJECT_ID', WORKFLOWS_PROJECT))]
+    legacy = [dict(name='QQ_PI_PRIORITY', value='1', sensitive=False), *entries]
+    if (not seat['source'] or not re.fullmatch('[a-z][a-z0-9-]{0,47}', name) or name == 'qq-workflows'
+            or not project or project == WORKFLOWS_PROJECT or effort not in ('high','xhigh')
+            or not re.fullmatch(r'[a-f0-9]{64}(?:\.[a-f0-9]{64})?', pin)
+            or provider.get('driver') != 'pi' or provider.get('enabled') is not True
+            or provider.get('config') != dict(binaryPath=str(launcher), launchArgs='')
+            or provider.get('environment') not in (entries, legacy)
+            or ('piWorkflows' in override and override['piWorkflows'] != {'enabled': True})):
+        return {}
+    return dict(QQ_PI_PROJECT_NAME=name, QQ_PI_PROJECT_ID=project, QQ_PI_EFFORT=effort,
+                QQ_PI_WORKSPACE='1', QQ_PI_PROJECT_PIN=pin)
+
+
 def pi_project(home, db, thread, row, profile, settings):
     """An explicit seat, not an arbitrary Pi provider or a similarly named checkout."""
-    seat = profile.get('piProjects', {}).get(thread)
+    shared = row[0] == 'piWorkflows'
+    seat = pi_shared_seat(home, row[2], thread) if shared else profile.get('piProjects', {}).get(thread)
     if (not seat or seat.get('projectId') != row[2] or row[2] == 'f222c9ae-9138-4e9e-aed8-ac655b6ee144'
             or not registry(home).get('seats', {}).get(thread)):
         return False
     name = seat.get('name', '')
     root = home.parent / 'projects'
-    env = pi_project_env(home, settings, name, row[2])
+    env = pi_shared_env(home, settings, seat) if shared else pi_project_env(home, settings, name, row[2])
     if (not env or not re.fullmatch('[a-z][a-z0-9-]{0,47}', name) or name == 'qq-workflows'
-            or row[0] != 'piProject-' + name or row[4] != 'openai-codex/gpt-6.3-astra'):
+            or row[0] != ('piWorkflows' if shared else 'piProject-' + name) or row[4] != 'openai-codex/gpt-6.3-astra'):
         return False
     def key(value):
         return hashlib.sha256(value.encode()).hexdigest()
@@ -348,7 +423,7 @@ def architect_binding(home, db, thread, session, profile):
     projects = profile.get("projectAdvisors")
     if projects and (not row[2] or row[2] == projects["scratchProject"] or not row[3]):
         return None, []
-    if (row[0] or '').startswith('piProject-'):
+    if (row[0] or '').startswith('piProject-') or (row[0] == 'piWorkflows' and row[2] != WORKFLOWS_PROJECT):
         if projects and pi_project(home, db, thread, row, profile, settings):
             return 'advice', projects['passages']
         return None, []

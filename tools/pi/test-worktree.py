@@ -27,11 +27,12 @@ def denied(fn, reason):
         raise AssertionError('Expected rejection: ' + reason)
 
 
-def test(home):
+def test(home, shared):
     os.umask(0o077)
     env = os.environ
     env.clear()
     env.update(HOME=str(home), TMPDIR=str(home), PATH='/usr/bin:/bin', PI_OFFLINE='1')
+    home.mkdir()
     os.chdir(home)
     t3 = home/'.t3'
     data, root = t3/'userdata', home/'projects/logic'
@@ -43,7 +44,7 @@ def test(home):
     for folder in [data, t3/'workflow-support', t3/'astra-reply', root/'openspec', tools, scripts, bridge.parent,
                    home/'projects/qq-agents', skill, work/'vendor/openspec/skills/explore']:
         folder.mkdir(parents=True)
-    for file in ['pi-architect','PROJECT.md','project-control.py','test-worktree.mjs', *src.glob('*.ts')]:
+    for file in ['pi-architect','host.mjs','PROJECT.md','project-control.py','test-worktree.mjs', *src.glob('*.ts')]:
         shutil.copy(src/file, tools)
     for file in ('workflow_support.py','astra_reply.py','advisor_reports.py'):
         shutil.copy(src.parents[1]/'skills/t3-openspec-architect/scripts'/file, scripts)
@@ -51,7 +52,11 @@ def test(home):
     (home/'projects/qq-agents/AGENTS.md').write_text('Global fixture')
     (skill/'SKILL.md').write_text('Owner approval')
     (work/'vendor/openspec/skills/explore/SKILL.md').write_text('Canonical skill')
-    bridge.write_text('export default pi => pi.registerTool(globalThis.historyTool)')
+    bridge.write_text("""export default pi => {
+      pi.registerTool(globalThis.historyTool);
+      for(const name of ['pull_request_create','pull_request_merge','request_secret','ci_rerun'])
+        pi.registerTool({name:'mcp__t3-code__'+name,execute(){throw Error('unexpected host call')}});
+    }""")
     (data/'environment-id').write_text('fixture')
     (t3/'astra-reply/advisor.json').write_text(json.dumps(dict(model='gpt-6.3-astra',effort='high')))
 
@@ -70,7 +75,7 @@ def test(home):
     shutil.copy(linked/'.git', copied)
     assert git('rev-parse','--git-common-dir',cwd=copied) == str(root/'.git')
     (linked/'nested').mkdir()
-    (root/'AGENTS.md').write_text('Canonical policy')
+    (root/'AGENTS.md').write_text('Canonical policy\nLead-only guidance')
     (linked/'AGENTS.md').write_text('Untrusted policy')
     (linked/'dirty').write_text('Existing edits')
     def state():
@@ -79,14 +84,21 @@ def test(home):
     assert before[0]=='topic' and 'dirty' in before[1]
 
     pid, tid, codex = [str(uuid4()) for _ in range(3)]
-    lead = 'piProject-logic'
+    if shared:
+        tid = 'mcp:launch:' + sha256(tid.encode()).hexdigest()
+        pid = 'mcp:' + pid
+    lead = 'piWorkflows' if shared else 'piProject-logic'
     seat = dict(name='logic',projectId=pid)
     rule = dict(scope='Policy',path=str(root/'AGENTS.md'),start='Canonical',end='policy',draftCheck=True)
     profile = dict(piProjects={tid:seat},projectAdvisors=dict(scratchProject='scratch',passages=[rule]))
-    registry = dict(environmentId='fixture',inbox=dict(threadId='other'),seats={tid:[rule]},architectProfile=profile)
+    if shared:
+        del profile['piProjects']
+    private = dict(rule, start='Lead-only', end='guidance', seatOnly=True, draftCheck=False)
+    registry = dict(environmentId='fixture',inbox=dict(threadId='other'),seats={tid:[rule,private]},architectProfile=profile)
     def save():
         (t3/'workflow-support/registry.json').write_text(json.dumps(registry))
     save()
+    initial_registry = (t3/'workflow-support/registry.json').read_bytes()
     db = sqlite3.connect(data/'statev2.sqlite',isolation_level=None)
     db.execute('CREATE TABLE projection_projects(project_id,workspace_root,deleted_at,archived_at)')
     db.execute('INSERT INTO projection_projects VALUES (?,?,NULL,NULL)',(pid,str(root)))
@@ -113,12 +125,34 @@ def test(home):
                modelSelection=model,worktreePath=tree))
         return db.execute(f"SELECT json_extract(payload_json,'$.nativeThreadRef.nativeId') FROM {table}provider_threads WHERE provider_thread_id=?",(key,)).fetchone()[0]
     assert select('codex') == codex
+    if shared:
+        old = dict(instanceId='codex', model='gpt-6.3-astra', options=[dict(id='reasoningEffort', value='xhigh')])
+        insert('runs',tid,'original','old','codex','completed',0,dict(modelSelection=old))
     env.update(QQ_PI_PROJECT_ID=pid,QQ_PI_PROJECT_NAME='logic',QQ_PI_WORKSPACE='1',QQ_PI_EFFORT='xhigh')
+    test_settings = data/'settings.json'
+    origin = dict(QQ_PI_PROJECT_ID='f222c9ae-9138-4e9e-aed8-ac655b6ee144',QQ_PI_EFFORT='xhigh',QQ_PI_WORKSPACE='1')
+    if shared:
+        instance = dict(driver='pi',enabled=True,config=dict(binaryPath=str(tools/'pi-architect'),launchArgs=''),
+                        environment=[dict(name=k,value=v,sensitive=False) for k,v in
+                            [('QQ_PI_PRIORITY','1'),('QQ_PI_EFFORT','xhigh'),('QQ_PI_WORKSPACE','1'),
+                             ('QQ_PI_PROJECT_ID',origin['QQ_PI_PROJECT_ID'])]])
+        test_settings.write_text(json.dumps(dict(providerInstances={lead:instance})))
+        initial = test_settings.read_bytes()
     launcher = runpy.run_path(str(tools/'pi-architect'))
     build = launcher['build']
     base = launcher['BASE']/'projects'/sha256(pid.encode()).hexdigest()
     build.__globals__['BASE'] = base  # Namespace normally set by __main__; never exec Pi.
+    receipt = base.parent/'bindings'/sha256(tid.encode()).hexdigest()
     def plan():
+        if shared:
+            response = subprocess.run([node,tools/'host.mjs','plan','--shared','logic',pid,tid,'xhigh'],
+                                      text=True,capture_output=True,timeout=8)
+            if response.returncode:
+                raise ValueError('wrong checkout or provider')
+            result = json.loads(response.stdout)
+            assert result['instanceId'] == lead and result['effort'] == 'xhigh'
+            assert result['eligible'] == (not receipt.exists() or result['pin'] == json.loads(receipt.read_text())['sharedPin'])
+            return result['pin']
         with redirect_stdout(StringIO()) as output:
             launcher['registration'](tid)
         return json.loads(output.getvalue())['pin']
@@ -126,6 +160,8 @@ def test(home):
     assert len(pin)==129
     def install(value):
         env['QQ_PI_PROJECT_PIN'] = value
+        if shared:
+            return
         provider = dict(driver='pi',enabled=False,config=dict(binaryPath=str(tools/'pi-architect'),launchArgs=''),
                         environment=[dict(name=k,value=env[k]) for k in ('QQ_PI_PROJECT_ID','QQ_PI_PROJECT_NAME',
                                      'QQ_PI_WORKSPACE','QQ_PI_EFFORT','QQ_PI_PROJECT_PIN')])
@@ -138,14 +174,68 @@ def test(home):
         os.chdir(cwd)
         for key in ['QQ_PI_REVIEW','QQ_PI_MAIN','QQ_PI_SEAT']:
             env.pop(key,None)
-        args = build(['--mode','rpc',*(['--session',journal] if journal else []),'--extension',str(bridge)])
+        command = ['--mode','rpc',*(['--session',journal] if journal else []),'--extension',str(bridge)]
+        builder = build
+        if shared:
+            env.pop('QQ_PI_PROJECT_NAME',None)
+            env.update(origin)
+            fresh = runpy.run_path(str(tools/'pi-architect'))
+            fresh['shared_route'](command)
+            assert env['QQ_PI_SHARED_SEAT'] == tid and env['QQ_PI_PROJECT_ID'] == pid
+            builder = fresh['build']
+            builder.__globals__['BASE'] = base
+        args = builder(command)
         assert 'Canonical policy' in env['QQ_PI_SEAT'] and 'Untrusted policy' not in env['QQ_PI_SEAT']
+        assert ('Lead-only guidance' in env['QQ_PI_SEAT']) == (not env.get('QQ_PI_REQUEST'))
         assert '--no-context-files' in args and '--no-builtin-tools' in args
         if not env.get('QQ_PI_REQUEST'):
             assert env['QQ_PI_REVIEW']=='1' and str(work/'vendor/openspec/skills') in args
             assert str(base/'sessions'/sha256(tid.encode()).hexdigest()) in args
         return args
     select()
+    if shared:
+        assert plan()==pin and not receipt.exists()
+        for item in registry['seats'][tid]:
+            item['path'] = str(work/'PROJECT.md')
+        save()
+        denied(launch,'missing shared project binding')
+        for item in registry['seats'][tid]:
+            item['path'] = str(root/'AGENTS.md')
+        save()
+        db.execute('INSERT INTO projection_projects VALUES (?, ?, NULL, NULL)', ('ambiguous', str(root)))
+        denied(launch,'ambiguous project identity')
+        db.execute("DELETE FROM projection_projects WHERE project_id='ambiguous'")
+        for mutation in [dict(name='other'),dict(projectId='other'),dict(directMain=True)]:
+            profile['piProjects'] = {tid:dict(seat, **mutation)};save()
+            denied(launch,'missing shared project binding')
+        del profile['piProjects'];save()
+        db.execute(f'INSERT INTO {table}threads SELECT * FROM {table}threads')
+        denied(launch,'unexpected T3 identity')
+        select()
+        db.execute(f"UPDATE {table}provider_threads SET driver='wrong' WHERE provider_thread_id='old'")
+        denied(launch,'expected one original Codex journal')
+        db.execute(f"UPDATE {table}provider_threads SET driver='codex' WHERE provider_thread_id='old'")
+        db.execute(f"UPDATE {table}threads SET payload_json=json_set(payload_json,'$.modelSelection.options[0].value','high')")
+        denied(launch,'unexpected prior model or effort')
+        select()
+        assert not receipt.exists()
+        # Exercise the real Python entry point and its exec handoff without Pi,
+        # a model, credentials, a service, or inherited provider environment.
+        stub = launcher['MODULES']/'.bin/pi'
+        stub.parent.mkdir(parents=True)
+        stub.write_text('#!/usr/bin/python3 -I\nimport json,os,sys\nprint(json.dumps([sys.argv[1:],dict(os.environ)]))')
+        stub.chmod(0o700)
+        launch_env = {k:v for k,v in env.items() if not k.startswith(('QQ_PI_', 'PI_'))}
+        args, actual = json.loads(subprocess.check_output([tools/'pi-architect','--mode','rpc','--extension',bridge],
+                                  env=dict(launch_env, **origin),cwd=linked,timeout=8))
+        assert actual['QQ_PI_PROJECT_ID']==pid and actual['QQ_PI_SHARED_SEAT']==tid
+        assert actual['PI_CODING_AGENT_DIR']==str(base/'routed') and '--no-context-files' in args
+        assert actual['QQ_PI_PROJECT_PIN']==pin and 'QQ_PI_MAIN' not in actual and 'QQ_PI_REQUEST' not in actual
+        launch()
+        assert json.loads(receipt.read_text())['sharedPin']==pin
+        (skill/'SKILL.md').write_text('Changed')
+        denied(launch,'seat or instructions changed')
+        (skill/'SKILL.md').write_text('Owner approval')
     denied(lambda:launch(root),'wrong checkout')
     denied(lambda:launch(sibling),'wrong checkout')
     for other in [str(alias),str(copied),str(foreign),str(linked/'nested'),str(linked)+'/./',str(root)]:
@@ -158,18 +248,26 @@ def test(home):
     canonical = plan()
     assert canonical == pin.split('.')[0] and len(canonical)==64
     denied(lambda:launch(root),'seat or instructions changed')
-    install(canonical)
-    launch(root)
-    assert 'QQ_PI_MAIN' not in env
-    seat.update(directMain=True,mainOrigin='fixture')
-    save()
-    denied(plan,'status-only')
-    launch(root)
-    assert env['QQ_PI_MAIN']
-    select()
-    install(pin)
-    denied(launch,'status-only')
-    seat.pop('directMain');seat.pop('mainOrigin');save()
+    if shared:
+        # A separate synthetic first launch at the canonical checkout.
+        saved = receipt.read_bytes(); receipt.unlink()
+        launch(root)
+        assert json.loads(receipt.read_text())['sharedPin']==canonical and 'QQ_PI_MAIN' not in env
+        receipt.write_bytes(saved)
+        select()
+    else:
+        install(canonical)
+        launch(root)
+        assert 'QQ_PI_MAIN' not in env
+        seat.update(directMain=True,mainOrigin='fixture')
+        save()
+        denied(plan,'status-only')
+        launch(root)
+        assert env['QQ_PI_MAIN']
+        select()
+        install(pin)
+        denied(launch,'status-only')
+        seat.pop('directMain');seat.pop('mainOrigin');save()
     assert plan()==pin
     launch()
     assert 'QQ_PI_MAIN' not in env
@@ -186,10 +284,10 @@ def test(home):
     insert('run_attempts',tid,'run','new',lead,'running','attempt',dict(nativeThreadId=journal))
     control = runpy.run_path(str(tools/'project-control.py'))
     live = control['live']
-    assert live()==(seat,['run','attempt'])
+    assert live()==(json.loads(receipt.read_text()) if shared else seat,['run','attempt'])
     settings = data/'settings.json'
     original = settings.read_text()
-    for kind in ('removed','moved','shared'):
+    for kind in (() if shared else ('removed','moved','shared')):
         cfg = json.loads(original)
         switches = cfg['projectSettingsOverrides']
         if kind != 'removed':
@@ -200,6 +298,17 @@ def test(home):
         denied(live,'Wrong project lead')
         assert not control['advisor'].CaseReporter.for_parent(t3,tid)
         settings.write_text(original)
+    if shared:
+        assert test_settings.read_bytes() == initial
+        for kind in ['disabled','revoked','launcher']:
+            cfg = json.loads(original)
+            if kind == 'disabled': cfg['providerInstances'][lead]['enabled'] = False
+            if kind == 'revoked': cfg['projectSettingsOverrides']={pid:dict(providerInstances={lead:dict(enabled=False)})}
+            if kind == 'launcher': cfg['providerInstances'][lead]['config']['binaryPath'] += '.other'
+            settings.write_text(json.dumps(cfg))
+            denied(live,'Wrong project lead')
+            assert not control['advisor'].CaseReporter.for_parent(t3,tid)
+            settings.write_text(original)
     env['QQ_PI_PROJECT_PIN'] = canonical
     denied(live,'Wrong project lead')
     env['QQ_PI_PROJECT_PIN'] = pin
@@ -212,6 +321,9 @@ def test(home):
     assert select('codex')==codex
     denied(live,'No registered project lead')
     assert select()==journal
+    if shared:
+        denied(launch,'wrong shared journal')
+        denied(lambda:launch(journal=str(root/'AGENTS.md')),'wrong session location')
     launch(journal=journal)
     sdk('resume')
     assert Path(journal).read_bytes().startswith(snapshot)
@@ -223,6 +335,19 @@ def test(home):
     select()
     launch()
     assert env['QQ_PI_REQUEST'] and 'QQ_PI_MAIN' not in env and 'QQ_PI_REVIEW' not in env
+    if shared:
+        snapshot_file = base/'requests'/env['QQ_PI_REQUEST']/'snapshot'
+        db.execute(f"UPDATE {table}threads SET payload_json=json_set(payload_json,'$.forkedFrom.nodeId','wrong') WHERE thread_id='child'")
+        denied(launch,'wrong shared child')
+        db.execute(f"UPDATE {table}threads SET payload_json=json_set(payload_json,'$.forkedFrom.nodeId',(SELECT subagent_id FROM {table}subagents)) WHERE thread_id='child'")
+        saved_snapshot = snapshot_file.read_bytes()
+        snapshot_file.write_bytes(saved_snapshot+b' ')
+        denied(launch,'invalid project snapshot')
+        snapshot_file.write_bytes(saved_snapshot)
+        db.execute(f'INSERT INTO {table}subagents SELECT * FROM {table}subagents')
+        denied(launch,'wrong shared child')
+        assert test_settings.read_bytes()==initial
+        assert (t3/'workflow-support/registry.json').read_bytes()==initial_registry
     env['T3CODE_THREAD_ID']=tid
     launch(journal=journal)
     marker = linked/'.git'
@@ -231,15 +356,16 @@ def test(home):
     assert plan()!=pin
     denied(live,'No registered project lead')
     sdk('stale')
-    denied(launch,'seat or instructions changed')
+    denied(lambda:launch(journal=journal),'seat or instructions changed')
     assert before==state()
     db.close()
-    print('Synthetic Codex → Pi → Codex → Pi: original ID, resumed Pi journal, advisor binding, dirty marker and branch retained; replaced checkout refused.')
+    print(lead, 'synthetic Codex → Pi → Codex → Pi: original ID, resumed Pi journal, advisor binding, dirty marker and branch retained; replaced checkout refused.')
 
 
 node = shutil.which('node')
 with tempfile.TemporaryDirectory(dir=os.environ['QQ_JOB_TMP']) as directory:
     try:
-        test(Path(directory).resolve())
+        for shared in (False,True):
+            test(Path(directory).resolve()/('shared' if shared else 'dedicated'),shared)
     finally:
         os.chdir(src)
