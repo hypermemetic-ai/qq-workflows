@@ -297,8 +297,8 @@ def restart(*, drained=False):
     launch()
 
 
-if sys.argv[1:] in (['--route'], ['--project']):
-    probe = runpy.run_path(str(src/'project.py'))['Probe']() if sys.argv[1] == '--project' else None
+if sys.argv[1:] in (['--route'], ['--project'], ['--project-host']):
+    probe = runpy.run_path(str(src/'project.py'))['Probe']() if sys.argv[1] != '--route' else None
     runpy.run_path(str(src/'route.py'))['test'](sys.modules[__name__], probe)
     sys.exit(0)
 

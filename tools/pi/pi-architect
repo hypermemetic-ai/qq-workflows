@@ -37,30 +37,118 @@ def checked(*cmd):
         raise SystemExit("Pi Workflows: cannot verify local project or session.") from None
 
 
-def project_guidance(seat, lead):
+def project_skills():
+    paths = [HOME / '.codex/skills/owner-approval']
+    if (ROOT / 'openspec').is_dir():
+        paths.append(HERE.parents[1] / 'vendor/openspec/skills')
+    return paths
+
+
+def trusted_source(path):
+    file = Path(path).expanduser()
+    target = file.resolve(strict=True)
+    roots = (ROOT, T3 / 'workflow-support', HOME / 'projects/qq-agents', HERE.parents[1],
+             HOME / '.codex/skills/owner-approval')
+    require(file.is_absolute() and any(target.is_relative_to(p) for p in roots)
+            and target.is_file() and target.stat().st_uid == os.getuid() and not target.stat().st_mode & 0o002,
+            'untrusted project source.')
+    return target
+
+
+def project_guidance(seat, lead, *, planning=False):
     # Reuse the registered passages and method pins. Never invoke lifecycle
     # hooks (which may consult other threads, send mail or record delivery).
     support = runpy.run_path(str(HERE.parents[1] / 'skills/t3-openspec-architect/scripts/workflow_support.py'))
+    trusted_source(T3 / 'workflow-support/registry.json')
     cfg = support['registry'](T3)
     profile = cfg['architectProfile']
     project = os.environ['QQ_PI_PROJECT_ID']
     require(project not in profile.get('excludedProjects', []) and
             project != profile.get('projectAdvisors', {}).get('scratchProject') and cfg['seats'].get(seat),
             'expected an enrolled project architect.')
-    parts = [support['passage'](s) for s in cfg['seats'][seat]
-             if s.get('draftCheck') != 'advisorOnly' and (lead or not s.get('seatOnly'))]
     controls = profile.get('piProjects', {}).get(seat)
-    if controls:
-        require(controls['projectId'] == project and controls['name'] == NAME
-                and profile.get('projectAdvisors', {}).get('passages'), 'wrong Pi seat registration.')
-        if lead:
-            os.environ['QQ_PI_REVIEW'] = '1'
-            pin = support['direct_main_pin'](seat, controls)
-            if pin:
-                os.environ['QQ_PI_MAIN'] = pin
-    # Consumed by the extension, not a command line or an inherited prompt.
+    advisors = profile['projectAdvisors']['passages']
+    require(advisors and ((controls is None and planning) or (controls and
+            controls['projectId'] == project and controls['name'] == NAME)), 'wrong Pi seat registration.')
+    sources = cfg['seats'][seat]
+    for source in sources + advisors:
+        for path in [source['path'], *source.get('methods', [])]:
+            trusted_source(path)
+    require(any(s.get('draftCheck') is True or s.get('draftCheck') == 'advisorOnly' for s in sources),
+            'missing project draft check.')
+    passages = [support['passage'](s) for s in sources]
+    parts = [text for s, text in zip(sources, passages)
+             if s.get('draftCheck') != 'advisorOnly' and (lead or not s.get('seatOnly'))]
     require(not lead or parts, 'missing project instructions.')
+    # One opaque pin binds the seat without putting its ID or prose in T3's
+    # machine-visible provider entry. Recompute on every launch, including children.
+    files = [HOME / 'projects/qq-agents/AGENTS.md', HERE / 'PROJECT.md']
+    for path in project_skills():
+        skills = sorted(path.glob('*/SKILL.md')) if path.name == 'skills' else [path / 'SKILL.md']
+        require(skills, 'missing project skills.')
+        files.extend(skills)
+    inputs = [cfg['environmentId'], NAME, project, seat, os.environ['QQ_PI_EFFORT'], sources, passages,
+              [support['passage'](s) for s in advisors],
+              [(str(trusted_source(f)), sha256(f.read_bytes()).hexdigest()) for f in files]]
+    digest = sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
+    if planning:
+        require(not controls or not (controls.get('directMain') or controls.get('mainOrigin')),
+                'registration requires a status-only seat.')
+        advisor = runpy.run_path(str(HERE.parents[1] / 'skills/t3-openspec-architect/scripts/astra_reply.py'))
+        require(advisor['local_object'](T3 / 'astra-reply/advisor.json') == advisor['ASTRA'],
+                'missing project advice route.')
+        return dict(pin=digest, enrolled=controls is not None)
+    settings = json.loads((T3 / 'userdata/settings.json').read_text(encoding='utf-8-sig'))
+    binding = support['pi_project_env'](T3, settings, NAME, project)
+    require(binding and all(os.environ.get(k) == v for k, v in binding.items())
+            and binding['QQ_PI_PROJECT_PIN'] == digest, 'project seat or instructions changed.')
+    if lead:
+        os.environ['QQ_PI_REVIEW'] = '1'
+        pin = support['direct_main_pin'](seat, controls)
+        if pin:
+            os.environ['QQ_PI_MAIN'] = pin
+    # Consumed by the extension, not a command line or an inherited prompt.
     os.environ['QQ_PI_SEAT'] = '\n\n'.join(parts)
+
+
+def registration(seat):
+    # Offline preflight for host.mjs. Never start Pi, open a T3 session, or
+    # consult login storage. A T3 title or checkout name is not a seat.
+    require(NAME and HERE == HOME / 'projects/qq-workflows/tools/pi' and
+            ROOT.resolve() == ROOT and (ROOT / '.git').is_dir() and
+            (ROOT / '.git').resolve() == ROOT / '.git' and
+            checked('git', '-C', str(ROOT), 'rev-parse', '--path-format=absolute', '--git-common-dir') == str(ROOT / '.git'),
+            'expected canonical checkouts.')
+    project = os.environ['QQ_PI_PROJECT_ID']
+    effort = os.environ['QQ_PI_EFFORT']
+    with closing(sqlite3.connect((T3 / 'userdata/statev2.sqlite').as_uri() + '?mode=ro', uri=True, timeout=1)) as db:
+        rows = db.execute('''SELECT t.provider_instance_id, json_extract(t.payload_json,'$.modelSelection')
+            FROM orchestration_v2_projection_threads t JOIN projection_projects p ON p.project_id=t.project_id
+            WHERE t.thread_id=? AND t.project_id=? AND p.workspace_root=?
+              AND t.deleted_at IS NULL AND t.archived_at IS NULL AND p.deleted_at IS NULL AND p.archived_at IS NULL
+              AND t.runtime_mode='full-access' AND json_extract(t.payload_json,'$.id')=t.thread_id
+              AND json_extract(t.payload_json,'$.projectId')=t.project_id
+              AND json_extract(t.payload_json,'$.worktreePath') IS NULL
+              AND json_extract(t.payload_json,'$.settledAt') IS NULL
+              AND json_extract(t.payload_json,'$.lineage.relationshipToParent') IS NULL
+              AND json_extract(t.payload_json,'$.delegatedFrom') IS NULL
+              AND json_extract(t.payload_json,'$.forkedFrom') IS NULL
+              AND NOT EXISTS (SELECT 1 FROM orchestration_v2_projection_subagents WHERE child_thread_id=t.thread_id)
+            LIMIT 2''', (seat, project, str(ROOT))).fetchall()
+        bound = db.execute('''SELECT 1 FROM orchestration_v2_projection_threads WHERE provider_instance_id=?
+            UNION ALL SELECT 1 FROM orchestration_v2_projection_provider_threads WHERE provider_instance_id=?
+            LIMIT 1''', (INSTANCE, INSTANCE)).fetchone() is not None
+    require(len(rows) == 1, 'wrong project or seat.')
+    instance, selection = rows[0][0], json.loads(rows[0][1])
+    option = 'thinking' if instance == INSTANCE else 'reasoningEffort'
+    def selected(key):
+        return [i['value'] for i in selection['options'] if i['id'] == key]
+    require(instance in ('codex', INSTANCE) and selection['instanceId'] == instance and
+            selection['model'] == (PROVIDER + '/' + MODEL if instance == INSTANCE else MODEL) and
+            effort in ('high', 'xhigh') and selected(option) == [effort] and
+            selected('serviceTier') in ([], ['default']),
+            'unexpected provider, model or effort.')
+    print(json.dumps(dict(project_guidance(seat, True, planning=True), referenced=bound)))
 
 
 def verify_session(extension):
@@ -196,10 +284,7 @@ def build(args):
         # --no-approve. Only the registered passages may supply project policy.
         common.extend(['--no-approve', '--no-context-files'])
         if lead:
-            skills = [HOME / '.codex/skills/owner-approval']
-            if (ROOT / 'openspec').is_dir():
-                skills.append(HERE.parents[1] / 'vendor/openspec/skills')
-            for path in skills:
+            for path in project_skills():
                 require(path.is_dir(), 'missing project skills.')
                 common.extend(['--skill', str(path)])
     for guidance in (HOME / "projects/qq-agents/AGENTS.md", HERE / ('PROJECT.md' if NAME else 'PROFILE.md')):
@@ -234,6 +319,12 @@ if __name__ == "__main__":
                 and T3 == HOME / '.t3' and project and project != 'f222c9ae-9138-4e9e-aed8-ac655b6ee144',
                 'invalid project binding.')
         BASE = BASE / 'projects' / sha256(project.encode()).hexdigest()
+    if len(sys.argv) == 3 and sys.argv[1] == '--project-plan':
+        try:
+            registration(sys.argv[2])
+        except (KeyError, OSError, ValueError, TypeError, AttributeError, sqlite3.Error):
+            raise SystemExit('Pi: project registration sources unavailable.') from None
+        sys.exit(0)
     profile = BASE / "routed"
     auth = profile / "auth.json"
     require(profile.resolve() == profile and not (profile / "models.json").exists()

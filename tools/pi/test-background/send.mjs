@@ -8,6 +8,10 @@ if (
   JSON.parse(readFileSync(base + "/.t3/userdata/server-runtime.json")).port !== Number(process.argv[3])
 )
   throw Error("Expected disposable server");
+// Exercise T3's native override and unconditional deletion only on the
+// disposable host. Never offer those racy mutations through host.mjs.
+const fixture = process.argv[5];
+const settings = ['--reserve','--competing','--unregister'].includes(fixture);
 const auth = JSON.parse(
   execFileSync(process.argv[2], [
     "auth",
@@ -15,8 +19,7 @@ const auth = JSON.parse(
     "issue",
     "--scope",
     "orchestration:read",
-    "--scope",
-    "orchestration:operate",
+    ...(settings ? ['--scope','settings:write','--scope','providers:manage'] : ['--scope','orchestration:operate']),
     "--ttl",
     "2m",
     "--label",
@@ -37,9 +40,16 @@ s.onopen = () =>
     JSON.stringify({
       _tag: "Request",
       id: "1",
-      tag: "orchestration.dispatchCommand",
+      tag: settings ? 'server.updateSettings' : 'orchestration.dispatchCommand',
       headers: [],
-      payload: process.argv[5] === "--project-fixture"
+      payload: fixture === '--reserve' || fixture === '--competing'
+        ? {patch:{projectSettingsOverrides:{[process.argv[6]]:{
+            ...(fixture === '--competing' ? {threadTitleInstructions:'Intervening edit'} : {}),
+            providerInstances:{'piProject-cgx':{enabled:fixture === '--reserve'},pi:{enabled:false}}
+          }}}}
+        : fixture === '--unregister'
+        ? {patch:{},providerInstanceMutation:{operation:'remove',instanceId:'piProject-cgx'}}
+        : process.argv[5] === "--project-fixture"
         ? { type: "thread.create", createdBy:"user", creationSource:"web", commandId: crypto.randomUUID(),
             threadId:process.argv[4], projectId:process.argv[6], title:"Project fixture", branch:null, worktreePath:null,
             runtimeMode:"full-access", interactionMode:"default", modelSelection:projectModel('codex',process.argv[7]) }
