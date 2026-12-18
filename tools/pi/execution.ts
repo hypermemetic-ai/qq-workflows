@@ -289,9 +289,14 @@ export function guardedBash(pi: ExtensionAPI, investigate = () => false) {
     execute:(id,args,signal,update) => bash.execute(id,args,signal,update)});
 }
 
+export const findingRule = (limit: number) =>
+  "\nLead with the decisive observation and its source. Say what it means for the requested result, including any limits and what's still needed. " +
+  "If a check failed, say what changed and what rerunning that check showed, or what's unresolved or unknown. " +
+  `Unrelated success doesn't count. Keep the report under ${limit} characters.`;
+
 export function summary(text: string, errors: number, path: string, last: string, limit = 2400, failures?: string[]) {
   const detail = failures?.length ? ` (${failures.join(", ")}${errors > failures.length ? ", …" : ""})` : "";
-  const caveat = errors ? `\nEarlier tool failures before the last check: ${errors}${detail}. Reconcile these with the finding before relying on it.` : "";
+  const caveat = errors ? `\nEarlier tool failures: ${errors}${detail}. Only a passing rerun shows a failed check recovered.` : "";
   const footer = `${caveat}\nTrace execution/${basename(path)}#${last}`;
   if (text.length + footer.length <= limit) return text + footer;
   const marker = "… [truncated; full answer in trace]";
@@ -383,8 +388,9 @@ export default function execution(pi: ExtensionAPI, primary: readonly string[] =
         initialState: {
           model, thinkingLevel: effort, messages: history, tools,
           systemPrompt: ctx.getSystemPrompt() + directionRule + "\nThis is the execution part of the current turn. " +
-            "Use only the tools here, within existing approvals. Verify the outcome. Return a concise conclusion, evidence pointers and limits under 2400 characters. " +
-            (workspace ? "Bash runs inside qq-job automatically. Do not nest it." : "Only these evidence paths are authorized: " + JSON.stringify(files))
+            "Use only the tools here, within existing approvals. Verify the outcome. " +
+            (workspace ? "Bash runs inside qq-job automatically. Do not nest it." : "Only these evidence paths are authorized: " + JSON.stringify(files)) +
+            findingRule(2400)
         },
         streamFn: (m, context, options) => ctx.modelRegistry.streamSimple(m, context, options),
         onPayload: familyPayload, sessionId: refs.worker, toolExecution: "sequential",
