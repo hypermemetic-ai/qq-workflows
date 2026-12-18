@@ -54,8 +54,7 @@ def wave(h, order):
         return set(h.home.parent.glob('probe.*/**/ready-*'))
 
     old = ready()
-    parent = json.loads(h.run(h.binary, 'thread', 'start', '.', initial, '--provider', 'piWorkflows',
-                              '--model', 'openai-codex/gpt-6.3-astra', '--json'))['threadId']
+    parent = h.owner_thread(initial)
 
     def send(message):
         h.run(h.node, h.src/'send.mjs', h.binary, str(h.port), parent, message)

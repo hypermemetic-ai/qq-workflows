@@ -9,8 +9,7 @@ def test(h):
     stagger, race = mode in ('stagger','native'), mode in ('race','race-native')
     names = 'ABCDE' if stagger or race or mode == 'close' else 'AB'
     first = ('PART-ABCDE ' if race else 'PART-A ') + 'a' * (8000 if stagger else 32 if mode == 'tiny' else 12000)
-    parent = json.loads(h.run(h.binary, 'thread', 'start', '.', first,
-                             '--provider', 'piWorkflows', '--model', 'openai-codex/gpt-6.3-astra', '--json'))['threadId']
+    parent = h.owner_thread(first)
 
     def send(message):
         h.run(h.node, h.src/'send.mjs', h.binary, str(h.port), parent, message)

@@ -6,8 +6,7 @@ import subprocess
 
 
 def test(h):
-    parent = json.loads(h.run(h.binary, 'thread', 'start', '.', 'BEGIN-CANARY:parallel',
-                             '--provider', 'piWorkflows', '--model', 'openai-codex/gpt-6.3-astra', '--json'))['threadId']
+    parent = h.owner_thread('BEGIN-CANARY:parallel')
     def send(message):
         h.run(h.node, h.src/'send.mjs', h.binary, str(h.port), parent, message)
 

@@ -38,11 +38,11 @@ const reply = (body: string, details: unknown) => ({ content: [text(body)], deta
 // RPC omits authorship. While running, the host knows the opener but not
 // yet its native turn ID. For an input already on disk at startup (including
 // legacy, unmarked restarts), require the exact completed turn binding.
-function ordinaryOpener(ctx: ExtensionContext, previous?: string) {
+function projectedInputs(ctx: ExtensionContext, previous?: string) {
   const home = process.env.T3CODE_HOME || join(homedir(), ".t3");
   const db = new DatabaseSync(join(home, "userdata/statev2.sqlite"), { readOnly: true });
   try {
-    const match = previous ? `r.status='completed' AND json_extract(m.payload_json,'$.createdBy')='user'
+    const match = previous ? `r.status='completed' AND m.message_id=json_extract(r.payload_json,'$.userMessageId')
       AND EXISTS (SELECT 1 FROM orchestration_v2_projection_provider_turns v
         WHERE v.run_attempt_id=json_extract(r.payload_json,'$.activeAttemptId')
           AND +v.thread_id=r.thread_id AND v.provider_thread_id=p.provider_thread_id
@@ -50,16 +50,21 @@ function ordinaryOpener(ctx: ExtensionContext, previous?: string) {
           AND json_extract(v.payload_json,'$.nativeThreadRef.strength')='strong'
           AND json_extract(v.payload_json,'$.nativeTurnRef.strength')='strong'
           AND json_extract(v.payload_json,'$.nativeTurnRef.nativeId')=?
-          AND NOT coalesce(json_extract(v.payload_json,'$.promptDropped'),0))` : "r.status='running'";
-    return db.prepare(`SELECT 1 FROM orchestration_v2_projection_runs r
+          AND NOT coalesce(json_extract(v.payload_json,'$.promptDropped'),0))` :
+      "r.status='running' AND m.node_id=json_extract(r.payload_json,'$.rootNodeId')";
+    return db.prepare(`SELECT m.message_id AS id, m.message_id=json_extract(r.payload_json,'$.userMessageId') AS opener,
+        json_extract(m.payload_json,'$.createdBy')='user' AND json_extract(m.payload_json,'$.creationSource') IN ('web','mobile')
+          AND json_extract(m.payload_json,'$.scheduledTaskId') IS NULL
+          AND (m.message_id<>json_extract(r.payload_json,'$.userMessageId')
+               OR json_extract(r.payload_json,'$.restartContinuationOfRunId') IS NULL) AS owner
+      FROM orchestration_v2_projection_runs r
       CROSS JOIN orchestration_v2_projection_provider_threads p ON p.thread_id=r.thread_id AND p.provider_thread_id=r.provider_thread_id
       CROSS JOIN orchestration_v2_projection_messages m ON m.thread_id=r.thread_id AND m.run_id=r.run_id
-        AND m.message_id=json_extract(r.payload_json,'$.userMessageId') AND m.role='user'
+        AND m.role='user'
       WHERE r.thread_id=? AND r.provider_instance_id=?
         AND json_extract(p.payload_json,'$.nativeThreadRef.nativeId')=?
-        AND json_extract(r.payload_json,'$.restartContinuationOfRunId') IS NULL
-        AND json_extract(m.payload_json,'$.creationSource') <> 'server' AND ${match} LIMIT 2`)
-      .all(thread(), instance, ctx.sessionManager.getSessionFile()!, ...(previous ? [previous] : [])).length === 1;
+        AND ${match}`)
+      .all(thread(), instance, ctx.sessionManager.getSessionFile()!, ...(previous ? [previous] : []));
   } finally {
     db.close();
   }
@@ -234,20 +239,50 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
       nested.delete(call);
     }
   }
-  let opener = false;
+  // T3 commits each prompt before sending the RPC. Attribute it on arrival:
+  // queued steers skip before_agent_start and can all be visible by message_end.
+  // Never guess an order from text, timestamps or mutable display ordinals.
+  let seenInputs = new Set<string>();
+  let ownerQueue: { owner: boolean; queued: boolean }[] | undefined = [];
+  pi.on("input", (e, ctx) => {
+    if (ctx.mode !== "rpc") return;
+    // Stop can drop a queued steer without emitting its message. Never
+    // transfer that decision to a later prompt if the queues diverged.
+    if (e.streamingBehavior && ownerQueue?.at(-1)?.queued && !ctx.hasPendingMessages()) ownerQueue = undefined;
+    let owner = false;
+    try {
+      const rows = projectedInputs(ctx);
+      const openers = rows.filter(r => r.opener);
+      if (openers.length === 1 && e.source === "rpc") {
+        const id = String(openers[0].id);
+        if (!seenInputs.has(id) && !e.streamingBehavior && rows.length === 1) {
+          // A rejected preflight may have had no message_end or agent_settled.
+          ownerQueue = [];
+          seenInputs = new Set([id]);
+          owner = !!openers[0].owner;
+        } else if (seenInputs.has(id)) {
+          const fresh = rows.filter(r => !seenInputs.has(String(r.id)));
+          if (fresh.length === 1) {
+            seenInputs.add(String(fresh[0].id));
+            owner = !!fresh[0].owner;
+          }
+        }
+      }
+    } catch { /* Missing provenance is a hold. */ }
+    ownerQueue?.push({owner, queued: !!e.streamingBehavior});
+  });
+  pi.on("agent_settled", () => { ownerQueue = []; });
   pi.on("message_end", ({ message: m }, ctx) => {
     if (m.role === "toolResult" && isExecutionControl(m.toolName)) {
       const { nestedCalls, ...compact } = m;
       return { message: compact };
     }
     if (m.role !== "user") return;
-    const checkOpener = opener;
-    opener = false;
+    const owner = ctx.mode !== "rpc" || ownerQueue?.shift()?.owner;
     const body =
       typeof m.content === "string" ? m.content : m.content.map((c) => (c.type === "text" ? c.text : "")).join("");
     if (!body.startsWith("Delegated task node:delegated-task:")) {
-      if (!checkOpener) return;
-      try { if (ordinaryOpener(ctx)) return; } catch { /* Missing provenance is a hold. */ }
+      if (owner) return;
       return { message: { ...m, qqOwnerHold: true } };
     }
     // T3's wake is the only delivery path. Never use its free text or an
@@ -288,7 +323,6 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
   let sharedSystem: string | undefined;
   pi.on("before_agent_start", (e, ctx) => {
     sharedSystem = e.systemPrompt;
-    opener = ctx.mode === "rpc" && e.messageType === "user";
     const jobs = pending(ctx);
     if (!jobs.size) return;
     for (const job of jobs.values()) revokeIfStopped(ctx, job);
@@ -339,8 +373,10 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
     requireOk(jobs.size < 5 || (jobs.size === 5 && inspection === "review"),
       "Five outstanding checks; only one additional reviewer is allowed.");
     const { refs, history, raw } = project(ctx, call, reporting ? report : operation, inspection);
-    if (refs.owner === priorOwner)
-      requireOk(ordinaryOpener(ctx, priorOwner), "Unverified prior input. Reconcile in a fresh turn.");
+    if (refs.owner === priorOwner) {
+      const prior = projectedInputs(ctx, priorOwner);
+      requireOk(prior.length === 1 && prior[0].owner, "Unverified prior input. Reconcile in a fresh turn.");
+    }
     const { title, prompt, outcome } = reporting
       ? { title: "Report a workflow issue", prompt: "Check the evidence and file one private workflow report if supported.", outcome: input.issue }
       : assignment(input, raw);

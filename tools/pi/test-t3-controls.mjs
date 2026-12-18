@@ -220,33 +220,93 @@ async function testOwnerCuts({open,tool,text,set,base}) {
   db.exec(`CREATE TABLE orchestration_v2_projection_runs(thread_id,provider_thread_id,provider_instance_id,run_id,status,payload_json);
     CREATE TABLE orchestration_v2_projection_provider_threads(thread_id,provider_thread_id,payload_json);
     CREATE TABLE orchestration_v2_projection_provider_turns(thread_id,provider_thread_id,run_attempt_id,payload_json);
-    CREATE TABLE orchestration_v2_projection_messages(thread_id,run_id,message_id,role,payload_json);`);
+    CREATE TABLE orchestration_v2_projection_messages(thread_id,run_id,message_id,role,node_id,payload_json);`);
   db.prepare("INSERT INTO orchestration_v2_projection_provider_threads VALUES ('test-thread','pi',?)")
     .run(JSON.stringify({nativeThreadRef:{nativeId:manager.getSessionFile()}}));
   const phrase = "Continue where you left off.";
-  for (const [source,restart] of [["server","prior"],["web",null]]) {
+  const record = (id,createdBy,creationSource,root="root") =>
+    db.prepare("INSERT INTO orchestration_v2_projection_messages VALUES ('test-thread','run',?,'user',?,?)")
+      .run(id,root,JSON.stringify({createdBy,creationSource,text:phrase}));
+  const start = (actor,source,restart=null) => {
     db.exec("DELETE FROM orchestration_v2_projection_runs; DELETE FROM orchestration_v2_projection_messages;");
     db.prepare("INSERT INTO orchestration_v2_projection_runs VALUES ('test-thread','pi','piWorkflows','run','running',?)")
-      .run(JSON.stringify({userMessageId:"msg",restartContinuationOfRunId:restart,activeAttemptId:"attempt"}));
-    db.prepare("INSERT INTO orchestration_v2_projection_messages VALUES ('test-thread','run','msg','user',?)")
-      .run(JSON.stringify({creationSource:source,createdBy:restart ? "agent" : "user"}));
-    const rpc = await open(manager,null,false,true);
-    await rpc.bindExtensions({mode:"rpc"});
-    await rpc.prompt(phrase,{source:"rpc"});
-    rpc.dispose();
-    manager = SessionManager.open(manager.getSessionFile());
-    const input = manager.getBranch().findLast(e=>e.message?.role==="user");
+      .run(JSON.stringify({userMessageId:"msg",rootNodeId:"root",restartContinuationOfRunId:restart,activeAttemptId:"attempt"}));
+    record("msg",actor,source);
+  };
+  const checkOwner = (input,valid) => {
     assert.deepEqual(input.message.content,[text(phrase)]);
     for (const cut of [false,true]) {
       if (cut) manager.appendCompaction("Restart",null,42);
       const point = manager.getLeafId();
       for (const name of ["execute","report_issue"]) {
-        if (restart) assert.throws(()=>dispatch(name),/No current owner/);
+        if (!valid) assert.throws(()=>dispatch(name),/No current owner/);
         else assert.equal(dispatch(name).refs.owner,input.id);
         manager.branch(point);
       }
     }
+  };
+  for (const [actor,source,restart,valid] of [["agent","server","prior",false], ["agent","mcp",null,false],
+    ["agent","web",null,false], ["user","mcp",null,false], ["user","mobile",null,true], ["user","web",null,true]]) {
+    start(actor,source,restart);
+    const rpc = await open(manager,null,false,true);
+    await rpc.bindExtensions({mode:"rpc"});
+    await rpc.prompt(phrase,{source:"rpc"});
+    rpc.dispose();
+    manager = SessionManager.open(manager.getSessionFile());
+    checkOwner(manager.getBranch().findLast(e=>e.message?.role==="user"),valid);
   }
+  // All steers arrive before Pi consumes the first. The bytes are identical;
+  // host authorship, not the last row or the opener, decides for each one.
+  start("user","web");
+  const busy = await open(manager,null,false,true);
+  await busy.bindExtensions({mode:"rpc"});
+  let injected = false;
+  set(async () => {
+    if (!injected) {
+      injected = true;
+      const steer = () => busy.prompt(phrase,{source:"rpc",streamingBehavior:"steer"});
+      record("old","user","mobile","superseded");
+      record("peer","agent","mcp"); await steer();
+      record("person","user","mobile"); await steer();
+      record("other","agent","mcp"); await steer();
+      record("again","user","web"); await steer();
+      await steer(); // No new host message; cannot borrow the last user's row.
+      record("race","user","web"); record("race2","agent","mcp"); await steer();
+    }
+    return text("Processed");
+  });
+  const point = manager.getLeafId();
+  await busy.prompt(phrase,{source:"rpc"});
+  busy.dispose();
+  manager = SessionManager.open(manager.getSessionFile());
+  const branch = manager.getBranch();
+  const steers = branch.slice(branch.findIndex(e=>e.id===point)+1).filter(e=>e.message?.role==="user");
+  const expected = [true,false,true,false,true,false,false];
+  assert.equal(steers.length,expected.length);
+  for (const [i,input] of steers.entries()) {
+    manager.branch(input.id);
+    checkOwner(input,expected[i]);
+  }
+  // An unread owner steer removed by Stop cannot lend its authority to a peer.
+  start("user","web");
+  const stopped = await open(manager,null,false,true);
+  await stopped.bindExtensions({mode:"rpc"});
+  injected = false;
+  set(async () => {
+    if (!injected) {
+      injected = true;
+      record("dropped","user","mobile");
+      await stopped.prompt(phrase,{source:"rpc",streamingBehavior:"steer"});
+      stopped.clearQueue();
+      record("replacement","agent","mcp");
+      await stopped.prompt(phrase,{source:"rpc",streamingBehavior:"steer"});
+    }
+    return text("Stopped");
+  });
+  await stopped.prompt(phrase,{source:"rpc"});
+  stopped.dispose();
+  checkOwner(manager.getBranch().findLast(e=>e.message?.role==="user"),false);
+  start("user","web");
   // A legacy journal can have an unmarked restart prompt. Even a matching
   // native ID cannot turn a server-authored opener into owner evidence.
   db.exec(`UPDATE orchestration_v2_projection_runs SET status='completed';
@@ -269,7 +329,7 @@ async function testOwnerCuts({open,tool,text,set,base}) {
   append({role:"user",content:"Foreign input"});
   manager.appendCompaction("Fork",null,42);
   assert.throws(()=>dispatch(),/Missing/);
-  console.log("Parent: two native cuts and resume; one exact owner, identical human/server prompts distinguished; legacy restarts, edits and foreign branches refused.");
+  console.log("Parent: two native cuts and resume; one exact owner, identical web/mobile, peer, CLI and restart prompts distinguished, queued steer order preserved; legacy restarts, edits and foreign branches refused.");
 }
 
 async function testReads({open,tool,text,set,read,base}) {

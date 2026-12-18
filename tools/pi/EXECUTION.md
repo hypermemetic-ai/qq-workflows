@@ -204,12 +204,14 @@ the summary so the Git record can still verify it. This never changes the
 parent prompt or restores earlier dialogue. An edit to that message blocks
 dispatch whether or not it survived the cut. A newer genuine input supersedes it.
 
-Pi RPC represents a server restart prompt as a user message. Check the running
-T3 opener for this session, not its wording. A restart, an unmatched wake or
-missing provenance holds dispatch until fresh input; do not look through it
-to an interrupted request. For a prior input already on disk at startup, a
-new dispatch needs a unique completed user turn bound to that native entry.
-This does not restore a stopped grant or authorize a foreign branch.
+Pi RPC gives users, agents and restart prompts the same role. At RPC intake,
+check T3's running attempt for a web or mobile user opener or one unclaimed
+steering message. Carry that decision through Pi's steering queue; never pick
+the latest row by time or infer authorship from wording. Agent prompts,
+restarts and ambiguous inputs hold dispatch until fresh owner input. Only
+verified server completions can carry a delivery. A prior input on disk needs
+a unique completed user turn bound to that native entry; T3 does not supply a
+separate native turn ID for a steer. Never revive a stopped grant.
 
 Dispatch checks T3 capabilities and requests the same Pi instance, model and thinking level.
 Both sides default to standard service, including at xhigh. The
