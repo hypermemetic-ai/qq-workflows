@@ -5,6 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ExtensionAPI, ExtensionContext, SessionManager } from "@earendil-works/pi-coding-agent";
 import { reporter, reporting, reportTools } from "./report.ts";
+import { workerFork, type Seat } from "./fork.ts";
 import { joinWave } from "./checkpoint.ts";
 import { audioAllowed, audioBash, foregroundPayload, publishAudio } from "./audio.ts";
 import { createTrace, currentRules, direction, directionRule, filterRetired, findingRule, guardedBash, ordinary, summary } from "./execution.ts";
@@ -48,13 +49,14 @@ export function workerTools(agentDir: string, path: string) {
   return tools;
 }
 
-export default function worker(pi: ExtensionAPI, request: string, projectGuidance?: string) {
+export default function worker(pi: ExtensionAPI, request: string, projectGuidance?: string, seat?: Seat) {
   let tools = workerTools(process.env.PI_CODING_AGENT_DIR!, process.env.PATH ?? "");
   let issue: ReturnType<typeof reporter> | undefined;
   const failures: string[] = [];
   const store = new Handoff(request);
   let grant: Grant, snapshot: Snapshot, trace: SessionManager;
   let staged: Receipt["staged"], share: ReturnType<typeof joinWave> | undefined;
+  let sources: WeakSet<object> | undefined, first = true;
   let revision = 0,
     checked = false,
     lastError = false,
@@ -93,6 +95,7 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
         task.childStatus === "running" &&
         task.childSessionFile === ctx.sessionManager.getSessionFile(),
     );
+    if (snapshot.fork && seat) requireOk(seat(ctx,grant) === snapshot.fork.seat);
     return task.runId;
   }
   const attach = foregroundPayload(pi, () => trace && !denied ? grant.thread : undefined);
@@ -138,6 +141,8 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
         trace.appendCustomEntry("qq.execution", grant);
         // Derive once after verification and claim, even for an older parent.
         // Foreground, native summary and shared checkpoint must use one view.
+        if (snapshot.fork && seat && grant.presentation && !grant.inbox && projectGuidance === undefined)
+          sources = new WeakSet(snapshot.history.filter(m => m.role === "user"));
         snapshot = { ...snapshot, history: inheritedHistory(snapshot) };
         if (grant.inspection) {
           requireOk(grant.presentation && !grant.inbox && !snapshot.cleanBase);
@@ -230,11 +235,25 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
     const missing = instructions.map(i => i.raw).filter(m => !tail.some(n => n.role === "user" && isDeepStrictEqual(m, n)));
     return { messages: [first, ...attributed([...missing, ...tail])] };
   });
+  pi.on("session_compact", () => { sources = undefined; });
+  if (seat) pi.on("before_provider_request", ({payload},ctx) => {
+    if (!sources || !trace || denied || pending.size || !(payload as any)?.prompt_cache_key) return;
+    try {
+      authorized(ctx);
+      requireOk(isDeepStrictEqual(new Set(pi.getActiveTools()), tools));
+      const shaped = workerFork(payload, ctx, snapshot, sources, [...tools]);
+      if (first) {
+        first = false;
+        try { store.save("prefix", {v:1,session:ctx.sessionManager.getSessionId()}); } catch { /* optional observation */ }
+      }
+      return shaped;
+    } catch { sources = undefined; }
+  });
   pi.on("tool_call", (e, ctx) => {
     const blocked = { block: true, reason: "Execution superseded or unauthorized. Reconcile before continuing." };
     try { authorized(ctx); } catch { return blocked; }
     try {
-      requireOk(!e.parentToolCallId && tools.has(e.toolName));
+      requireOk(e.parentToolCallId === undefined && tools.has(e.toolName));
       if (e.toolName === "bash" && (e.input as {wav?: boolean}).wav) requireOk(take);
       if (grant.inspection && e.toolName !== "bash") {
         // No sibling journals, grants or symlink escapes. Give the built-in

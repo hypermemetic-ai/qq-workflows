@@ -304,7 +304,7 @@ def build(args):
         common.extend(["--append-system-prompt", str(guidance)])
     require((HERE / "execution.ts").is_file(), "incomplete extension installation.")
     if (lead or env.get("QQ_PI_REQUEST")) and env.get("QQ_PI_WORKSPACE") == "1" and env["T3_PI_RUNTIME_MODE"] == "full-access":
-        for name in ("controls.ts", "t3-controls.ts", "mail.ts", "worker.ts", "audio.ts", "report.ts", "background.ts", "handoff.ts", "checkpoint.ts"):
+        for name in ("controls.ts", "t3-controls.ts", "mail.ts", "worker.ts", "audio.ts", "report.ts", "background.ts", "handoff.ts", "checkpoint.ts", "fork.ts"):
             require((HERE / name).is_file(), "incomplete extension installation.")
         # Load T3 through the primary's registration filter, never alongside it.
         return [*common, "--no-builtin-tools", "--extension", str(HERE / "t3-controls.ts"), *args[:-2]]

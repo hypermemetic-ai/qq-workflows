@@ -147,13 +147,16 @@ export function foregroundPayload(pi: ExtensionAPI, parent: () => string | undef
   };
 }
 
+export const audioParameters = (parameters = guardedShell().parameters) =>
+  Type.Object({...parameters.properties, wav:Type.Optional(Type.Boolean({description:
+    "Ordinary work only. True runs read-only with private scratch. Write $QQ_JOB_TMP/audio.wav (canonical PCM16 mono 24 kHz, ≤10 s). No stdout/stderr. One per revision, also available to lead until acceptance."}))});
+
 export function audioBash(pi: ExtensionAPI, store: Handoff,
     check: (ctx: ExtensionContext) => number, attach: ReturnType<typeof foregroundPayload>) {
   const bash = guardedShell();
   let active = false, clip: Buffer | undefined;
   pi.registerTool({...bash, defaultActive:false,
-    parameters: Type.Object({...bash.parameters.properties, wav:Type.Optional(Type.Boolean({description:
-      "Ordinary work only. True runs read-only with private scratch. Write $QQ_JOB_TMP/audio.wav (canonical PCM16 mono 24 kHz, ≤10 s). No stdout/stderr. One per revision, also available to lead until acceptance."}))}),
+    parameters: audioParameters(bash.parameters),
     async execute(call,args,signal,update,ctx) {
       if (!args.wav) return bash.execute(call,args,signal,update);
       if (active || clip || signal?.aborted) throw Error(unavailable);

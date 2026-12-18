@@ -5,12 +5,16 @@ base="${QQ_PI_RUNTIME:-$HOME/.local/share/qq-workflows/pi/runtime/1.10.0}"
 area=$(mktemp -d "$QQ_JOB_TMP/pi.XXXXXXXX")
 cp "$(dirname "$0")"/{execution.ts,controls.ts,test-execution.mjs,test-controls.mjs} "$area"
 cp "$(dirname "$0")"/../change_record.py "$(dirname "$0")"/test-record.mjs "$area"
-cp "$(dirname "$0")"/{t3-controls.ts,mail.ts,test-t3-controls.mjs,background.ts,handoff.ts,audio.ts,worker.ts,checkpoint.ts,report.ts} "$area"
+cp "$(dirname "$0")"/{t3-controls.ts,mail.ts,test-t3-controls.mjs,background.ts,handoff.ts,audio.ts,worker.ts,fork.ts,checkpoint.ts,report.ts} "$area"
 mods=$(realpath "$base/node_modules")
 ln -s "$mods" "$area/node_modules"
-cp "$(dirname "$0")"/test-handoff.mjs "$area"
+cp "$(dirname "$0")"/{test-fork,test-handoff}.mjs "$area"
 cd "$area"
-if [[ ${1:-} == offline ]]; then
+if [[ ${1:-} == offline || ${1:-} == fork ]]; then
+  mkdir -p fork/projects/qq-workflows/.git fork/.git
+  (cd fork && env -i HOME="$PWD" PI_CODING_AGENT_DIR="$PWD/agent" PATH="$PATH" TMPDIR="$PWD" PI_OFFLINE=1 \
+    node --permission --allow-fs-read="$area" --allow-fs-read="$mods" --allow-fs-write="$PWD" ../test-fork.mjs)
+  if [[ $1 == fork ]]; then exit; fi
   mkdir -p .git projects/qq-workflows/.git
   env -i HOME="$area" PI_CODING_AGENT_DIR="$area/agent" PATH="$PATH" TMPDIR="$area" PI_OFFLINE=1 \
     node --permission --allow-fs-read="$area" --allow-fs-read="$mods" --allow-fs-write="$area" test-execution.mjs

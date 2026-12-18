@@ -28,6 +28,7 @@ import {
 } from "./handoff.ts";
 import { destination } from "./report.ts";
 import { audioAllowed, foregroundPayload, readAudio, type CheckedResult } from "./audio.ts";
+import { architectFork, type Seat } from "./fork.ts";
 import { readerWave } from "./checkpoint.ts";
 
 const prefix = "mcp__t3-code__";
@@ -245,7 +246,7 @@ export function requireReviewed(ctx: ExtensionContext) {
   throw Error("No current reviewed execution.");
 }
 
-export default function background(pi: ExtensionAPI, primary: readonly string[]) {
+export default function background(pi: ExtensionAPI, primary: readonly string[], seat?: Seat) {
   const exposed = [operation, ...(projectName ? [] : [report]), control, gitTool, ...primary];
   const nested = new Map<string, string>();
   let discovered = false,
@@ -265,9 +266,12 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
     controlled.clear();
   });
   const attach = foregroundPayload(pi, thread);
+  let sharedSystem: string | undefined;
+  const witness = seat && architectFork(pi, seat, exposed, () => sharedSystem);
   pi.on("tool_call", (e, ctx) => {
     if ([prefix + "pull_request_create", prefix + "pull_request_merge"].includes(e.toolName)) requireReviewed(ctx);
-    const ok = e.parentToolCallId ? nested.get(e.parentToolCallId) === e.toolName : exposed.includes(e.toolName);
+    const ok = e.parentToolCallId !== undefined ? nested.get(e.parentToolCallId) === e.toolName :
+      exposed.includes(e.toolName) && (!seat || pi.getActiveTools().includes(e.toolName));
     if (!ok) return { block: true, reason: projectName ? "Use execute or manage_execution." : "Use execute, report_issue or manage_execution." };
   });
   async function invoke(
@@ -389,7 +393,6 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
   });
   // Snapshot before parent-only reminders, project guidance and T3's bridge.
   // The worker loads its own bridge and registered passages exactly once.
-  let sharedSystem: string | undefined;
   pi.on("before_agent_start", (e, ctx) => {
     sharedSystem = e.systemPrompt;
     const jobs = pending(ctx);
@@ -491,6 +494,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
       requireOk(system);
       const tag = store.save("snapshot", {
         ...selected,
+        fork: !reporting ? witness?.(ctx, call) : undefined,
         cleanBase: projectName && !inspection ? projectIndex() : undefined,
         audio: !projectName && !inspection && !reporting ? "wav-v1" : undefined,
         ...purpose,

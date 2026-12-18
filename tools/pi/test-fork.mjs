@@ -1,0 +1,253 @@
+// Real Pi tools, hooks, grants, serializer, SSE adapter and HTTP headers.
+// T3 and Responses endpoints are local fixtures. No router or launcher.
+import assert from 'node:assert/strict';
+import {createHash,randomUUID} from 'node:crypto';
+import {existsSync,mkdirSync,readFileSync,writeFileSync} from 'node:fs';
+import {DatabaseSync} from 'node:sqlite';
+import {zstdDecompressSync} from 'node:zlib';
+import {createAgentSession,DefaultResourceLoader,ModelRuntime,SessionManager,SettingsManager} from '@earendil-works/pi-coding-agent';
+import {builtinProviders} from '@earendil-works/pi-ai/providers/all';
+import primary from './t3-controls.ts';
+import {Handoff,hash,instance,model} from './handoff.ts';
+for (const p of ['net','child','addons']) assert.equal(process.permission.has(p),false);
+const env=process.env,home=env.HOME,root=home+'/projects/qq-workflows',host=home+'/.t3',json=JSON.stringify;
+assert.equal(home,process.cwd()); assert.equal(env.TMPDIR,home);
+const project='f222c9ae-9138-4e9e-aed8-ac655b6ee144',actor=randomUUID(),ext=host+'/caches/pi-t3-mcp-extension.ts';
+let lead=SessionManager.create(root,home+'/sessions');
+const selection={instanceId:instance,model,options:[{id:'thinking',value:'xhigh'}]};
+const speed=home+'/.local/state/codex-route/pi-fast';
+for(const dir of ['userdata','caches','workflow-support'])mkdirSync(host+'/'+dir,{recursive:true});
+mkdirSync(speed,{recursive:true,mode:0o700});
+writeFileSync(speed+'/'+createHash('sha256').update(project+'\0'+actor).digest('hex'),'',{mode:0o600});
+process.chdir(root);
+Object.assign(env,{QQ_PI_PROJECT_ID:project,QQ_PI_WORKSPACE:'1',T3CODE_THREAD_ID:actor,T3_PI_MCP_EXTENSION_PATH:ext,T3_PI_RUNTIME_MODE:'full-access'});
+writeFileSync('example.txt','real read result');
+writeFileSync(host+'/userdata/environment-id','fixture');
+const register=threadId=>writeFileSync(host+'/workflow-support/registry.json',json({environmentId:'fixture',inbox:{threadId,environmentId:'fixture'}}),{mode:0o600});
+register(actor);
+const db=new DatabaseSync(host+'/userdata/statev2.sqlite'),table='orchestration_v2_projection_';
+db.exec('CREATE TABLE projection_projects(project_id,workspace_root,deleted_at,archived_at)');
+db.prepare('INSERT INTO projection_projects VALUES(?,?,NULL,NULL)').run(project,root);
+for(const [name,columns] of Object.entries({
+  threads:'thread_id,project_id,provider_instance_id,runtime_mode,deleted_at,archived_at,active_provider_thread_id',
+  runs:'thread_id,run_id,provider_thread_id,status,ordinal INTEGER,provider_instance_id',
+  provider_threads:'thread_id,provider_thread_id,provider_instance_id,driver,owner_node_id',
+  messages:'thread_id,run_id,role,message_id,node_id', subagents:'thread_id,child_thread_id,run_id,subagent_id',
+}))db.exec(`CREATE TABLE ${table+name}(${columns},payload_json)`);
+function add(name,...args){db.prepare(`INSERT INTO ${table+name} VALUES(${args.map(()=>'?')})`).run(...args.map(a=>a&&typeof a==='object'?json(a):a));}
+function bind(id,manager,extra={}){
+  add('threads',id,project,instance,'full-access',null,null,id,{id,projectId:project,activeProviderThreadId:id,modelSelection:selection,...extra});
+  add('provider_threads',id,id,instance,'pi',null,{nativeThreadRef:{driver:'pi',strength:'strong',nativeId:manager.getSessionFile()}});
+}
+bind(actor,lead);
+const jobs=[],bridge='mcp__t3-code__',calls=[];
+writeFileSync(ext,`export default function(pi){
+  pi.on('before_agent_start',e=>{
+    if(e.systemPromptOptions.forceSystemPrompt!==undefined)return {systemPrompt:e.systemPrompt+' BRIDGE'};
+    e.systemPromptOptions.sections.t3_code_orchestration='BRIDGE';
+  });
+  for(const name of ['orchestrator_capabilities','delegate_task','pull_request_read'])pi.registerTool({
+    name:'${bridge}'+name,label:name,description:'HOST_ONLY '+name,parameters:{type:'object',properties:{}},
+    async execute(call,args,signal,_update,ctx){
+      if(name==='pull_request_read') {
+        const denied=await ctx.executeTool('${bridge}delegate_task',{task:'nested'},{signal});
+        if(!denied.isError)throw Error('Unscoped nested tool was allowed');
+      }
+      return {content:[{type:'text',text:JSON.stringify(globalThis.hostCall(name,args))}],details:{}};}
+  });
+}`);
+let run;
+globalThis.hostCall=(name,args)=>{
+  calls.push(name);
+  if(name==='pull_request_read')return 'PRIVATE_current';
+  if(name==='orchestrator_capabilities')return {parentThreadId:actor,inheritedProviderInstanceId:instance,inheritedModel:model,
+    runtimeMode:'full-access',features:{cancellation:true,appOwnedSubagents:true},providers:[{providerInstanceId:instance,
+    driverKind:'pi',canRunChildTask:true,models:[{id:model,options:[{id:'thinking',values:['xhigh']}]}]}]};
+  assert.equal(name,'delegate_task');
+  const id=randomUUID(),taskId='delegated-task:'+encodeURIComponent(':delegate-task:'+args.clientRequestId);
+  const manager=SessionManager.create(root,home+'/children');
+  bind(id,manager,{lineage:{parentThreadId:actor,relationshipToParent:'subagent'},forkedFrom:{nodeId:taskId}});
+  add('runs',id,id,id,'running',1,instance,{userMessageId:id});
+  add('messages',id,id,'user',id,id,{createdBy:'agent',creationSource:'mcp',senderThreadId:actor,text:args.task});
+  add('subagents',actor,id,run,taskId,{id:taskId,origin:'app_owned',createdBy:'agent',parentNodeId:run,runId:run,
+    modelSelection:selection,driver:'pi',threadId:actor,childThreadId:id,providerInstanceId:instance,model,
+    title:args.title,prompt:args.task,completionWake:'always',status:'running'});
+  jobs.push({id,manager,store:new Handoff(args.clientRequestId.slice(8,44))});
+  return {model,providerInstanceId:instance,options:selection.options,taskId,childNodeId:taskId,childThreadId:id};
+};
+const [provider,id]=model.split('/'),builtin=builtinProviders().find(p=>p.id===provider);
+const runtime=await ModelRuntime.create({modelsPath:null,refreshOnCreate:false});
+const apiKey=`a.${Buffer.from(json({'https://api.openai.com/auth':{chatgpt_account_id:'synthetic'}})).toString('base64url')}.b`;
+const text=t=>({type:'message',role:'assistant',id:'msg_'+randomUUID(),status:'completed',content:[{type:'output_text',text:t,annotations:[]}]});
+const call=(name,args={})=>({type:'function_call',id:'fc_'+randomUUID(),call_id:'call_'+randomUUID(),status:'completed',name,arguments:json(args)});
+const dispatch=constraints=>call('execute',{task:'Inspect local state',constraints});
+let script,packets,manager;
+runtime.registerProvider(provider,{api:'openai-codex-responses',apiKey,baseUrl:'https://chatgpt.com/backend-api',
+  models:[{...runtime.getModel(provider,id),contextWindow:128000,maxTokens:5000}],streamSimple(m,context,options){
+    return builtin.streamSimple(m,context,{...options,apiKey,transport:'sse',maxRetries:0,fetch:async(_url,init)=>{
+      const p=JSON.parse(typeof init.body==='string'?init.body:zstdDecompressSync(init.body).toString());
+      const h=new Headers(init.headers),sid=manager.getSessionId();
+      const summary=options.cacheRetention==='none';
+      assert.equal(h.get('session-id'),summary?null:sid);assert.equal(h.get('x-client-request-id'),summary?null:sid);
+      if(!summary){
+        const active=!env.QQ_PI_REQUEST || p.prompt_cache_key===lead.getSessionId() || json(p).includes('Clean worker summary');
+        assert.equal(p.service_tier,active?'priority':undefined);assert.equal(p.reasoning.effort,'xhigh');
+      }
+      packets.push(p);
+      let action=summary ? text('Clean worker summary') : script.shift();assert.ok(action,'unexpected inference');
+      if(typeof action==='function')action=await action();
+      const output=[action].flat(),rid='resp_'+randomUUID();
+      const usage={input_tokens:action.forceCut?120000:20,output_tokens:5,total_tokens:action.forceCut?120005:25};
+      const events=[{type:'response.created',response:{id:rid}},...output.map((item,output_index)=>({type:'response.output_item.done',output_index,item})),
+        {type:'response.completed',response:{status:'completed',id:rid,output,usage}}];
+      return new Response(events.map(e=>'data: '+json(e)+'\n\n').join(''),{headers:{'content-type':'text/event-stream'}});
+    }});
+  }
+});
+async function open(sessionManager){
+  const settingsManager=SettingsManager.inMemory({retry:{enabled:false},compaction:{enabled:false}});
+  const resourceLoader=new DefaultResourceLoader({cwd:root,agentDir:env.PI_CODING_AGENT_DIR,settingsManager,noExtensions:true,
+    noSkills:true,noPromptTemplates:true,noThemes:true,noContextFiles:true,extensionFactories:[primary]});
+  await resourceLoader.reload();
+  const {session,extensionsResult}=await createAgentSession({modelRuntime:runtime,model:runtime.getModel(provider,id),thinkingLevel:'xhigh',
+    sessionManager,settingsManager,resourceLoader,noTools:'builtin'});
+  assert.deepEqual(extensionsResult.errors,[]);
+  await session.bindExtensions({mode:'rpc',onError:e=>console.error(e.message)});return session;
+}
+async function play(session,journal,body,actions){
+  script=actions;packets=[];manager=journal;
+  await session.prompt(body,{source:'rpc'});
+  const last=journal.getBranch().findLast(e=>e.message?.role==='assistant').message;
+  assert.equal(last.stopReason,'stop',last.errorMessage);assert.equal(script.length,0);
+  return packets;
+}
+const long='Long safe dialogue. '+ 'retain the owner decision. '.repeat(1400);
+lead.appendMessage({role:'user',content:'Old user',timestamp:0});
+lead.appendCompaction('Earlier summary before retained work',null,1000);
+const prior=new Handoff(undefined,true),delivery={status:'returned',request:prior.id,digest:'fixture',taskId:'earlier',childThreadId:'earlier',revision:0};
+prior.save('result-0',{receipt:{...delivery,thread:actor,parent:lead.getSessionId(),parentFile:lead.getSessionFile()},result:'Negative check: not reproduced.'});
+lead.appendMessage({role:'user',qqDelivery:delivery,content:'PRIVATE_notice: Negative check: not reproduced.',timestamp:1});
+lead.appendMessage({role:'user',content:long,timestamp:2});
+const old={role:'assistant',provider,api:'openai-codex-responses',model:id,usage:{input:1,output:1,cacheRead:0,cacheWrite:0,totalTokens:2},timestamp:3};
+lead.appendMessage({...old,stopReason:'toolUse',content:[{type:'thinking',thinking:'PRIVATE_reasoning',thinkingSignature:json({type:'reasoning',encrypted_content:'PRIVATE_encrypted'})},
+  {type:'text',text:'Do not deploy.',textSignature:'msg_prev'},{type:'toolCall',name:bridge+'pull_request_read',arguments:{hidden:'PRIVATE_args'},id:'old'}]});
+lead.appendMessage({role:'toolResult',toolName:bridge+'pull_request_read',toolCallId:'old',isError:false,content:[{type:'text',text:'PRIVATE_result'.repeat(4000)}],timestamp:4});
+lead.appendMessage({role:'user',qqOwnerHold:true,content:'PRIVATE_restart',timestamp:4});
+lead.appendMessage({role:'user',qqDelivery:{request:'unverified',status:'ignored'},content:'PRIVATE_envelope',timestamp:4});
+lead.appendMessage({...old,stopReason:'stop',content:[{type:'text',text:'Not yet tested.',textSignature:'msg_answer'}]});
+let parent=await open(lead);
+async function ask(body,...answers){
+  db.exec(`UPDATE ${table}runs SET status='completed' WHERE thread_id='${actor}'`);
+  run=randomUUID();add('runs',actor,run,actor,'running',1,instance,{userMessageId:run,rootNodeId:run});
+  add('messages',actor,run,'user',run,run,{createdBy:'user',creationSource:'mobile',text:body});
+  return play(parent,lead,body,answers);
+}
+const one=await ask('First genuine request',call(bridge+'pull_request_read'),[text('Visible dispatch.'),dispatch('read-only')],text('One pending.'));
+assert.equal(jobs.length,1);assert.ok(jobs[0].store.read('snapshot').fork);
+const two=await ask('Another check',dispatch('Ordinary'),text('Two pending.'));
+assert.equal(jobs.length,2);assert.ok(jobs[1].store.read('snapshot').fork);
+const stable=list=>list.forEach((p,i)=>{if(i)assert.deepEqual(p.input.slice(0,list[i-1].input.length),list[i-1].input);});
+stable([...one,...two]);
+assert.doesNotMatch(json(one[0]),/PRIVATE_result|PRIVATE_args|PRIVATE_reasoning|PRIVATE_encrypted/);assert.match(json(one[1]),/PRIVATE_current/);
+assert.ok(!parent.getActiveToolNames().includes('write'));
+assert.ok(json(two[0].input).includes(jobs[0].store.id));
+const read=()=>call('read',{path:'example.txt'});
+async function child(job,answers){
+  const {id,manager,store}=job;
+  env.T3CODE_THREAD_ID=id;env.QQ_PI_REQUEST=store.id;
+  const session=await open(manager);
+  if(job.cut){session.settingsManager.setCompactionEnabled(true);session.settingsManager.getCompactionKeepRecentTokens=()=>80;}
+  const result=await play(session,manager,'Task\n\nInspect local state',answers.map(a=>typeof a==='function'?()=>a(session):a));
+  assert.ok(!session.getActiveToolNames().includes('execute'));
+  if(!job.invalid)assert.equal(session.getActiveToolNames().includes('write'),!store.read('grant').inspection);
+  session.dispose();env.T3CODE_THREAD_ID=actor;delete env.QQ_PI_REQUEST;
+  return result;
+}
+for(const [i,origin] of [one[1],two[0]].entries()){
+  const job=jobs[i],original=readFileSync(job.store.dir+'/snapshot');
+  const steer=async session=>{
+    const message='Correction 1: recheck',instruction='Also check spelling.';
+    const tag=job.store.save('steer-1',{revision:1,message,instruction,owner:job.store.read('grant').owner});
+    add('messages',job.id,job.id,'user','message:mcp:fixture:thread-send:'+hash(tag),'steer',
+      {createdBy:'agent',creationSource:'mcp',senderThreadId:actor,text:message});
+    await session.prompt('Update\n\n'+message,{source:'rpc',streamingBehavior:'steer'});
+    return text('Superseded.');
+  };
+  const result=await child(job,[...(i?[steer,call('write',{path:'permitted',content:'only writer'})]:[]),read(),text('Checked the example.')]);
+  const first=result[0];assert.equal(first.prompt_cache_key,lead.getSessionId());
+  const n=first.input.findIndex((m,k)=>json(m)!==json(origin.input[k]));
+  assert.ok(n>=5);assert.equal(first.input[n].role,'developer');
+  const front=first.input.slice(0,n);
+  assert.ok(json(front).includes(long));
+  assert.deepEqual(front[0].tools.map(t=>t.name),['bash','edit','execute','find','git','grep','ls','manage_execution','message','read','report_issue','work_history','write']);
+  assert.doesNotMatch(json(front),/PRIVATE_|HOST_ONLY|BRIDGE|Earlier summary|case_evidence|mcp__|sourceInfo/);
+  assert.ok(!json(front).includes(lead.getSessionId()));
+  assert.match(first.input[n].content,i ? /Role: worker\. Only use: bash, edit/ : /Role: read-only\. Only use: (?:find, )?(?:grep, )?ls, read/);
+  assert.ok(!first.input[n].content.includes('Only use: execute'));
+  assert.match(json(first),/Visible dispatch\./);assert.match(json(first),/Do not deploy\./);
+  assert.equal(json(first).split('Earlier summary before').length,2);
+  assert.equal(json(first).split('Negative check: not reproduced.').length,1+i);
+  assert.ok(!json(front).includes('Negative check'));
+  assert.doesNotMatch(json(first),/PRIVATE_|HOST_ONLY|delegate_task|pending. Use manage_execution/);
+  if(i){assert.equal(readFileSync('permitted','utf8'),'only writer');assert.match(json(result[1]),/\[Architect\] Correction 1: Also check spelling/);}
+  assert.deepEqual(readFileSync(job.store.dir+'/snapshot'),original);
+  assert.match(json(result.at(-1)),/real read result/);stable(result);
+  assert.ok(job.store.read('result-'+i).receipt.digest);assert.equal(job.store.read('prefix').session,job.manager.getSessionId());
+  console.log(`Shared initial ${n} complete input items, ${Buffer.byteLength(json(first.input.slice(0,n)))} serialized bytes; first difference: ${first.input[n].role}.`);
+}
+assert.ok(readFileSync(lead.getSessionFile(),'utf8').includes('PRIVATE_result'));
+const deny=call('write',{path:'forbidden',content:'should not run'});
+const blocked=await ask('Try unavailable tools',deny,call(bridge+'delegate_task'),call('execute_outcome'),text('Denied.'));
+assert.equal(jobs.length,2);assert.ok(!existsSync('forbidden'));
+assert.equal(blocked.at(-1).input.filter(m=>m.type==='function_call_output'&&/not found|not available|disabled/i.test(json(m))).length,3);
+const more=await ask('Check safety',dispatch('investigate'),dispatch('read-only'),dispatch('read-only'),dispatch('review'),text('Checking.'));
+stable([...two,...blocked,...more]);
+assert.equal(jobs.length,6);
+const cut=jobs[2];cut.cut=true;
+writeFileSync('cut.txt','Private read result '.repeat(300));
+const packetsAtCut=await child(cut,[read(),read(),read(),{...call('read',{path:'cut.txt'}),forceCut:true},read(),text('Verified after cut')]);
+assert.equal(packetsAtCut[0].prompt_cache_key,lead.getSessionId());
+assert.ok(packetsAtCut.some(p=>p.prompt_cache_key===undefined));
+assert.equal(packetsAtCut.at(-1).prompt_cache_key,cut.manager.getSessionId());
+assert.ok(!json(packetsAtCut.at(-1)).includes(long));assert.match(json(packetsAtCut.at(-1)),/Clean worker summary/);
+assert.ok(cut.store.read('result-0').receipt.digest);
+const inactive=jobs[3];
+const bad=await child(inactive,[[deny,dispatch('read-only'),call(bridge+'delegate_task'),call('unknown')],text('Refused.')]);
+assert.equal(bad[0].prompt_cache_key,lead.getSessionId());
+assert.equal(inactive.manager.getBranch().filter(e=>e.message?.role==='toolResult'&&e.message?.isError).length,4);
+assert.ok(!existsSync('forbidden'));assert.equal(jobs.length,6);
+const forged=jobs[4];forged.invalid=true;
+const tamper=forged.store.dir+'/snapshot';writeFileSync(tamper,readFileSync(tamper,'utf8').replace('Do not deploy.','Deploy now.'));
+const rejected=await child(forged,[deny,text('Refused.')]);
+assert.equal(rejected[0].prompt_cache_key,forged.manager.getSessionId());
+assert.doesNotMatch(json(rejected),/Long safe dialogue|Inspect local state|Deploy now/);
+assert.ok(!existsSync('forbidden'));
+const stale=jobs[5];
+const lost=await child(stale,[()=>{register(randomUUID());return read();},text('Stale.')]);
+assert.equal(lost[0].prompt_cache_key,lead.getSessionId());
+assert.equal(lost.at(-1).prompt_cache_key,stale.manager.getSessionId());
+assert.doesNotMatch(json(lost),/real read result/);
+for(const job of [inactive,forged,stale])assert.ok(!existsSync(job.store.dir+'/result-0'));
+assert.deepEqual(calls.filter(n=>n==='delegate_task').length,6);
+console.log('Native roles, pending deltas, steering, scoped writing, denied tools, forged proof, displaced seat and worker cut verified.');
+register(actor);
+parent.dispose();
+lead=SessionManager.open(lead.getSessionFile());parent=await open(lead);
+const [resumed]=await ask('Resume',text('Back.'));
+assert.ok(json(resumed).includes(long));assert.doesNotMatch(json(resumed.input.slice(0,5)),/PRIVATE_|HOST_ONLY/);
+assert.ok(resumed.input[0].tools.some(t=>t.name==='read'));
+assert.equal(json(resumed).split('Earlier summary before').length,2);
+const priorCalls=calls.length;
+const providerState=db.prepare(`UPDATE ${table}threads SET provider_instance_id=? WHERE thread_id=?`);
+const switched=await ask('Switch mid-request',()=>{providerState.run('withdrawn',actor);return call(bridge+'pull_request_read');},text('Held.'));
+assert.equal(calls.length,priorCalls);assert.match(json(switched.at(-1)),/Shared session changed/);
+providerState.run(instance,actor);
+// A committed parent cut has only a short tail: no catalog or old witness.
+parent.settingsManager.getCompactionKeepRecentTokens=()=>5;
+manager=lead;packets=[];await parent.compact();
+assert.ok(packets.length>0&&packets.every(p=>p.prompt_cache_key===undefined));
+const [cold]=await ask('Short after cut',text('Noted.'));
+assert.doesNotMatch(json(cold),/Long safe dialogue/);assert.match(json(cold),/Clean worker summary/);
+assert.ok(!cold.input[0].tools.some(t=>t.name==='read'));
+console.log('Real parent journal reopened without private prefix; short post-cut epoch returned to native declarations.');
+parent.dispose();db.close();

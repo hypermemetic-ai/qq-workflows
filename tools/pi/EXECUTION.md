@@ -76,7 +76,9 @@ Positive counts are replies reporting cache reads. The token share is
 `sum(cacheRead) / sum(input + cacheRead + cacheWrite)` (Pi 1.10 excludes
 cached tokens from `input`). Zero can mean unreported; the remainder does
 not measure billing. A read doesn't identify which request warmed it.
-No provider calls, account reads or recurring scans.
+`Shared prefix prepared` counts matching signed first-request witnesses for
+those workers, not cache hits. Compare first-response reads and total uncached
+input, not the flag alone. No provider calls, account reads or recurring scans.
 
 New Workflows `t3_thread_read` results omit workspace settings, counts of runs
 and items, and redundant or null metadata. A local item's omitted source is
@@ -316,11 +318,39 @@ This trades a fresh summary request and cache rebuild at the cut for a
 stable, smaller prefix afterwards. Cache hits depend on the provider.
 The architect uses a Pi developer-section update for pending executions,
 not a replacement prompt. New workers inherit the shared instructions
-before that reminder and load the bridge once. This keeps the prefix stable
-between equivalent workers; it cannot guarantee cross-role reuse. Codex
-receives different `additional_tools` before history, and each session has
-its own cache key. Pi 1.10 cannot withdraw those declarations on this
-transport; never advertise the architect's tools to workers to force a match.
+before that reminder and load the bridge once.
+
+### Workflows shared prefix
+
+On a genuine new prompt, [fork.ts](fork.ts) can fix the boundary just before
+that prompt. Require a verified primary and at least 8,192 characters of
+retained dialogue (skip small histories where the catalog can dominate).
+The architect projects one public first-party catalog, the shared policy,
+and prior owner and visible assistant messages. Historical calls, results
+and reasoning stay in the journal. Host declarations, role, old notices and
+any earlier native summary follow the split. The summary is labeled as
+prehistory; never assume that a summary of mixed activity is safe to share.
+The current loop, later dialogue, tool feedback and pending updates append
+without moving the boundary. Rebuild only on a new eligible epoch, e.g.
+after a natural cut or session load. No journal rewrite or extra summary.
+
+Declarations are **not** availability. Only the native active tools, scoped
+hooks, current grant and verified seat can authorize a call. The architect
+signs the exact serialized head digest and public schemas in the existing
+snapshot. A claimed worker compares complete input items from its own
+scoped dialogue before changing only its provider cache-routing hint to
+match the parent. Neither the session nor HTTP identity changes. Earlier
+findings stay outside the prefix and keep the same inspection exclusions.
+Private reports, other projects, old parents and unmatched requests keep
+their ordinary projection. A worker cut restores its own key. Lost authority
+is a denial, not permission to retry with different tools.
+
+`test-execution.sh fork` checks the actual serializer and permission boundaries
+offline. This does not establish provider hits or savings. To revert, stop
+supplying the optional shared seat in `t3-controls.ts` on the next normal
+load; existing signed jobs need no migration. Draining parents never gain
+a new witness from an extension update on disk.
+
 Pi still needs enough local work to choose a cut. This cannot rescue an
 oversized initial request or guarantee that a summary fits.
 

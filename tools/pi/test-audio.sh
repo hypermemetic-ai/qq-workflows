@@ -3,7 +3,7 @@ set -euo pipefail
 : "${QQ_JOB_TMP:?run inside qq-job}"
 area=$(mktemp -d "$QQ_JOB_TMP/audio.XXXXXXXX")
 mods=$(realpath "${QQ_PI_RUNTIME:-$HOME/.local/share/qq-workflows/pi/runtime/1.10.0}/node_modules")
-cp "$(dirname "$0")"/{audio,background,execution,handoff,worker,report,checkpoint}.ts "$area"
+cp "$(dirname "$0")"/{audio,background,execution,handoff,worker,fork,report,checkpoint}.ts "$area"
 cp "$(dirname "$0")"/test-audio*.mjs "$area"
 cp "$(dirname "$0")"/../change_record.py "$(dirname "$0")"/rundown.py "$area"
 if [[ ${1:-} == mixed ]]; then

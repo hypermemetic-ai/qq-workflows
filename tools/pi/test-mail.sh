@@ -5,7 +5,7 @@ set -euo pipefail
 umask 077
 area=$(mktemp -d "$QQ_JOB_TMP/mail.XXXXXXXX")
 mods=$(realpath "${QQ_PI_RUNTIME:-$HOME/.local/share/qq-workflows/pi/runtime/1.10.0}/node_modules")
-cp "$(dirname "$0")"/{mail,execution,t3-controls,controls,background,handoff,audio,worker,checkpoint,report}.ts "$(dirname "$0")"/test-mail.mjs "$area"
+cp "$(dirname "$0")"/{mail,execution,t3-controls,controls,background,handoff,audio,worker,fork,checkpoint,report}.ts "$(dirname "$0")"/test-mail.mjs "$area"
 cd "$area"
 ln -s "$mods" node_modules
 mkdir -p projects/{qq-workflows,alpha,beta}/.git .t3/{caches,userdata,workflow-support}

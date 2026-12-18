@@ -10,7 +10,7 @@ import controls, { workHistory } from "./controls.ts";
 import background, { internal } from "./background.ts";
 import worker from "./worker.ts";
 import { mailTool, projectCheckout, projectName, reviewTool, threadRead, trustedWorkspace } from "./execution.ts";
-import { hash, instance, model, requireOk, route, thread } from "./handoff.ts";
+import { hash, instance, model, requireOk, route, thread, type Grant } from "./handoff.ts";
 import { mailbox, type Directory } from "./mail.ts";
 
 const names = [
@@ -146,8 +146,20 @@ function projectContext(pi: ExtensionAPI, guidance: string) {
 // use an address, never part of the address itself. No titles or run history.
 const workflows = "f222c9ae-9138-4e9e-aed8-ac655b6ee144";
 export function bindMail(ctx: ExtensionContext): Directory {
-  const home = join(homedir(), ".t3"), project = process.env.QQ_PI_PROJECT_ID, actor = thread();
-  requireOk(!process.env.QQ_PI_REQUEST && ctx.cwd === process.cwd() && project &&
+  requireOk(!process.env.QQ_PI_REQUEST);
+  return directory(ctx);
+}
+
+// A worker may confirm its signed parent's seat, never open that mailbox.
+function prefixSeat(ctx: ExtensionContext, grant?: Grant) {
+  requireOk(!projectName && process.env.QQ_PI_PROJECT_ID === workflows &&
+    (grant ? process.env.QQ_PI_REQUEST === grant.request && grant.childThreadId === thread() : !process.env.QQ_PI_REQUEST));
+  return directory(ctx, true, grant).me;
+}
+
+function directory(ctx: ExtensionContext, seatOnly = false, grant?: Grant): Directory {
+  const home = join(homedir(), ".t3"), project = process.env.QQ_PI_PROJECT_ID, actor = grant?.thread ?? thread();
+  requireOk(ctx.cwd === process.cwd() && project &&
     (process.env.T3CODE_HOME || home) === home && (!projectName || process.env.QQ_PI_REVIEW === "1"));
   const path = join(home, "workflow-support/registry.json"), stat = statSync(path);
   requireOk(realpathSync(path) === path && stat.isFile() && stat.uid === process.getuid?.() &&
@@ -155,9 +167,9 @@ export function bindMail(ctx: ExtensionContext): Directory {
   const { environmentId, inbox, seats, architectProfile: profile } = JSON.parse(readFileSync(path, "utf8").replace(/^\uFEFF/, ""));
   const local = readFileSync(join(home, "userdata/environment-id"), "utf8").trim();
   requireOk(local && environmentId === local);
-  const file = ctx.sessionManager.getSessionFile(), header = ctx.sessionManager.getHeader();
+  const file = grant?.parentFile ?? ctx.sessionManager.getSessionFile(), header = ctx.sessionManager.getHeader();
   requireOk(ctx.mode === "rpc" && route(ctx).project === project && header && !header.parentSession &&
-    header.cwd === ctx.cwd && header.id === ctx.sessionManager.getSessionId() && file?.endsWith(`_${header.id}.jsonl`));
+    header.cwd === ctx.cwd && header.id === ctx.sessionManager.getSessionId() && file?.endsWith(`_${grant?.parent ?? header.id}.jsonl`));
   const db = new DatabaseSync(join(home, "userdata/statev2.sqlite"), { readOnly: true });
   try {
     const primary = db.prepare(`SELECT json_extract(p.payload_json,'$.nativeThreadRef.nativeId') AS file,
@@ -200,11 +212,12 @@ export function bindMail(ctx: ExtensionContext): Directory {
       const address = "pi1:" + hash(JSON.stringify([local, pid, id]));
       if (id === actor) {
         requireOk(!me && pid === project && provider === instance && (worktree ?? root) === process.cwd() &&
-          (!projectName || effort === process.env.QQ_PI_EFFORT) && journal === file);
+          (!projectName || effort === process.env.QQ_PI_EFFORT) && (!seatOnly || (effort ?? "xhigh") === ctx.thinkingLevel) && journal === file);
         me = address;
       } else peers.push({ name, address });
     }
     if (inbox?.environmentId === local) add(inbox.threadId, workflows, "qq-workflows", "piWorkflows");
+    if (seatOnly) { requireOk(me); return { me, peers }; }
     for (const [id, entry] of Object.entries(profile?.piProjects ?? {})) {
       const { name, projectId } = entry as { name: string; projectId: string };
       const sources = seats?.[id];
@@ -232,11 +245,12 @@ export default async function primary(pi: ExtensionAPI) {
   const guidance = projectName ? process.env.QQ_PI_SEAT : undefined;
   delete process.env.QQ_PI_SEAT;
   if (projectName && guidance === undefined) throw Error("Missing project guidance.");
-  if (request) worker(pi, request, guidance);
+  const seat = !projectName && process.env.QQ_PI_PROJECT_ID === workflows ? prefixSeat : undefined;
+  if (request) worker(pi, request, guidance, seat);
   else {
     const tools = guidance === undefined ? [...names, ...workHistory(pi)] :
       ["skill", threadRead, ...(process.env.QQ_PI_REVIEW ? [reviewTool] : [])];
-    background(pi, [...tools, mailTool]);
+    background(pi, [...tools, mailTool], seat);
     if (guidance !== undefined) projectContext(pi, guidance);
     mailbox(pi, bindMail);
     controls(pi);
