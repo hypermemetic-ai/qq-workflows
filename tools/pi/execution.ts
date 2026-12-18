@@ -25,6 +25,8 @@ export function currentRules(prompt: string) {
   if (at < 0) return prompt;
   return prompt.slice(0, at) + prompt.slice(at)
     .replace(/`(\w+)`/g, (_, name) => "`" + currentName(name) + "`")
+    .replaceAll("Keep shell, edits and reports exclusive.",
+      "Start `constraints` with a line `investigate` for parallel shell checks with scratch writes. One ordinary writer. Run reports alone.")
     .replaceAll("Use control_outcome to steer", `Use ${control} to steer`);
 }
 export const ordinary = new Set(["read", "grep", "find", "ls", "edit", "write", "bash"]);
@@ -172,7 +174,7 @@ export function filterRetired(pi: ExtensionAPI) {
   });
 }
 
-export type Inspection = "read-only" | "review";
+export type Inspection = "read-only" | "review" | "investigate";
 export function project(ctx: ExtensionToolContext, call: string, name: string = operation, inspection?: Inspection) {
   const manager = ctx.sessionManager;
   const parentFile = manager.getSessionFile();
@@ -248,12 +250,38 @@ function shellGuard(command: string) {
 export const scrub = (env: NodeJS.ProcessEnv) =>
   Object.fromEntries(Object.entries(env).filter(([key]) => !key.startsWith("T3_MCP_")));
 
+const shellQuote = (arg: string) => "'" + arg.replaceAll("'", "'\\''") + "'";
+
+// qq-job assigns scratch after dispatch. Give this call only its own empty
+// directory on that filesystem. Quoting keeps all user expansions, redirects
+// and children inside the read-only mount namespace. Network stays available.
+function investigationShell(command: string) {
+  return `set -eu
+[[ "$QQ_JOB_TMP" == /scratch/qq-job-"$UID"/* && -O "$QQ_JOB_TMP" && -d "$QQ_JOB_TMP" &&
+   "$(/usr/bin/realpath -e -- "$QQ_JOB_TMP")" == "$QQ_JOB_TMP" ]] || exit 125
+d=$(/usr/bin/mktemp -d "$QQ_JOB_TMP/investigate.XXXXXXXX")
+# Hide grants, sibling journals, login state and both names of the T3 data
+# mount. Keep the runtime, worktrees and saved evidence readable.
+mask=()
+for path in "$HOME/.local/share/qq-workflows/pi"/{agent,requests,projects,routed,sessions} \\
+            "$HOME"/{.codex,.codex-astra,.codex-comp1,.config,.ssh,.gnupg} \\
+            "\${T3CODE_HOME:-$HOME/.t3}/userdata" /var/lib/qq-t3/userdata; do
+  if [[ -d "$path" ]]; then mask+=(--tmpfs "$path" --remount-ro "$path"); fi
+done
+exec /usr/bin/bwrap --unshare-user --disable-userns --unshare-pid --unshare-ipc \\
+  --new-session --die-with-parent --ro-bind / / --proc /proc --dev /dev --remount-ro /dev \\
+  --tmpfs /run/user --remount-ro /run/user "\${mask[@]}" --bind "$d" "$d" --chdir "$PWD" \\
+  --clearenv --setenv PATH "$PATH" --setenv HOME "$HOME" --setenv LANG C.UTF-8 \\
+  --setenv QQ_JOB_TMP "$d" --setenv TMPDIR "$d" --setenv GIT_OPTIONAL_LOCKS 0 \\
+  -- /bin/bash --noprofile --norc -c ${shellQuote(command)}`;
+}
+
 // Leave the requested command intact through permission checks and T3 cards.
-export function guardedBash(pi: ExtensionAPI) {
+export function guardedBash(pi: ExtensionAPI, investigate = () => false) {
   const bash = createBashTool(process.cwd(), {
     exposeSessionEnvironment: false,
     spawnHook({command,cwd,env}) {
-      const quoted = shellGuard(command).map(arg => "'" + arg.replaceAll("'", "'\\''") + "'");
+      const quoted = shellGuard(investigate() ? investigationShell(command) : command).map(shellQuote);
       return {cwd, env:scrub(env), command:"exec " + quoted.join(" ")};
     }
   });

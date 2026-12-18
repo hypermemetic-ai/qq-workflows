@@ -81,7 +81,8 @@ async function parallel(messages, signal, tools, last, value) {
     instruction:action === "steer" ? "Check A again." : `Reviewed ${id}`});
   if (value.endsWith("BEGIN-CANARY:parallel")) return [
     ...[..."ABCDE"].map(id => dispatch(id)),dispatch("excess"),dispatch("F", "review"),dispatch("extra", "review")];
-  if (last.toolName === "execute" && jobs.length === 6 && value.includes("Five outstanding")) {
+  if (last.toolName === "execute" && jobs.length === 6 && value.includes("Five outstanding") &&
+      !messages.some(m => m.details?.status === "cancelled")) {
     const refused = messages.filter(m => m.role === "toolResult" && m.toolName === "execute" && m.isError);
     check(refused.length === 2);
     log("fanout", jobs.map(j => j.details.request));
@@ -94,7 +95,7 @@ async function parallel(messages, signal, tools, last, value) {
   if (last.details?.status === "cancelled" && jobs.length === 7) return text("Reconciled");
   if (value === "CONTROL") return [manage("A","steer"), manage("C","cancel")];
   if (last.details?.status === "cancelled") return call("execute", {task:"Conflicting writer"});
-  if (last.toolName === "execute" && last.isError && value.includes("outstanding execution"))
+  if (last.toolName === "execute" && last.isError && /outstanding execution|Five outstanding/.test(value))
     return call("report_issue", {issue:"Do not mix reports"});
   if (last.toolName === "report_issue" && last.isError) return text("Kept exclusive");
   if (last.role === "user") {
@@ -115,6 +116,55 @@ async function parallel(messages, signal, tools, last, value) {
   return text("Reviewed");
 }
 
+async function investigate(messages, signal, tools, last, value, writerFirst) {
+  if (child) {
+    const task = messages.find(m => m.role === "user" && body(m).startsWith("[Architect] Assignment: Probe "));
+    const id = body(task).match(/Probe ([WAB])/)[1];
+    check(tools.includes("bash") && tools.includes("read") && !tools.includes("git"));
+    check(tools.includes("write") === (id === "W") && tools.includes("edit") === (id === "W"));
+    if (last === task) return call("bash", {command: "python3 -IB probe.py " + id});
+    if (last.toolName === "bash") {
+      if (last.isError || value.trim() !== "Verified " + id) throw Error("shell " + id + ": " + value.slice(-350));
+      log("verified",id);
+      if (writerFirst && id !== "W") await gate(signal);
+      return text("Finding " + id);
+    }
+    check(id === "A" && value === "[Architect] Correction 1: Check A again.");
+    return call("bash", {command:"python3 -IB probe.py A"});
+  }
+  const jobs = messages.filter(m => m.role === "toolResult" && m.details?.status === "dispatched");
+  const start = id => call("execute", {task:"Probe " + id, ...(id === "W" ? {} : {constraints:"investigate"})});
+  const manage = (id, action) => call("manage_execution", {
+    request:jobs.findLast(m => m.details.prompt === "Probe " + id).details.request, action,
+    instruction:action === "steer" ? "Check A again." : "Reviewed " + id});
+  if (value.includes("BEGIN-CANARY:investigate-")) return writerFirst ? start("W") : [start("A"),start("B")];
+  if (value === "OVERLAP") return [...(writerFirst ? [start("A"), start("B")] : [start("W")]), start("W")];
+  if (value === "CONTROL") return [manage("A","steer"),manage("B","cancel")];
+  if (last.toolName === "execute") {
+    if (last.isError && !/outstanding execution/.test(value)) throw Error(value.slice(0,200));
+    log("started",jobs.map(m => m.details.request),!!last.isError);
+    return text("Running");
+  }
+  if (last.role === "user") return manage(value.match(/Finding ([WAB])/)[1],"accept");
+  if (last.isError) {
+    if (jobs.length === 4 && last.toolName === "git" && value.includes("cannot authorize publication")) {
+      log("new-wave-refused");
+      return text("No writer");
+    }
+    if (last.toolName !== "git" || !value.includes("outstanding work")) throw Error(value.slice(-280));
+    log("held-commit");
+    return text("More work pending");
+  }
+  if (last.details?.status === "cancelled") return text("Stopped B");
+  if (last.details?.status === "returned") {
+    log("accepted",last.details.request);
+    return call("git", {action:"commit", subject:"Complete concurrent probes"});
+  }
+  check(last.toolName === "git" && value.includes("Complete concurrent probes"));
+  log("committed");
+  return writerFirst ? text("Reviewed") : start("A");
+}
+
 async function answer(messages, signal) {
   check(++turns < 36);
   const tools = getCurrentTools(messages)
@@ -128,6 +178,8 @@ async function answer(messages, signal) {
   const initial = messages.find((m) => m.role === "user" && body(m).includes("BEGIN-CANARY:"));
   const mode = initial && body(initial).split("BEGIN-CANARY:").at(-1);
   if (mode === "parallel") return parallel(messages, signal, tools, last, value);
+  if (mode?.startsWith("investigate-"))
+    return investigate(messages, signal, tools, last, value, mode === "investigate-writer");
   const reporting = mode?.startsWith("issue-");
   const invalid = [
     "identity",

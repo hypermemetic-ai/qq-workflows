@@ -92,7 +92,7 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
     );
     return task.runId;
   }
-  guardedBash(pi);
+  guardedBash(pi, () => grant?.inspection === "investigate");
   pi.on("session_start", () => {
     pi.setActiveTools([]);
   });
@@ -111,8 +111,13 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
           verifyMessage(grant);
         } else requireOk(grant.prompt === `QQ-EXEC:${request}:${signed.tag}`);
         snapshot = signed.value;
+        // An older parent treats an unfamiliar scope as ordinary work. Do
+        // not turn an investigation into a full-access shell during rollout.
+        if (!grant.inbox && /^[^\n]+\n\nConstraints: [^\S\n]*investigate[^\S\n]*(?:\n|$)/.test(snapshot.outcome))
+          requireOk(grant.inspection === "investigate");
         requireOk(
           (projectGuidance === undefined || !grant.inbox) && isDeepStrictEqual(snapshot.inbox, grant.inbox) &&
+            snapshot.refs.inspection === grant.inspection &&
             snapshot.thread === grant.thread &&
             snapshot.request === request &&
             Object.entries(snapshot.refs).every(([k, v]) => grant[k as keyof Grant] === v),
@@ -126,8 +131,10 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
         trace.appendCustomEntry("qq.execution", grant);
         if (grant.inspection) {
           requireOk(grant.presentation && !grant.inbox && !snapshot.cleanBase);
+          const shell = grant.inspection === "investigate";
+          requireOk(shell ? projectGuidance === undefined : grant.inspection === "read-only" || grant.inspection === "review");
           try { share = joinWave(store, snapshot, ctx, projectGuidance); } catch { /* old parent or unavailable cache */ }
-          tools = new Set([...tools].filter(t => ["read", "ls", "grep", "find"].includes(t)));
+          tools = new Set([...tools].filter(t => ["read", "ls", "grep", "find"].includes(t) || (shell && t === "bash")));
         } else if (grant.inbox) {
           issue = reporter(pi, snapshot, grant, trace.getSessionId());
           tools = new Set(reportTools);
@@ -159,7 +166,9 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
       return {
         systemPrompt:
           currentRules(snapshot.system) + (projectGuidance ? "\n\n" + projectGuidance : "") + directionRule +
-          (issue ? reporting : grant.inspection ?
+          (issue ? reporting : grant.inspection === "investigate" ?
+            "\nInvestigate independently. Bash runs inside qq-job. Write only in $QQ_JOB_TMP, cleared after each command. No external changes. Check for concurrent edits. Return evidence and limits under 2200 characters." :
+          grant.inspection ?
             `\nIndependent ${grant.inspection} task. Inspect only this checkout. Return findings, evidence and limits under 2200 characters.` :
           "\nThis is the execution part of the task. Use only the supplied tools within existing permissions. " +
           "Bash runs inside qq-job automatically. Do not nest it. Do not publish. Verify the result and return evidence and limits under 2200 characters."),
@@ -204,7 +213,7 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
     try {
       authorized(ctx);
       requireOk(!e.parentToolCallId && tools.has(e.toolName));
-      if (grant.inspection) {
+      if (grant.inspection && e.toolName !== "bash") {
         // No sibling journals, grants or symlink escapes. Give the built-in
         // tool the checked absolute path (no second ~ or @ expansion).
         const input = e.input as { path?: string };

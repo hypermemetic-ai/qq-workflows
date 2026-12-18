@@ -65,8 +65,10 @@ export async function testBridge({open,tool,text,set}) {
   // for tools like message that aren't enabled in the new runtime.
   const old = ["rundown", "peer_mail", "control_outcome", "qq_record"];
   const current = ["work_history", "message", "manage_execution", "git"];
-  manager.appendMessage({role:"system",timestamp:0,content:"",sections:{addendum:"# Workflows on Pi\nUse `qq_record` and `control_outcome`."},
-    toolsAdded:old.map(name=>({name,description:"Retired",parameters:{type:"object",properties:{}}}))});
+  const stale = "Keep shell, edits and reports exclusive.";
+  manager.appendMessage({role:"system",timestamp:0,content:"",sections:{addendum:"# Workflows on Pi\nUse `qq_record` and `control_outcome`. " + stale},
+    toolsAdded:[...old.map(name=>({name,description:"Retired",parameters:{type:"object",properties:{}}})),
+      {name:"execute",description:"For parallel checkout reads",parameters:{type:"object",properties:{task:{type:"string"}}}}]});
   manager.appendMessage({role:"user",content:"Earlier work",timestamp:1});
   const callsBefore = old.map(name=>tool(name,{}));
   manager.appendMessage({role:"assistant",content:callsBefore,timestamp:2});
@@ -80,12 +82,15 @@ export async function testBridge({open,tool,text,set}) {
     const names = messages.flatMap(m=>m.toolsAdded?.map(t=>t.name) ?? []);
     assert.deepEqual(names.filter(n=>!n.startsWith("mcp__")).sort(),["execute","git","manage_execution","report_issue","work_history"]);
     assert.ok(!JSON.stringify(messages.filter(m=>m.role==="system")).includes("qq_record"));
+    assert.ok(!JSON.stringify(messages.filter(m=>m.role==="system")).includes(stale));
+    assert.match(getCurrentTools(messages).find(t=>t.name==="execute").description,/investigate/);
     assert.deepEqual(messages.filter(m=>m.role==="toolResult").slice(0,4).map(m=>m.toolName),current);
     assert.deepEqual(messages.find(m=>m.role==="assistant").content.map(c=>c.name),current);
     return replies.shift() ?? text("end");
   });
   await primary.prompt("Show work across sessions.");
   primary.dispose();
+  assert.ok(manager.getBranch().some(e=>e.message?.sections?.addendum?.includes(stale)));
   const last = JSON.parse(readFileSync("calls","utf8").trim().split("\n").at(-1));
   assert.deepEqual(last.argv,["--","python3","-IB",join(base,"projects/qq-workflows/tools/pi/rundown.py"),"abcdef123456"]);
   const {history} = project({sessionManager:manager},dispatch.id);

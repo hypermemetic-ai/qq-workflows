@@ -65,14 +65,25 @@ The hook checks on every turn, without changing sign-in or effort. It does
 not rewrite requests in flight or native summaries outside the turn hook.
 Processes loaded before this hook need a natural release and resume.
 
+For a selected Fast request, Pi sends the same
+`x-codex-routing-hint: model=gpt-6.3-astra;tier=priority` as
+[native Codex HTTP](https://github.com/openai/codex/blob/rust-v0.177.1/codex-rs/core/src/client.rs#L2248-L2256).
+The route derives the hint from the final payload. A 401 retry keeps that
+pair even if the preference changes in flight. Standard requests stay
+unchanged. `--route` checks both values on the compressed requests from
+the architect and worker, including a switch during a retry.
+
 For completed Fast requests only, the route keeps `last-architect.json` and
 `last-worker.json` in the same private `pi-fast/` directory (0600, one latest
 observation per role). Match `at` and `actor` to the run: hash the project ID,
 a NUL and the **actual** T3 thread ID, including the child's own ID for a worker.
 `requested` comes from the final payload; `reported` is the raw `response.completed`
 tier (`priority`, `default`, or `unknown`), not Pi's pricing interpretation.
-Standard requests do not update these files. A stale or missing observation
-cannot establish the current service tier.
+Standard requests do not update these files. With ChatGPT sign-in, Fast
+is routed on the server. [A Codex contributor explains](https://github.com/openai/codex/issues/14204#issuecomment-4033184620)
+why `default` cannot establish a downgrade. Treat these records as a check
+of the requested setting and the raw reply. Delivery of priority service
+cannot be verified from that field alone.
 
 ## Launch boundary
 

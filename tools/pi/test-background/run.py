@@ -107,6 +107,13 @@ if [ "$1" = -- ] && [ "$2" = python3 ] && [ "$3" = -IB ]; then
   exit 7
 fi
 [ "$#" = 2 ] && [ "$1" = --shell-command ] || exit 4
+if [ "${QQ_PI_TEST_INVESTIGATE-}" = 1 ]; then
+  # The outer qq-job already guards these disposable launcher processes.
+  # Hand the production shell wrapper a distinct private scratch per call.
+  scratch=$(mktemp -d "${HOME%/*}/probe.XXXXXXXX")
+  export QQ_JOB_TMP="$scratch" TMPDIR="$scratch"
+  exec /bin/bash -c "$2"
+fi
 if [ "$2" = 'node ~/.t3/workflow-support/cgx/compare.mjs && git add -- face.txt data.txt && git diff --cached --check' ]; then
   [ "$PWD" = "$HOME/projects/cgx" ] && [ -z "${QQ_PI_SEAT-}${QQ_PI_REVIEW-}${QQ_PI_MAIN-}" ] || exit 5
   exec /bin/sh -ec "$2"
@@ -158,6 +165,8 @@ if checkpoint:
     env['QQ_PI_TEST_CHECKPOINT'] = checkpoint
 if sys.argv[1:] == ['--parallel']:
     env['QQ_PI_TEST_PARALLEL'] = '1'
+if sys.argv[1:] == ['--investigate']:
+    env['QQ_PI_TEST_INVESTIGATE'] = '1'
 with socket.socket() as sock:
     sock.bind(('127.0.0.1',0))
     port = sock.getsockname()[1]
@@ -747,6 +756,9 @@ with (home/'server.log').open('wb') as log:
             sys.exit(0)
         if sys.argv[1:] == ['--parallel']:
             runpy.run_path(str(src/'parallel.py'))['test'](sys.modules[__name__])
+            sys.exit(0)
+        if sys.argv[1:] == ['--investigate']:
+            runpy.run_path(str(src/'investigate.py'))['test'](sys.modules[__name__])
             sys.exit(0)
         if mail:
             runpy.run_path(str(src/'mail.py'))['test'](sys.modules[__name__])

@@ -94,7 +94,7 @@ for line in sys.stdin:
     legacy.chmod(0o600)
     select('pro')
     exclude.write_text('')
-    seen, errors = [], []
+    seen, errors, fast_wire = [], [], []
     phase = 'start'
     target = 'pro'
     child_ran = threading.Event()
@@ -111,6 +111,14 @@ for line in sys.stdin:
             worker = 'This is the execution part of the task.' in json.dumps(req)
             seen.append((phase,worker))
             count = seen.count((phase,worker))
+            # Match the actual compressed POST, including retries, rather
+            # than the provider's reply or a marker read after the request.
+            hint = self.headers.get_all('X-Codex-Routing-Hint', [])
+            priority = req.get('service_tier') == 'priority'
+            if hint != (['model=gpt-6.3-astra;tier=priority'] if priority else []):
+                errors.append(('routing hint', phase, worker, count))
+            if priority:
+                fast_wire.append((worker, self.headers.get('Content-Encoding')))
             tools = req.get('tools',[]) + [t for m in req['input'] for t in m.get('tools',[])]
             names = [t['name'] for t in tools if not t['name'].startswith('mcp__')]
             # The disposable project isn't registered for history or messages.
@@ -135,10 +143,13 @@ for line in sys.stdin:
                             and self.headers.get('Authorization') == 'Bearer '+expected[k] for k in routes)
                     and req['model'] == 'gpt-6.3-astra' and b'notasignature' not in body
                     and req['reasoning']['effort'] == h.effort
-                    and (req.get('service_tier') == 'priority' if phase == 'child-pro' else 'service_tier' not in req)):
+                    and (priority if phase in ('child-pro','401') else 'service_tier' not in req)):
                 errors.append(phase)
             if phase.startswith('401') and count == 1:
                 if phase == '401':
+                    # An in-flight POST keeps the serialized tier on retry.
+                    # Only the next inference can follow a changed setting.
+                    marker.unlink()
                     expected[target] = store(target,'rotated',file='next')
                 elif phase == '401-switch':
                     select('company')
@@ -285,6 +296,7 @@ exec {h.pi} "$@" 2>>"$HOME/pi.log"
         marker.touch(mode=0o600)
         turn('child-pro','pro',requests=6)
         marker.unlink()
+        assert sorted(fast_wire) == [(False,'zstd')]*4 + [(True,'zstd')]*2, fast_wire
         child, = h.db.execute('SELECT child_thread_id FROM orchestration_v2_projection_subagents '
                               'WHERE thread_id=? ORDER BY rowid DESC LIMIT 1',(parent,)).fetchone()
         saved = {}
@@ -306,7 +318,9 @@ exec {h.pi} "$@" 2>>"$HOME/pi.log"
         assert not (home/'refreshes').exists()
         expected['astra'] = store('astra','new',file='next')
         turn('expired','astra')
+        marker.touch(mode=0o600)
         turn('401','company',requests=2)
+        assert not marker.exists() and fast_wire[6:] == [(False,'zstd')]*2
         turn('401-no-replacement','pro','failed')
         turn('401-throttled','company','failed')  # Router refresh spacing already applies.
         turn('401-switch','astra','failed')
@@ -343,7 +357,7 @@ exec {h.pi} "$@" 2>>"$HOME/pi.log"
                 if path.is_file():
                     content = path.read_bytes()
                     assert b'notasignature' not in content and b'must-remain-private' not in content
-        print('PASS:', h.effort, 'standard unless selected; raw Fast response tiers;', len(seen), 'requests including', sum(w for _,w in seen), 'worker requests')
+        print('PASS:', h.effort, 'standard unless selected; Fast payload and hint on parent, child and retry; raw response tiers;', len(seen), 'requests including', sum(w for _,w in seen), 'worker requests')
         print('PASS: installed T3/Pi, three Codex homes and workers, new/resumed, expiry, 401, fail closed, Stop')
     except Exception:
         print('Failed phase:',phase,'synthetic observations:',seen,'mismatches:',errors)
