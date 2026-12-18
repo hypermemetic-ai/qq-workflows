@@ -13,6 +13,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+import uuid
 
 src = Path(__file__).resolve().parent
 home = Path(os.environ['QQ_JOB_TMP']) / 'isolated'
@@ -409,6 +410,15 @@ def report_case(mode, parent, child, folder, go, send):
     return parent,child,mode
 
 
+def owner_thread(initial):
+    # `thread start` sends an agent-authored MCP prompt, not owner input.
+    tid = str(uuid.uuid4())
+    send = (node,src/'send.mjs',binary,str(port),tid)
+    run(*send,'--project-fixture',(home/'id').read_text(),effort,'piWorkflows')
+    run(*send,initial)
+    return tid
+
+
 def case(mode):
     print('Case:',mode,flush=True)
     if mode == 'server-result':
@@ -418,15 +428,17 @@ def case(mode):
     if mode in ('wrong-opener','claimed','wrong-send'):
         (home/mode).touch()
     initial = 'BEGIN-CANARY:'+mode
-    parent = json.loads(run(binary,'thread','start','.','SETUP' if mode=='history' else initial,
-                            '--provider','piWorkflows','--model','openai-codex/gpt-6.3-astra','--json'))['threadId']
     prior = 0
     if mode == 'history':
-        # `thread start` is an agent-created MCP message, not the owner.
+        # Include an actual agent-created MCP opener before the web input.
+        parent = json.loads(run(binary,'thread','start','.','SETUP','--provider','piWorkflows',
+                                '--model','openai-codex/gpt-6.3-astra','--json'))['threadId']
         for message in (topic, initial):
             prior += 1
             wait(lambda: states(parent)==['completed']*prior)
             run(node,src/'send.mjs',binary,str(port),parent,message)
+    else:
+        parent = owner_thread(initial)
     if mode.startswith('issue-'):
         wait(lambda: records(parent,'held'))
         register(parent if mode=='issue-self' else inbox)
@@ -681,6 +693,9 @@ def case(mode):
             reader = ['python3','-IB',src.parent.parent/'change_record.py','--pi-session',parent_path]
             if mode == 'history':
                 assert records(parent,'checked-head')
+                users = [e['message'] for e in map(json.loads,parent_path.read_text().splitlines())
+                         if e.get('message',{}).get('role')=='user']
+                assert users[0]['qqOwnerHold'] and not any(m.get('qqOwnerHold') for m in users[1:])
                 title,body = run('env','GIT_DIR='+str(gitdir),'T3CODE_HOME='+str(home/'offline'),
                                  'python3','-IB','tools/change_record.py','show','HEAD').split('\n',1)
                 change = json.loads(body)

@@ -52,7 +52,7 @@ s.onopen = () =>
         : process.argv[5] === "--project-fixture"
         ? { type: "thread.create", createdBy:"user", creationSource:"web", commandId: crypto.randomUUID(),
             threadId:process.argv[4], projectId:process.argv[6], title:"Project fixture", branch:null, worktreePath:null,
-            runtimeMode:"full-access", interactionMode:"default", modelSelection:projectModel('codex',process.argv[7]) }
+            runtimeMode:"full-access", interactionMode:"default", modelSelection:projectModel(process.argv[8] ?? 'codex',process.argv[7]) }
         : process.argv[5] === "--project-switch"
         ? { type:"thread.model-selection.set", commandId:crypto.randomUUID(),threadId:process.argv[4],
             modelSelection:projectModel(process.argv[6],process.argv[7]) }

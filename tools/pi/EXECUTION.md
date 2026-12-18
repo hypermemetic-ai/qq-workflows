@@ -196,9 +196,24 @@ remain unlabelled. Legacy `title`/`assignment` display text stays display-only;
 the exact private `outcome` remains the sole instruction for those calls.
 An already loaded worker keeps its original presentation until it drains.
 
-`execute` takes the projected active branch before the unresolved
-call, including compaction, edits, images and the current prompt. It checks
-T3 capabilities and requests the same Pi instance, model and thinking level.
+`execute` and `report_issue` inherit the projected active branch before the
+unresolved call. The owner ID comes from the same branch as review, not
+from the shortened model context. If compaction removed the latest owner
+message, the fork inherits that one exact message (including images) before
+the summary so the Git record can still verify it. This never changes the
+parent prompt or restores earlier dialogue. An edit to that message blocks
+dispatch whether or not it survived the cut. A newer genuine input supersedes it.
+
+Pi RPC gives users, agents and restart prompts the same role. At RPC intake,
+check T3's running attempt for a web or mobile user opener or one unclaimed
+steering message. Carry that decision through Pi's steering queue; never pick
+the latest row by time or infer authorship from wording. Agent prompts,
+restarts and ambiguous inputs hold dispatch until fresh owner input. Only
+verified server completions can carry a delivery. A prior input on disk needs
+a unique completed user turn bound to that native entry; T3 does not supply a
+separate native turn ID for a steer. Never revive a stopped grant.
+
+Dispatch checks T3 capabilities and requests the same Pi instance, model and thinking level.
 Both sides default to standard service, including at xhigh. The
 [local Fast preference](RUNTIME.md#service-tier) is checked for each model
 turn using the architect's thread (the verified signed parent for a worker).

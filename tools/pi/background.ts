@@ -1,7 +1,10 @@
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import type { ExtensionAPI, ExtensionContext, ExtensionToolContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
-import { assignment, displayLine, executeInput, filterRetired, control, currentName, gitTool, operation, project, projectName, report, familyPayload, type Task } from "./execution.ts";
+import { assignment, displayLine, executeInput, filterRetired, control, currentName, currentOwner, gitTool, operation, project, projectName, report, familyPayload, type Task } from "./execution.ts";
 import {
   Handoff,
   hash,
@@ -31,6 +34,41 @@ const isDispatch = (name: string) => currentName(name) === operation || name ===
 const isExecutionControl = (name: string) => isDispatch(name) || currentName(name) === control;
 const text = (text: string) => ({ type: "text" as const, text });
 const reply = (body: string, details: unknown) => ({ content: [text(body)], details });
+
+// RPC omits authorship. While running, the host knows the opener but not
+// yet its native turn ID. For an input already on disk at startup (including
+// legacy, unmarked restarts), require the exact completed turn binding.
+function projectedInputs(ctx: ExtensionContext, previous?: string) {
+  const home = process.env.T3CODE_HOME || join(homedir(), ".t3");
+  const db = new DatabaseSync(join(home, "userdata/statev2.sqlite"), { readOnly: true });
+  try {
+    const match = previous ? `r.status='completed' AND m.message_id=json_extract(r.payload_json,'$.userMessageId')
+      AND EXISTS (SELECT 1 FROM orchestration_v2_projection_provider_turns v
+        WHERE v.run_attempt_id=json_extract(r.payload_json,'$.activeAttemptId')
+          AND +v.thread_id=r.thread_id AND v.provider_thread_id=p.provider_thread_id
+          AND json_extract(v.payload_json,'$.nativeThreadRef.nativeId')=json_extract(p.payload_json,'$.nativeThreadRef.nativeId')
+          AND json_extract(v.payload_json,'$.nativeThreadRef.strength')='strong'
+          AND json_extract(v.payload_json,'$.nativeTurnRef.strength')='strong'
+          AND json_extract(v.payload_json,'$.nativeTurnRef.nativeId')=?
+          AND NOT coalesce(json_extract(v.payload_json,'$.promptDropped'),0))` :
+      "r.status='running' AND m.node_id=json_extract(r.payload_json,'$.rootNodeId')";
+    return db.prepare(`SELECT m.message_id AS id, m.message_id=json_extract(r.payload_json,'$.userMessageId') AS opener,
+        json_extract(m.payload_json,'$.createdBy')='user' AND json_extract(m.payload_json,'$.creationSource') IN ('web','mobile')
+          AND json_extract(m.payload_json,'$.scheduledTaskId') IS NULL
+          AND (m.message_id<>json_extract(r.payload_json,'$.userMessageId')
+               OR json_extract(r.payload_json,'$.restartContinuationOfRunId') IS NULL) AS owner
+      FROM orchestration_v2_projection_runs r
+      CROSS JOIN orchestration_v2_projection_provider_threads p ON p.thread_id=r.thread_id AND p.provider_thread_id=r.provider_thread_id
+      CROSS JOIN orchestration_v2_projection_messages m ON m.thread_id=r.thread_id AND m.run_id=r.run_id
+        AND m.role='user'
+      WHERE r.thread_id=? AND r.provider_instance_id=?
+        AND json_extract(p.payload_json,'$.nativeThreadRef.nativeId')=?
+        AND ${match}`)
+      .all(thread(), instance, ctx.sessionManager.getSessionFile()!, ...(previous ? [previous] : []));
+  } finally {
+    db.close();
+  }
+}
 
 // Rebuild from successful calls on the selected branch, including legacy
 // grants. A correction, review or cancellation belongs to just one request.
@@ -137,7 +175,7 @@ export function requireReviewed(ctx: ExtensionContext) {
   // Sibling deliveries and their reviews can arrive in different orders.
   // Only contiguous acceptances under the current owner input qualify.
   // Never look through a new dispatch, failed control, steer or cancellation.
-  const owner = branch.findLast(e => e.type === "message" && e.message.role === "user" && !("qqDelivery" in e.message));
+  const owner = currentOwner(branch);
   let writer: Receipt | undefined, current = false;
   for (const entry of controls.reverse()) {
     if (entry.type !== "message" || entry.message.role !== "toolResult" || entry.message.isError ||
@@ -162,7 +200,11 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
   let discovered = false,
     launching = false;
   filterRetired(pi);
-  pi.on("session_start", () => pi.setActiveTools(exposed));
+  let priorOwner: string | undefined;
+  pi.on("session_start", (_, ctx) => {
+    priorOwner = ctx.mode === "rpc" ? currentOwner(ctx.sessionManager.getBranch())?.id : undefined;
+    pi.setActiveTools(exposed);
+  });
   // Sequential calls in one assistant batch may not see sibling results
   // until turn_end. Reserve each successful launch and control immediately.
   const started = new Map<string, Grant>(), controlled = new Set<string>();
@@ -197,15 +239,52 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
       nested.delete(call);
     }
   }
+  // T3 commits each prompt before sending the RPC. Attribute it on arrival:
+  // queued steers skip before_agent_start and can all be visible by message_end.
+  // Never guess an order from text, timestamps or mutable display ordinals.
+  let seenInputs = new Set<string>();
+  let ownerQueue: { owner: boolean; queued: boolean }[] | undefined = [];
+  pi.on("input", (e, ctx) => {
+    if (ctx.mode !== "rpc") return;
+    // Stop can drop a queued steer without emitting its message. Never
+    // transfer that decision to a later prompt if the queues diverged.
+    if (e.streamingBehavior && ownerQueue?.at(-1)?.queued && !ctx.hasPendingMessages()) ownerQueue = undefined;
+    let owner = false;
+    try {
+      const rows = projectedInputs(ctx);
+      const openers = rows.filter(r => r.opener);
+      if (openers.length === 1 && e.source === "rpc") {
+        const id = String(openers[0].id);
+        if (!seenInputs.has(id) && !e.streamingBehavior && rows.length === 1) {
+          // A rejected preflight may have had no message_end or agent_settled.
+          ownerQueue = [];
+          seenInputs = new Set([id]);
+          owner = !!openers[0].owner;
+        } else if (seenInputs.has(id)) {
+          const fresh = rows.filter(r => !seenInputs.has(String(r.id)));
+          if (fresh.length === 1) {
+            seenInputs.add(String(fresh[0].id));
+            owner = !!fresh[0].owner;
+          }
+        }
+      }
+    } catch { /* Missing provenance is a hold. */ }
+    ownerQueue?.push({owner, queued: !!e.streamingBehavior});
+  });
+  pi.on("agent_settled", () => { ownerQueue = []; });
   pi.on("message_end", ({ message: m }, ctx) => {
     if (m.role === "toolResult" && isExecutionControl(m.toolName)) {
       const { nestedCalls, ...compact } = m;
       return { message: compact };
     }
     if (m.role !== "user") return;
+    const owner = ctx.mode !== "rpc" || ownerQueue?.shift()?.owner;
     const body =
       typeof m.content === "string" ? m.content : m.content.map((c) => (c.type === "text" ? c.text : "")).join("");
-    if (!body.startsWith("Delegated task node:delegated-task:")) return;
+    if (!body.startsWith("Delegated task node:delegated-task:")) {
+      if (owner) return;
+      return { message: { ...m, qqOwnerHold: true } };
+    }
     // T3's wake is the only delivery path. Never use its free text or an
     // assistant's claimed task id as proof of a result or a new owner turn.
     const markers: Delivery[] = [], notes: string[] = [];
@@ -237,7 +316,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
     }
     const note = notes.join("\n\n") || "Unverified or stale T3 completion. Do not rely on it; reconcile the task.";
     const delivery = markers.length === 1 ? markers[0] : markers;
-    return { message: { ...m, content: [text(note)], ...(markers.length ? { qqDelivery: delivery } : {}) } };
+    return { message: { ...m, content: [text(note)], ...(markers.length ? { qqDelivery: delivery } : { qqOwnerHold: true }) } };
   });
   // Capture the common instructions before the per-actor project guidance
   // and T3 bridge run. The child loads its own registered passages.
@@ -294,6 +373,10 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
     requireOk(jobs.size < 5 || (jobs.size === 5 && inspection === "review"),
       "Five outstanding checks; only one additional reviewer is allowed.");
     const { refs, history, raw } = project(ctx, call, reporting ? report : operation, inspection);
+    if (refs.owner === priorOwner) {
+      const prior = projectedInputs(ctx, priorOwner);
+      requireOk(prior.length === 1 && prior[0].owner, "Unverified prior input. Reconcile in a fresh turn.");
+    }
     const { title, prompt, outcome } = reporting
       ? { title: "Report a workflow issue", prompt: "Check the evidence and file one private workflow report if supported.", outcome: input.issue }
       : assignment(input, raw);
@@ -420,9 +503,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[])
       }
       store.current();
       const branch = ctx.sessionManager.getBranch();
-      const owner = branch.findLast(
-        (e) => e.type === "message" && e.message.role === "user" && !("qqDelivery" in e.message),
-      );
+      const owner = currentOwner(branch);
       if (action === "steer") {
         try {
           stable(ctx, signal);
