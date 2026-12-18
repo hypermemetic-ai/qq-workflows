@@ -354,6 +354,58 @@ const [cold]=await ask('Short after cut',text('Noted.'));
 assert.doesNotMatch(json(cold),/Long safe dialogue/);assert.match(json(cold),/Clean worker summary/);
 assert.ok(!cold.input[0].tools.some(t=>t.name==='read'));
 console.log('Real parent journal reopened without private prefix; short post-cut epoch returned to native declarations.');
+parent.dispose();
+
+// One uninterrupted session. Each combined wake counts once on the
+// architect but can turn into five individual findings for an ordinary worker.
+for(const name of ['threads','provider_threads','runs','messages','subagents'])db.exec(`DELETE FROM ${table+name}`);
+lead=SessionManager.create(root,home+'/sessions');
+bind(actor,lead);
+lead.appendMessage({role:'user',content:long,timestamp:1});
+parent=await open(lead);
+const ongoing=[];
+async function accept(group,origin){
+  const taskIds=[];
+  for(const job of group){
+    await child(job,[read(),text('Signed sample result.')]);
+    taskIds.push(job.store.read('grant').taskId);
+    db.prepare(`UPDATE ${table}subagents SET payload_json=json_set(payload_json,'$.status','completed') WHERE child_thread_id=?`).run(job.id);
+    db.prepare(`UPDATE ${table}runs SET status='completed' WHERE thread_id=?`).run(job.id);
+  }
+  db.prepare(`UPDATE ${table}runs SET status='completed' WHERE thread_id=?`).run(actor);
+  db.prepare(`UPDATE ${table}runs SET payload_json=json_set(payload_json,'$.delegatedCompletion.disposition','open') WHERE run_id=?`).run(origin);
+  const wake=randomUUID(),body='Delegated task node:'+taskIds.join(' ')+' PRIVATE_WAKE';
+  add('runs',actor,wake,actor,'running',2,instance,{userMessageId:wake,rootNodeId:wake});
+  add('messages',actor,wake,'user',wake,wake,{createdBy:'agent',creationSource:'server',text:body,delegatedCompletion:{parentRunId:origin,taskIds}});
+  const reviews=group.map(j=>call('manage_execution',{action:'accept',request:j.store.id,instruction:'Reviewed the sample.'}));
+  ongoing.push(...await play(parent,lead,body,[reviews,text('Reviewed.')]));
+  const results=lead.getBranch().filter(e=>e.message?.toolName==='manage_execution').slice(-group.length);
+  assert.deepEqual(results.map(e=>e.message.details?.status),group.map(()=>'returned'));
+}
+for(let i=0;i<3;i++){
+  const batch=Array.from({length:5},()=>dispatch('read-only'));
+  if(i===2)batch.push(dispatch('review'));
+  ongoing.push(...await ask('Batch '+i,batch,text('Pending.')));
+  const origin=run,group=jobs.slice(-batch.length);
+  await accept(group.slice(0,5),origin);
+  if(i===2){
+    ongoing.push(...await ask('Hold for the reviewer.',text('Still pending.')));
+    await accept(group.slice(5),origin);
+  }
+}
+stable(ongoing);
+const revised='New owner correction after review.';
+const [nextRound]=await ask(revised,dispatch('Ordinary'),text('Pending.'));
+const [nextWorker]=await child(jobs.at(-1),[read(),text('Updated.')]);
+const end=eligible(nextRound)+1;
+assert.deepEqual(nextRound.input.slice(0,eligible(ongoing[0])+1),ongoing[0].input.slice(0,eligible(ongoing[0])+1));
+assert.deepEqual(nextWorker.input.slice(0,end),nextRound.input.slice(0,end));
+assert.equal(nextWorker.input[end-1].content[0].text,revised);
+assert.equal(nextWorker.input.slice(end).filter(m=>m.role==='user').length,2);
+assert.equal(json(nextWorker).split('Signed sample result.').length,17);
+assert.doesNotMatch(json(nextWorker),/PRIVATE_WAKE|receipt verified|Reviewed the sample\./);
+assert.ok(jobs.at(-1).store.read('affinity').match);
+console.log('Combined findings reached the lookup limit. Pending review held the parent stable until the next genuine owner after acceptance.');
 parent.dispose();db.close();
 
 // Conflict between the verified fork and either Pi's request or final

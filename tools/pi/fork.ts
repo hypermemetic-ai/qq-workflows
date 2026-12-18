@@ -6,7 +6,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { createCodingTools, createReadOnlyTools, estimateTokens, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { control, currentRules, gitTool, historyTool, mailTool, operation, ordinary, report } from "./execution.ts";
 import { audioParameters } from "./audio.ts";
-import { hash, requireOk, route, type Grant, type Snapshot } from "./handoff.ts";
+import { deliveries, hash, requireOk, route, type Grant, type Snapshot } from "./handoff.ts";
 
 export type Seat = (ctx: ExtensionContext, grant?: Grant) => string;
 const controls = [control, gitTool, historyTool, mailTool, operation, report];
@@ -81,11 +81,27 @@ function checkCatalog(tools: Prefix["tools"]) {
   requireOk(tools.every(t => t.type === "function") && isDeepStrictEqual(tools.map(t => t.name), catalog));
 }
 
+type Accepted = (ctx: ExtensionContext, call: string, request: string) => boolean;
+
+// The provider looks back up to 20 eligible message endings. Reserve one
+// each for the recap, bundled findings and assignment. Each later delivery
+// can add several individual findings to the ordinary worker's suffix.
+function renew(ctx: ExtensionContext, after: AgentMessage[], accepted: Accepted) {
+  let endings = 3;
+  for (const m of after) if (m.role === "user" && !("qqOwnerHold" in m))
+    endings += "qqDelivery" in m ? deliveries(m).length : 1;
+  if (endings < 20) return false;
+  const last = after.findLast(m => m.role === "assistant");
+  const review = after.findLast(m => m.role === "toolResult");
+  if (last?.stopReason !== "stop" || !review || review.isError || review.toolName !== control) return false;
+  const result = review.details as {status?:string; request?:string} | undefined;
+  return result?.status === "returned" && !!result.request && accepted(ctx,review.toolCallId,result.request);
+}
+
 // Start only before a genuine opener, never in the middle of a tool loop.
-// Leave all subsequent calls/results, steers and system patches in place.
 // A native cut invalidates the anchor; a fresh process reconstructs from the
 // active projection, never from an earlier witness on disk.
-export function architectFork(pi: ExtensionAPI, seat: Seat, allowed: string[], policy: () => string | undefined) {
+export function architectFork(pi: ExtensionAPI, seat: Seat, allowed: string[], policy: () => string | undefined, accepted: Accepted) {
   let start: number | undefined, opener = false, toolsAdded: Tool[] | undefined;
   let prepared: (Pick<Prefix, "messages" | "recap" | "seat"> &
     {depth?: [number, number]; notices: string[]; entering: boolean}) | undefined;
@@ -108,11 +124,12 @@ export function architectFork(pi: ExtensionAPI, seat: Seat, allowed: string[], p
     try {
       const me = seat(ctx), active = [...pi.getActiveTools()].sort();
       requireOk(active.every(n => allowed.includes(n)) && controls.every(n => active.includes(n)));
-      // Extend through clean dialogue only. Once a tool loop, delivery or
-      // other private state intervenes, keep the parent input append-only.
-      const advance = fresh && start !== undefined && messages.slice(start,-1).every(m =>
+      // Extend clean dialogue freely. After tool use leave the private loop
+      // intact until a quiet, accepted boundary risks aging out of lookup.
+      const advance = fresh && start !== undefined && (messages.slice(start,-1).every(m =>
         (m.role === "user" && !("qqDelivery" in m || "qqOwnerHold" in m)) ||
-        (m.role === "assistant" && !m.content.some(c => c.type === "toolCall")));
+        (m.role === "assistant" && !m.content.some(c => c.type === "toolCall"))) ||
+        renew(ctx,messages.slice(start+1),accepted));
       const at = start === undefined || advance ? messages.length-1 : start;
       const past = messages.slice(0, at), tools = getCurrentTools(past);
       const prompt = getCurrentSystemPrompt(past);
