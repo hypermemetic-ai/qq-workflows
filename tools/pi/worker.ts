@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ExtensionAPI, ExtensionContext, SessionManager } from "@earendil-works/pi-coding-agent";
 import { reporter, reporting, reportTools } from "./report.ts";
-import { workerFork, type Seat } from "./fork.ts";
+import { measureHead, workerFork, type Seat } from "./fork.ts";
 import { joinWave } from "./checkpoint.ts";
 import { audioAllowed, audioBash, foregroundPayload, publishAudio } from "./audio.ts";
 import { createTrace, currentRules, direction, directionRule, filterRetired, findingRule, guardedBash, ordinary, summary } from "./execution.ts";
@@ -252,9 +252,15 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
       // Pi loads the route and worker separately. Bind only this input array:
       // T3 can shallow-copy the outer payload to set a tier. Never serialize
       // the marker or depend on global state or the order of other requests.
+      const sample = initial && snapshot.fork?.first;
+      let match: boolean | undefined;
+      if (sample) measureHead(shaped.input,sample.end,wire => { match = sample.wire === wire; });
       Object.defineProperty(shaped.input, Symbol.for("qq.pi.codex.fork"), {value:{
         request, parent:grant.parent, session,
-        observe:initial ? (cached:number | null) => store.save("affinity", {v:1,session,cached}) : undefined,
+        observe:initial ? (cached:number | null) => store.save("affinity", sample ? {
+          v:2,session,cached,match:match ?? null,opening:sample.opening,
+          items:sample.end,fixed:sample.fixed,prior:sample.prior,total:sample.total,
+        } : {v:1,session,cached}) : undefined,
       }});
       return shaped;
     } catch { sources = undefined; }

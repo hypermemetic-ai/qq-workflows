@@ -263,7 +263,7 @@ def cache_sample(path, session, *, parent=False):
     return samples
 
 
-def affinity_sample(folder, session, samples):
+def affinity_sample(folder, session, samples, first_forks=None):
     # Only a completed fork transport corroborated by the first native
     # response. Never promote a retry or infer a hit from the prefix alone.
     if not samples or not isinstance(samples[0], tuple):
@@ -273,12 +273,29 @@ def affinity_sample(folder, session, samples):
     if not isinstance(record, dict):
         return
     cached = record.get('cached')
-    if record != {'v':1, 'session':session, 'cached':cached}:
+    if not ((cached is None and read == 0) or (type(cached) is int and cached == read)):
         return
-    if cached is None and read == 0:
-        return 'unknown'
-    if type(cached) is int and cached == read:
-        return 'positive' if read else 'zero'
+    if record.get('v') == 2:
+        match, opening, items = record.get('match'), record.get('opening'), record.get('items')
+        fixed, prior, total = (record.get(k) for k in ('fixed','prior','total'))
+        if (record != dict(v=2, session=session, cached=cached, match=match, opening=opening,
+                           items=items, fixed=fixed, prior=prior, total=total)
+                or type(items) is not int or not 3 <= items < 2**31
+                or not ((type(opening) is int and 0 < opening < 2**31) or opening is None)
+                or not (type(match) is bool or match is None)
+                or not all(type(v) is int for v in (fixed, prior, total)) or not 0 < fixed <= prior < total < 2**31):
+            return
+        if first_forks is not None:
+            state = 'match' if match else 'unavailable' if match is None else 'mismatch'
+            count = 'unreported' if cached is None else str(cached)
+            baseline = str(opening) if opening else 'zero/unavailable'
+            first_forks[folder.name[:12]] = (
+                f'First fork candidate · {items} items · parent opening read {baseline} · '
+                f'final prefix/settings and routing {state} · read {count} tokens · '
+                f'estimates: static {fixed}, through prior dispatch {prior}, shared {total}.')
+    elif record != {'v':1, 'session':session, 'cached':cached}:
+        return
+    return 'unknown' if cached is None else 'positive' if read else 'zero'
 
 
 def cache_report(items):
@@ -288,7 +305,7 @@ def cache_report(items):
     if not grants:
         return []
     groups, skipped, seen = defaultdict(list), Counter(), set()
-    shared, affinity = 0, Counter()
+    shared, affinity, first_forks = 0, Counter(), {}
     for item in [None, *grants]:
         try:
             if item is None:
@@ -305,7 +322,7 @@ def cache_report(items):
                     folder = PI/'requests'/g['request']
                     if signed(folder, 'prefix') == {'v':1, 'session':session}:
                         shared += 1
-                        if result := affinity_sample(folder, session, samples):
+                        if result := affinity_sample(folder, session, samples, first_forks):
                             affinity[result] += 1
                 except (OSError, ValueError, TypeError):
                     pass
@@ -327,6 +344,10 @@ def cache_report(items):
     if affinity:
         lines.append(f'Fork affinity sent · first cached tokens: {affinity["positive"]} positive, '
                      f'{affinity["zero"]} explicit zero, {affinity["unknown"]} unreported.')
+        if len(grants) == 1:
+            lines.extend(first_forks.values() or ['No isolated first-fork measurement.'])
+        elif first_forks:
+            lines.append('First fork candidates (open for depth estimates): ' + ', '.join(first_forks))
     for name in ('first','later','after cut','parent'):
         if group := groups[name]:
             reads, prompts = zip(*group)

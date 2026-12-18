@@ -65,11 +65,19 @@ the non-serializable marker on its input array. The route checks Pi's own
 key and generated headers before applying the pair, including on 401 retry.
 An unmarked request never changes affinity. A conflicting identity on a marked
 request stops before transmission. The first completed fork response records
-only a signed child session binding and raw cached-token count (null if absent)
-in the existing private request directory. Check `work_history` for actual
-reads; the offline transport test `bash tools/pi/test-execution.sh fork`
-does not demonstrate live reuse. A parent already producing signed prefix
-witnesses needs no reload for new workers to use this route.
+a signed child session binding and raw cached-token count (null if absent)
+in the existing private request directory. A parent already producing signed
+prefix witnesses needs no reload for new workers to use this route.
+
+After the parent loads the measurement hooks, a [first-fork candidate](EXECUTION.md#workflows-shared-prefix)
+also compares the final SDK input prefix, request settings (excluding child
+identity metadata) and outbound `session-id` and routing hint. The signed
+snapshot carries one hash; the child records only the comparison and depth
+estimates alongside the count. No extra inference, payload logs or account
+reads. This cannot observe server-side changes or identify a cache source.
+`bash tools/pi/test-execution.sh fork` checks final compressed HTTP bodies
+and headers offline, including a deliberately changed prefix after the
+original check. Use `work_history` for live observations.
 
 ## Workflows compaction pilot (off by default)
 

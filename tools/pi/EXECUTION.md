@@ -83,6 +83,24 @@ raw cache counters before Pi defaults them to zero. Compare first-response
 reads and total uncached input, not the flags alone. No provider calls,
 account reads or recurring scans.
 
+For architect → **first** worker reuse, use `work_history({ref:…})` on
+one useful execution after a natural parent load or compaction. `First fork
+candidate` requires a single dispatch before any other launch in the new
+working tail, and dialogue in the shared head newer than the last retained
+dispatch or delivery. Parallel openings and later siblings don't qualify.
+A new process alone doesn't make old dialogue new.
+
+Look for a [transport match](RUNTIME.md#fork-cache-affinity) and a raw
+first read well into the new part of the head. The parent opening read is
+what Pi reported cached on the first request with this head, before any
+new worker; a large read there can reveal an already warm prefix. A zero
+or unavailable value doesn't prove a cold cache. The three cumulative depths
+are Pi estimates: the catalog and policy, through potentially repeated
+dialogue, and the full shared dialogue. They're **not** server boundaries.
+If the new portion is small, the read is near a boundary, or a prior fork
+could account for it, leave the result inconclusive. A later deep sibling
+hit cannot pass this check. Don't reset keys or run warm-up requests.
+
 New Workflows `t3_thread_read` results omit workspace settings, counts of runs
 and items, and redundant or null metadata. A local item's omitted source is
 `thread.threadId`; matching run model/provider fields inherit the thread values.
