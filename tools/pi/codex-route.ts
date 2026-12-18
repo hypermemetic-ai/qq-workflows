@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { lazyStream, type ProviderStreams, type StreamOptions } from "@earendil-works/pi-ai";
 import { builtinProviders } from "@earendil-works/pi-ai/providers/all";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { pilotDirectory, precompute } from "./precompute.ts";
 
 const helper = join(__dirname, "codex-route.py");
 const endpoint = "https://chatgpt.com/backend-api";
@@ -16,7 +17,7 @@ const unavailable = "Selected Codex route unavailable. Check codex-route and the
 
 type Access = { token: string; account: string; binding: string };
 
-function lookup(mode: "check" | "request", signal?: AbortSignal, rejected?: Access) {
+function lookup(mode: "check" | "request" | "peek", signal?: AbortSignal, rejected?: Access) {
   return new Promise<Access | undefined>((resolve, reject) => {
     const fail = () => reject(new Error(unavailable));
     if (signal?.aborted) return fail();
@@ -87,9 +88,9 @@ function fastObservation(route: { hint?: string }, options?: StreamOptions): Pic
   };
 }
 
-async function routed<T extends StreamOptions>(baseUrl: string, options?: T) {
+async function routed<T extends StreamOptions>(baseUrl: string, options?: T, peek = false) {
   if (baseUrl !== endpoint) throw new Error(unavailable);
-  const access = (await lookup("request", options?.signal))!;
+  const access = (await lookup(peek ? "peek" : "request", options?.signal))!;
   const route: { hint?: string } = {};
   const fetch: typeof globalThis.fetch = async (url, init) => {
     if (url !== endpoint + "/codex/responses" || init?.method !== "POST") throw new Error(unavailable);
@@ -103,6 +104,7 @@ async function routed<T extends StreamOptions>(baseUrl: string, options?: T) {
     const response = await send(access);
     if (response.status !== 401) return response;
     await response.body?.cancel();
+    if (peek) throw new Error(unavailable);
     const replacement = await lookup("request", init.signal ?? options?.signal, access);
     const retry = await send(replacement!);
     if (retry.status !== 401) return retry;
@@ -111,12 +113,14 @@ async function routed<T extends StreamOptions>(baseUrl: string, options?: T) {
   };
   // A pooled websocket can outlive the identity used to open it. Use one
   // authenticated HTTP request per inference, including on restored sessions.
-  return { ...options, ...fastObservation(route, options), apiKey: access.token, transport: "sse" as const, maxRetries: 0, fetch };
+  return { ...options, ...(!peek && fastObservation(route, options)), apiKey: access.token, transport: "sse" as const, maxRetries: 0, fetch };
 }
 
 export default function codexRoute(pi: ExtensionAPI) {
   const builtin = builtinProviders().find((p) => p.id === "openai-codex")!;
   const streams: ProviderStreams = builtin;
+  const dir = pilotDirectory();
+  const observe = dir ? precompute(pi, dir) : undefined;
   pi.registerProvider({
     ...builtin,
     auth: {
@@ -139,7 +143,18 @@ export default function codexRoute(pi: ExtensionAPI) {
       return lazyStream(model, async () => streams.stream(model, context, await routed(model.baseUrl, options)), undefined, options?.signal);
     },
     streamSimple(model, context, options) {
-      return lazyStream(model, async () => streams.streamSimple(model, context, await routed(model.baseUrl, options)), undefined, options?.signal);
+      const probe = observe?.(options?.signal);
+      const stream = lazyStream(model, async () => {
+        // Both the private model copy and the active slot must agree. An old
+        // router rejects the wrapped endpoint before any credential lookup.
+        const peek = model.baseUrl === "qq-no-refresh:" + endpoint;
+        if (peek !== !!probe?.peek) throw new Error(unavailable);
+        const target = peek ? {...model, baseUrl: endpoint} : model;
+        return streams.streamSimple(target, context, await routed(target.baseUrl, options, peek));
+      }, undefined, options?.signal);
+      const finish = probe?.finish;
+      if (finish) void stream.result().then(result => finish(result.stopReason === "stop"), () => finish(false));
+      return stream;
     },
   });
 }
