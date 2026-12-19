@@ -12,12 +12,43 @@ import sys
 import threading
 
 
+class Deferred(ValueError):
+    """A consumer, local edit or temporary lock can clear on retry."""
+
+
+class GitError(ValueError):
+    """Git diagnostics are for the local operator, never the publisher receipt."""
+
+    def __init__(self, diagnostic, command):
+        super().__init__(diagnostic)
+        self.command = command
+
+
+# The installed publisher supplies a startup fence to its Git children. If the
+# Python process exits first, the mutating Git process still holds the fence.
+publisher_fence_fd = None
+
+
+def git_child_options():
+    if publisher_fence_fd is None:
+        return {}
+    if os.name == "nt":
+        import msvcrt
+        info = subprocess.STARTUPINFO()
+        info.lpAttributeList = {"handle_list": [msvcrt.get_osfhandle(publisher_fence_fd)]}
+        return {"startupinfo": info, "close_fds": True}
+    return {"pass_fds": (publisher_fence_fd,)}
+
+
 def git(*args, cwd=None, input=None, refusal=None):
     p = subprocess.run(["git", "--no-optional-locks", "--no-replace-objects", *args], cwd=cwd,
                        input=input.encode("utf-8") if input is not None else None, capture_output=True, timeout=45,
-                       env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+                       env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}, **git_child_options())
     if p.returncode:
-        raise ValueError(p.stderr.decode("utf-8", errors="replace").strip() or refusal or f"git {args[0]} declined")
+        if refusal and p.returncode == 1:
+            raise ValueError(refusal)
+        command = args[2] if args[0] == "-c" else args[0]
+        raise GitError(p.stderr.decode("utf-8", errors="replace").strip() or refusal or f"git {command} declined", command)
     return p.stdout.decode("utf-8", errors="surrogateescape")
 
 
@@ -36,8 +67,18 @@ def inside(path, directory):
     return path == directory or directory in path.parents
 
 
-def check_consumers(topics, trees, release):
+def branch_name(ref):
+    for prefix in ("refs/heads/", "refs/remotes/origin/", "origin/"):
+        if ref and ref.startswith(prefix):
+            return ref[len(prefix):]
+    return ref
+
+
+def check_consumers(topics, trees, release, publisher=None):
     # In T3, an open thread can own a branch even after its directory disappeared.
+    if publisher:
+        # Retain the original binding after worktree removal, including on retries.
+        release = publisher.path
     home = Path(os.environ.get("T3CODE_HOME", Path.home() / ".t3"))
     db = home / "userdata/statev2.sqlite"
     if not db.is_file():
@@ -54,17 +95,34 @@ def check_consumers(topics, trees, release):
                 raise ValueError("Checkout contains a registered project")
             if any(inside(path, worktree) for worktree in paths):
                 projects.add(project)
-        live = " WHERE deleted_at IS NULL AND archived_at IS NULL"
-        threads = list(conn.execute("SELECT project_id, branch, worktree_path FROM projection_threads" + live))
-        for project, payload in conn.execute("SELECT project_id, payload_json FROM orchestration_v2_projection_threads" + live):
+        live = " WHERE deleted_at IS NULL"
+        if publisher:
+            publisher.check_project(conn)
+        else:
+            live += " AND archived_at IS NULL"
+        threads = list(conn.execute("SELECT thread_id, project_id, branch, worktree_path FROM projection_threads" + live))
+        for thread_id, project, payload in conn.execute(
+                "SELECT thread_id, project_id, payload_json FROM orchestration_v2_projection_threads" + live):
             thread = json.loads(payload)
-            threads.append((project, thread.get("branch"), thread.get("worktreePath")))
-        for project, branch, path in threads:
+            if publisher and (thread.get("id", thread_id) != thread_id or thread.get("projectId", project) != project):
+                raise ValueError("T3 thread identity disagrees with its projection")
+            threads.append((thread_id, project, thread.get("branch"), thread.get("worktreePath")))
+        if publisher:
+            owners = [row for row in threads if row[0] == publisher.owner]
+            if not owners:
+                raise ValueError("T3 owner registration is missing")
+            if any(project != publisher.project or branch not in topics or path != str(release)
+                   for _, project, branch, path in owners):
+                raise ValueError("The T3 owner no longer matches the project, branch and path")
+        for thread_id, project, branch, path in threads:
+            if publisher and thread_id == publisher.owner:
+                continue
             checkout = Path(path).resolve() if path else None
-            if branch in topics and (project in projects or (checkout and any(inside(checkout, p) for p in paths))):
-                raise ValueError(f"An open T3 thread uses {branch}")
-            if release and checkout and inside(checkout, release):
-                raise ValueError("An open T3 thread uses the checkout")
+            name = branch_name(branch)
+            if name in topics and (project in projects or (checkout and any(inside(checkout, p) for p in paths))):
+                raise Deferred(f"Another T3 thread uses {name}")
+            if release and checkout and (inside(checkout, release) or (publisher and inside(release, checkout))):
+                raise Deferred("Another T3 thread uses the checkout")
 
 
 def raise_walk_error(error):
@@ -80,17 +138,25 @@ def check_checkout(path, oid):
     for directory, children, files in os.walk(path, onerror=raise_walk_error):
         if Path(directory) != path and (".git" in children or ".git" in files):
             raise ValueError("Released checkout contains a nested Git repository")
+        if any(name.startswith(".study-hold-") for name in children + files):
+            raise Deferred("Released checkout contains a study hold")
+    check_index(path)
+    if git("status", "--porcelain", "--untracked-files=all", "--ignored", "--ignore-submodules=none", cwd=path):
+        raise Deferred("Released checkout contains changed, untracked or ignored files")
+
+
+def check_index(path):
     # A normal status can hide local edits when either of these index flags is set.
     entries = git("ls-files", "-v", "-z", cwd=path).split("\0")
     if any(e and (e[0].islower() or e.startswith("S ")) for e in entries):
-        raise ValueError("Released checkout has hidden index entries")
-    if git("status", "--porcelain", "--untracked-files=all", "--ignored", "--ignore-submodules=none", cwd=path):
-        raise ValueError("Released checkout contains changed, untracked or ignored files")
+        raise Deferred("Checkout has hidden index entries")
 
 
-def check_usage(topics, release):
+def check_usage(topics, release, publisher=None, expected_main=None):
     trees = worktrees()
-    check_consumers(topics, trees, release)
+    if publisher:
+        publisher.check_workspace(trees, release, expected_main)
+    check_consumers(topics, trees, release, publisher)
     topic_refs = {"refs/heads/" + name for name in topics}
     cached_names = {"refs/remotes/origin/" + name for name in topics}
     cache_users = {}
@@ -98,14 +164,14 @@ def check_usage(topics, release):
     for tree in trees:
         path = Path(tree["worktree"])
         if not path.is_dir():
-            raise ValueError("A registered checkout is unavailable")
+            raise Deferred("A registered checkout is unavailable")
         # Private refs and worktree-specific config are visible only from their checkout.
         for row in git("for-each-ref", "--format=%(refname)%09%(symref)%09%(upstream)", cwd=path).splitlines():
             ref, alias, upstream = row.split("\t")
             if ref in topic_refs and alias:
                 raise ValueError(f"Topic name is a symbolic reference: {ref}")
             if alias in topic_refs or upstream in topic_refs:
-                raise ValueError(f"Another reference still uses a requested topic: {ref} in {path}")
+                raise Deferred(f"Another reference still uses a requested topic: {ref} in {path}")
             if ref not in topic_refs:
                 for dependency in (upstream, alias):
                     if dependency in cached_names:
@@ -116,8 +182,14 @@ def check_usage(topics, release):
             key, _, value = entry.partition("\n")
             if key.startswith("remote.") and key.endswith(".fetch"):
                 mappings.append((key, value))
+            if key.startswith("branch.") and key.endswith((".t3-merge-base", ".t3-merge-base-ref", ".gh-merge-base")):
+                dependent = key.removeprefix("branch.").rpartition(".")[0]
+                if dependent not in topics and branch_name(value) in topics:
+                    raise Deferred(f"Another branch uses the requested merge base: {dependent}")
         configs.add(tuple(mappings))
     matches = [t for t in trees if t.get("branch") in topic_refs]
+    if publisher and len(matches) > 1:
+        raise Deferred("The topic is checked out in multiple worktrees")
     for tree in matches:
         if release is None or Path(tree["worktree"]).resolve() != release:
             raise ValueError(f"{tree['branch']} is checked out at {tree['worktree']}")
@@ -130,12 +202,12 @@ def check_usage(topics, release):
         path = Path(tree["worktree"])
         admin = Path(git("rev-parse", "--absolute-git-dir", cwd=path).strip())
         if any((admin / marker).exists() for marker in ("rebase-merge", "rebase-apply", "BISECT_START", "sequencer")):
-            raise ValueError(f"A Git operation may hold another branch in {path}")
+            raise Deferred(f"A Git operation may hold another branch in {path}")
         for marker in ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"):
             head = admin / marker
             if head.exists() and (tree.get("branch") in topic_refs | {"refs/heads/main", None}
                                   or not set(head.read_text().splitlines()).isdisjoint(topics.values())):
-                raise ValueError(f"A Git operation still uses a requested branch or commit in {path}")
+                raise Deferred(f"A Git operation still uses a requested branch or commit in {path}")
     return cache_users, configs
 
 
@@ -203,7 +275,7 @@ def require_absent(names):
         if probe.returncode == 0:
             raise ValueError(f"Kept {name}: its name exists or was recreated during cleanup")
         if probe.returncode != 2:
-            raise ValueError(f"Git could not confirm that {ref} is absent: {probe.stderr.decode(errors='replace').strip()}")
+            raise GitError(f"Git could not confirm that {ref} is absent: {probe.stderr.decode(errors='replace').strip()}", "show-ref")
 
 
 def check_retiring_history(refs, release, target):
@@ -236,7 +308,7 @@ def clean_retired_config(topics, absent):
     # A ref can be recreated between the deletion and config cleanup. Let Git
     # reserve the absent names while editing config so a new branch keeps its settings.
     with subprocess.Popen(["git", "update-ref", "--no-deref", "--stdin"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE) as txn:
+                          stderr=subprocess.PIPE, **git_child_options()) as txn:
         watchdog = threading.Timer(45, txn.kill)
         watchdog.start()
         try:
@@ -251,7 +323,7 @@ def clean_retired_config(topics, absent):
                 git("config", "--local", "--remove-section", "branch." + name)
             _, error = txn.communicate(b"commit\n", timeout=45)
             if txn.returncode:
-                raise ValueError(error.decode("utf-8", errors="replace").strip() or "Branch config reservation ended unexpectedly")
+                raise GitError(error.decode("utf-8", errors="replace").strip() or "Branch config reservation ended unexpectedly", "update-ref")
         finally:
             watchdog.cancel()
             if txn.poll() is None:
@@ -275,16 +347,19 @@ def finish_lock(common):
                 import fcntl
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as error:
-            raise ValueError("Another finish operation may be active; retry after it exits") from error
+            raise Deferred("Another finish operation may be active; retry after it exits") from error
         yield
 
 
-def run():
+def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("receipts", metavar="BRANCH=FULL_SHA", nargs="+")
     parser.add_argument("--apply", action="store_true", help="fast-forward shared main and retire these local topics")
     parser.add_argument("--release-checkout", type=Path, help="an explicitly released disposable checkout you own exclusively, for one topic")
-    args = parser.parse_args()
+    return parser.parse_args()
+
+
+def run(args, publisher=None):
     for variable in ("GIT_DIR", "GIT_COMMON_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE",
                      "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE"):
         if os.environ.get(variable):
@@ -293,11 +368,13 @@ def run():
     grafts = common / "info/grafts"
     if grafts.exists() and any(line.strip() and not line.lstrip().startswith(b"#") for line in grafts.read_bytes().splitlines()):
         raise ValueError("Local Git grafts override commit ancestry")
+    if publisher:
+        publisher.check_identity()
     with finish_lock(common) if args.apply else nullcontext():
-        finish(args)
+        finish(args, publisher)
 
 
-def finish(args):
+def finish(args, publisher):
     if git("symbolic-ref", "--short", "HEAD").strip() != "main":
         raise ValueError("Run from the shared main checkout")
     # This also verifies the Git version can distinguish a missing ref from a dangling symref.
@@ -313,7 +390,10 @@ def finish(args):
     t3 = Path(os.environ.get("T3CODE_HOME", Path.home() / ".t3")).resolve()
     if release:
         original = Path(os.path.abspath(args.release_checkout))
-        for owned in (t3 / "worktrees", Path.home() / "tmp/studies"):
+        protected = [Path.home() / "tmp/studies"]
+        if not publisher:
+            protected.extend([t3 / "worktrees", Path.home() / ".t3/worktrees"])
+        for owned in protected:
             if inside(original, owned) or inside(release, owned.resolve()) or inside(owned.resolve(), release):
                 raise ValueError("Use the owning service to release a managed worktree or study")
     if release and len(topics) != 1:
@@ -326,7 +406,7 @@ def finish(args):
         # Preview needs the same commit graph as apply. Fetch objects without moving refs.
         git("fetch", "--no-write-fetch-head", "--refmap=", "--no-prune", "--no-prune-tags", "--no-auto-maintenance", "--no-tags", "--no-recurse-submodules", "origin", main_ref)
         if git("status", "--porcelain", "--untracked-files=normal"):
-            raise ValueError("Shared main has local edits")
+            raise Deferred("Shared main has local edits")
     git("merge-base", "--is-ancestor", old_main, target, refusal="Shared main cannot fast-forward to origin/main")
     present = dict(line.split("\t") for line in git("for-each-ref", "--format=%(refname)%09%(objectname)", "refs/heads").splitlines())
     for name, oid in topics.items():
@@ -336,15 +416,17 @@ def finish(args):
         print(f"Confirmed {len(topics)} reviewed topic tip(s) on origin/main at {target}", flush=True)
     for name, oid in topics.items():
         ref = "refs/heads/" + name
-        if ref in heads:
-            raise ValueError(f"Kept {name}: the branch still exists on origin")
         if ref in present and present[ref] != oid:
             raise ValueError(f"Kept {name}: its local tip moved from {oid} to {present[ref]}")
+        if ref in heads:
+            if heads[ref] != oid:
+                raise ValueError(f"Kept {name}: its remote tip no longer matches the receipt")
+            raise Deferred(f"Kept {name}: the branch still exists on origin")
     absent = set(topics) - {ref.removeprefix("refs/heads/") for ref in present}
     require_absent(absent)
     if release and not release.exists():
         release = None  # A previous run may have released it before retiring the ref.
-    used, configs = check_usage(topics, release)
+    used, configs = check_usage(topics, release, publisher, old_main)
     stale, kept = tracking_refs(topics, target, used, configs)
     branches = ["refs/heads/" + name for name in topics if name not in absent]
     check_retiring_history([*branches, *stale], release, target)
@@ -359,10 +441,12 @@ def finish(args):
         if git("symbolic-ref", "HEAD").strip() != main_ref or git("rev-parse", "HEAD").strip() != target:
             raise ValueError("Shared checkout did not advance to the verified main commit")
         print(f"Advanced shared main to {target}", flush=True)
+    if publisher:
+        publisher.check_identity()
     latest_heads = remote_heads()
     if latest_heads.get(main_ref) != target or any("refs/heads/" + name in latest_heads for name in topics):
-        raise ValueError("Remote branches changed during preflight. Retry with the same receipts.")
-    used, configs = check_usage(topics, release)
+        raise Deferred("Remote branches changed during preflight. Retry with the same receipts.")
+    used, configs = check_usage(topics, release, publisher, target)
     eligible, _ = tracking_refs(topics, target, used, configs)
     check_retiring_history([*branches, *(eligible.keys() & stale.keys())], release, target)
     if release:
@@ -372,7 +456,7 @@ def finish(args):
         print(f"Released checkout {release}", flush=True)
     commands = ["start", f"verify {main_ref} {target}"]
     # Keep the usual local view of origin/main current without applying arbitrary fetch mappings.
-    used, configs = check_usage(topics, None)
+    used, configs = check_usage(topics, None, publisher, target)
     tracking_main = "refs/remotes/origin/main"
     main_mapping = cache_mapping_reason(tracking_main, configs)
     if main_mapping:
@@ -386,23 +470,31 @@ def finish(args):
         ref = "refs/heads/" + name
         commands.append(f"verify {ref} {'0' * len(oid)}" if name in absent else f"delete {ref} {oid}")
     eligible, kept = tracking_refs(topics, target, used, configs)
+    retiring = branches.copy()
     for ref, oid in eligible.items():
         if stale.get(ref) == oid:
             commands.append(f"delete {ref} {oid}")
+            retiring.append(ref)
         else:
             kept[ref] = "reference changed after preflight"
+    if publisher:
+        check_retiring_history(retiring, None, target)
     report_kept(kept)
     require_absent(absent)
     git("update-ref", "--no-deref", "--stdin", input="\n".join([*commands, "prepare", "commit", ""]))
     print(f"Verified main {target}, retired {len(topics) - len(absent)} local topics, {len(absent)} already absent", flush=True)
     clean_retired_config(topics, absent)
     require_absent(topics)
+    if publisher:
+        trees = worktrees()
+        publisher.check_workspace(trees, None, target)
+        check_consumers(topics, trees, None, publisher)
     if release and release.exists():
         raise ValueError("Released checkout path was recreated during cleanup")
 
 
 if __name__ == "__main__":
     try:
-        run()
+        run(parse_args())
     except (KeyError, ValueError, OSError, sqlite3.Error, subprocess.TimeoutExpired) as error:
         sys.exit(str(error))
