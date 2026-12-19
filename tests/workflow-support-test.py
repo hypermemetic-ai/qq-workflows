@@ -388,12 +388,11 @@ class Support(unittest.TestCase):
         with patch.dict(os.environ, CODEX_HOME=str(codex)):
             for source in ("startup", "compact", "resume"):
                 result = support.hook_output(self.home, None, dict(event, hook_event_name="SessionStart", source=source))
-                self.assertTrue(result.startswith("1 open workflow case(s), oldest received 1. Details via "))
-                self.assertEqual(len(result.splitlines()), 3)
-                self.assertTrue(result.splitlines()[-1].startswith("Clock at this prompt:"))
+                self.assertEqual(len(result.splitlines()), 1)
+                self.assertTrue(result.startswith("Clock at this prompt:"))
                 self.assertEqual("", support.hook_context(self.home, None, event))
             self.add_case("new")
-            self.assertTrue(support.hook_context(self.home,None,event).startswith("2 open workflow case(s), oldest received 1."))
+            self.assertEqual("", support.hook_context(self.home, None, event))
             # A method already supplied to the session counts as neither
             # a second lifecycle passage nor a hook receipt for adoption.
             with self.assertRaisesRegex(ValueError, "no delivered passage"):
@@ -750,7 +749,7 @@ class Support(unittest.TestCase):
         self.db.commit()
         self.assertEqual(support.inbox_rows(self.home,self.config,self.db),
                          [("1","[workflow case] example",None)])
-        self.assertIn("1 open", support.render(self.home, "qq", inbox_summary=True))
+        self.assertEqual("", support.render(self.home, "qq", inbox_summary=True))
 
     def test_historical_retries_retain_one_id_and_disposition(self):
         key = "advisor-" + "a" * 64
@@ -777,7 +776,7 @@ class Support(unittest.TestCase):
                               env={**os.environ, "T3CODE_HOME": str(self.home), "T3CODE_THREAD_ID": "qq"},
                               text=True, capture_output=True)
 
-    def test_queue_summary_keeps_older_work_visible_after_a_batch_close(self):
+    def test_open_cases_are_available_on_request_after_a_batch_close(self):
         self.add_case("old")
         self.add_case("batch")
         with closing(support.dispositions(self.home)) as journal, journal:
@@ -787,11 +786,8 @@ class Support(unittest.TestCase):
             journal.executemany("INSERT INTO advisor_inbox VALUES ('qq',?,?,?)",
                                 [('batch', 'retry', 2), ('later', 'private details', 3)])
         self.assertEqual([c["id"] for c in support.open_cases(self.home, self.config, self.db)], ["old", "later"])
-        brief = support.render(self.home, "qq", inbox_summary=True)
-        self.assertIn("2 open", brief)
-        self.assertIn("cases --open", brief)
-        self.assertNotIn("oldest alongside urgent", brief)
-        self.assertNotIn("private details", brief)
+        with patch.object(support, "open_cases", side_effect=AssertionError("unexpected journal lookup")):
+            self.assertEqual("", support.render(self.home, "qq", inbox_summary=True))
 
     def test_adoption_checks_all_current_receipts_and_source(self):
         self.add_case("example")
@@ -872,7 +868,7 @@ class Support(unittest.TestCase):
                           "--hook", "parent", str(self.doc), "current rule")
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_workflow_seat_checks_preclosure_summary(self):
+    def test_case_closures_do_not_invalidate_a_passage_receipt(self):
         self.add_case("inbox")
         self.db.execute("""INSERT INTO orchestration_v2_projection_threads(thread_id,payload_json,active_provider_thread_id)
                            VALUES ('qq','{}','inbox')""")
@@ -881,26 +877,21 @@ class Support(unittest.TestCase):
         self.db.commit()
         event = {"hook_event_name": "UserPromptSubmit", "session_id": "local"}
         close = ["close", "--case", "inbox", "--outcome", "adopted", "--trial", "replay", "caught"]
-        self.assertIn("1 open", support.hook_context(self.home, None, event))
+        self.assertEqual("", support.hook_context(self.home, None, event))
         self.assertNotEqual(self.cli(*close, "--hook", "qq", str(self.doc), "1 open").returncode, 0)
         self.add_case("second")
         self.config["seats"]["qq"] = self.config["seats"]["a"]
         (self.home / "workflow-support/registry.json").write_text(json.dumps(self.config))
-        self.assertIn("2 open", support.hook_context(self.home, None, event))
+        self.assertIn("current rule", support.hook_context(self.home, None, event))
         hook = ["--hook", "qq", str(self.doc), "current rule"]
         second = ["close", "--case", "second", *close[3:]]
         with ThreadPoolExecutor(max_workers=2) as pool:
             runs = [pool.submit(self.cli, *args, *hook) for args in (close, second)]
             results = [run.result() for run in runs]
-        self.assertEqual(sum(result.returncode == 0 for result in results), 1)
-        failed = next(index for index, result in enumerate(results) if result.returncode)
-        self.assertIn("no current hook receipt", results[failed].stderr)
-        self.assertIn("1 open", support.hook_context(self.home, None, event))
-        result = self.cli(*(close, second)[failed], *hook)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        updated = support.hook_context(self.home, None, event)
-        self.assertIn("current rule", updated)
-        self.assertNotIn("1 open", updated)
+        for result in results:
+            self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual([], support.open_cases(self.home, self.config, self.db))
+        self.assertEqual("", support.hook_context(self.home, None, event))
 
     def test_operator_adoption_requires_referenced_evidence(self):
         for mechanism in ["non-hook", "other-host"]:

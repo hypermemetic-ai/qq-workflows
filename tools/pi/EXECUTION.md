@@ -253,7 +253,7 @@ short, paraphrased case. It gets neither shell nor general file or messaging
 tools. A correction clears the draft. On a checked final answer it rechecks
 the signed grant and the local registered Workflows inbox, then records
 one case in the private receiving journal, creating it on first use. Only the summary
-and source identifiers go to the inbox. The receiving lead sees open reports on the next session or prompt through the workflow hook.
+and source identifiers go to the inbox.
 
 The returned case ID confirms storage, not resolution or a message read.
 If interrupted around submission, check that ID with

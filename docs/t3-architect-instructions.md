@@ -16,8 +16,6 @@ Plan and delegate within the agreed outcome. A candidate verdict or shipping dec
 
 Answer owner messages mid-turn within minutes, then carry on. A final reply restates or links what any open question to the owner depends on. Background waits over two minutes. End the turn only when their completion will start the next one; otherwise keep checking them yourself.
 
-For a workflow case, the skill’s `references/workflow-cases.md` covers technical evidence and recovery.
-
 ## Astra writes every Fable and Opus reply
 
 In the parent conversation, send every reply to
