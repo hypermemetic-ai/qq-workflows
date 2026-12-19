@@ -10,7 +10,6 @@ import tempfile
 
 SCRIPTS = Path(__file__).resolve().parents[2] / 'skills/t3-openspec-architect/scripts'
 sys.path.insert(0, str(SCRIPTS))
-import astra_reply as advisor
 import workflow_support as support
 
 HOME = Path.home() / '.t3'
@@ -49,8 +48,8 @@ def live():
             binding = support.pi_shared_env(HOME, settings, seat) if shared else support.pi_project_env(
                 HOME, settings, seat['name'], seat['projectId'])
             require(binding and binding['QQ_PI_PROJECT_PIN'] == env.get('QQ_PI_PROJECT_PIN'), 'Wrong project lead')
-        role, passages = support.architect_binding(HOME, db, THREAD, source, profile)
-        require(role == 'advice' and passages, 'No registered project lead')
+        role, _ = support.architect_binding(HOME, db, THREAD, source, profile)
+        require(role == 'project', 'No registered project lead')
         runs = db.execute('''SELECT r.run_id, a.attempt_id FROM orchestration_v2_projection_runs r
             JOIN orchestration_v2_projection_threads t ON t.thread_id=r.thread_id
             JOIN orchestration_v2_projection_run_attempts a ON a.run_id=r.run_id AND a.thread_id=t.thread_id
@@ -66,20 +65,6 @@ def live():
     return seat, list(runs[0])
 
 
-def consult(data, current):
-    # The lead sends the draft and relevant verbatim evidence, not a Git diff.
-    reporter = advisor.CaseReporter.for_parent(HOME, THREAD)
-    require(reporter and reporter.advice_only and reporter.direct_advice and reporter.draft_checks,
-            'Required draft checks unavailable')
-    require(data['draft'].strip(), 'Missing draft')
-    args = [sys.executable, '-IB', SCRIPTS/'astra_reply.py', '--advise']
-    if data.get('finish'):
-        args.append('--finish')
-    result = json.loads(subprocess.check_output(args, input=data['draft'].encode(), timeout=440))
-    require(live() == current, 'Project review superseded')
-    print(json.dumps(result))
-
-
 GIT_ENV = {k:v for k,v in os.environ.items() if not k.startswith('GIT_')}
 GIT_ENV.update(GIT_NO_REPLACE_OBJECTS='1', GIT_TERMINAL_PROMPT='0')
 
@@ -91,7 +76,6 @@ def git(*args, index=None, body=b''):
 
 def checked_tree(base, tree, pin, paths):
     # Compare Git's raw object IDs, modes and paths to the signed worker result.
-    # Neither the advisor nor the tool response needs the patch.
     raw = git('diff-tree','-r','--no-renames','--no-abbrev','-z',base,tree,'--')
     require(raw and sha256(raw).hexdigest() == pin['index'], 'Accepted staged work changed')
     fields = raw[:-1].split(b'\0')
@@ -259,7 +243,5 @@ def publish(data, current):
 
 if __name__ == '__main__':
     data = json.load(sys.stdin)
-    if data.get('action') in ('commit','push','prepare','verify'):
-        publish(data, live())
-    else:
-        consult(data, live())
+    require(data.get('action') in ('commit','push','prepare','verify'), 'Unknown project action')
+    publish(data, live())

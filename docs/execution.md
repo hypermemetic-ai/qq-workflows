@@ -2,9 +2,9 @@
 
 ## Native Codex assignments
 
-Answer from the evidence already available when it settles the question. For a substantial [workflow case](../skills/t3-openspec-architect/references/workflow-cases.md), ask the advisor to challenge the priority before choosing a fix.
+Answer from the evidence already available when it settles the question.
 
-When [the project brief](../AGENTS.md) calls for a worker, use `spawn_agent(fork_turns="all")`. Give the worker one outcome you can check. Keep the investigation, edits, tests and corrections together. The worker executes directly. The lead runs status, advice and landing commands separately from the investigation.
+When [the project brief](../AGENTS.md) calls for a worker, use `spawn_agent(fork_turns="all")`. Give the worker one outcome you can check. Keep the investigation, edits, tests and corrections together. The worker executes directly. The lead runs status and landing commands separately from the investigation.
 
 ## Frame a check
 
@@ -45,12 +45,9 @@ The guard redirects parent shell, edit and local image calls and rejects blank m
 
 The scoped guard also admits `git status --short --branch`, `git diff --cached --stat` and `git diff --cached --check`. The maker checks the detailed diff and stages just its paths.
 
-On infer1 the following forms keep control calls separate. The advisor also accepts `--consult` and `--advise --finish`. Use the same quoted delimiter. The change command accepts an optional `--from` and then an optional `--reconciled` before the single-quoted subject. Run checks from the checkout.
+On infer1 the following forms keep control calls separate. The change command accepts an optional `--from` and then an optional `--reconciled` before the single-quoted subject. Run checks from the checkout.
 
 ```sh
-SLOT_LANE=light ~/.local/bin/qq-job -- python3 -I ~/.t3/claude-architect/.claude/skills/t3-openspec-architect/scripts/astra_reply.py --advise <<'DRAFT'
-Draft, evidence and what continues
-DRAFT
 SLOT_LANE=light ~/.local/bin/qq-job -- python3 -I ~/.t3/claude-architect/.claude/skills/t3-openspec-architect/scripts/workflow_support.py cases --open
 SLOT_LANE=light ~/.local/bin/qq-job -- python3 -I -B tools/change_record.py commit -m 'Describe the result'
 SLOT_LANE=light ~/.local/bin/qq-job -- python3 -I -B tools/change_record.py check HEAD

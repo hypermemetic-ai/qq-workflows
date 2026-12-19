@@ -129,8 +129,8 @@ const configure = value=>writeFileSync(data+"/settings.json",json(value??setting
 configure();
 const registry=home+"/.t3/workflow-support/registry.json";
 const record = {environmentId,inbox:{environmentId,threadId:B.threadId},
-  seats:{[A.threadId]:[{draftCheck:true}],[C.threadId]:[{draftCheck:true}]},
-  architectProfile:{projectAdvisors:{scratchProject:"scratch",passages:[{}]},
+  seats:{[A.threadId]:[{}],[C.threadId]:[{}]},
+  architectProfile:{scratchProject:"scratch",
     piProjects:Object.fromEntries([A,C].map(({threadId,name,projectId})=>[threadId,{name,projectId}]))}};
 const save=(value=record)=>writeFileSync(registry,json(value),{mode:0o600});
 save();
@@ -206,7 +206,8 @@ if (phase === "intake") {
   assert.ok(first.boundary && !first.receivedCall && !first.reply);
   const sender = as(A), bad = {...question,key:"blocked"};
   for (const change of [r=>delete r.seats[A.threadId],r=>delete r.architectProfile.piProjects[A.threadId],
-    r=>r.architectProfile.excludedProjects=[A.projectId],r=>r.architectProfile.projectAdvisors.scratchProject=A.projectId,
+    r=>r.architectProfile.excludedProjects=[A.projectId],r=>r.architectProfile.scratchProject=A.projectId,
+    r=>r.architectProfile.projectAdvisors={scratchProject:A.projectId},r=>r.seats[A.threadId]=[{draftCheck:"advisorOnly"}],
     r=>r.architectProfile.piProjects[A.threadId].name="forged",r=>r.architectProfile.piProjects[A.threadId].projectId="wrong",
     r=>r.inbox.threadId=randomUUID(),r=>r.inbox.environmentId="foreign",r=>r.environmentId="foreign"]) {
     const copy=structuredClone(record); change(copy); save(copy); await assert.rejects(sender.call(bad));
@@ -310,7 +311,7 @@ async function sdk(p,script,enabled=true,creator="user",fresh=false) {
           const wire=JSON.parse(typeof init.body==="string"?init.body:zstdDecompressSync(init.body).toString());
           const tools=[...(wire.tools??[]), ...wire.input.flatMap(m=>m.tools??[])].map(t=>t.name);
           assert.equal(tools.includes("message"),enabled);
-          if(p.instance!==B.instance) assert.deepEqual(tools.sort(),["execute","git","manage_execution",bridge+"t3_thread_read","message","review","skill"]);
+          if(p.instance!==B.instance) assert.deepEqual(tools.sort(),["execute","git","manage_execution",bridge+"t3_thread_read","message","skill"]);
           const view=extract(wire);
           if(view) {
             if(phase==="intake") {

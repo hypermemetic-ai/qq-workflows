@@ -62,8 +62,8 @@ old sessions drain and reopen them to replace their in-memory request hooks.
 
 The shared route needs no new provider, project override or `piProjects`
 entry. From the installed canonical checkout, this **read-only** plan checks
-an existing registered lead without changing T3, writing a launch record,
-starting Pi or consulting an advisor:
+an existing registered lead without changing T3, writing a launch record
+or starting Pi.
 
 ```sh
 node tools/pi/host.mjs plan --shared "$name" "$project" "$thread" "$effort"
@@ -72,8 +72,8 @@ node tools/pi/host.mjs plan --shared "$name" "$project" "$thread" "$effort"
 `eligible` describes routing only, not permission to switch or publish. The
 existing private seat must reference the canonical project in its registered
 sources or methods. It must have a unique full-access primary and original
-Codex journal, matching completed Astra selection, checked guidance,
-private review and a verified Git checkout. A dedicated registration, project
+Codex journal, matching completed Astra selection, checked guidance
+and a verified Git checkout. A dedicated registration, project
 disable, missing or ambiguous identity, fork, excluded project or different
 checkout fails closed. No title matching or fallback to Workflows.
 
@@ -94,7 +94,7 @@ checkout, effort and instructions; it does not grant access. Session files,
 requests and traces use the project namespace. Reconcile a changed pin;
 never delete it to force a resume. Workers also require the signed parent
 snapshot and matching T3 delegation. They get neither lead-only passages
-nor the lead's history, review or messaging tools. Project leads do not
+nor the lead's history or messaging tools. Project leads do not
 receive Workflows' private programme, case or publication tools.
 
 Shared Git is status-only unless the registered project's sole ordinary
@@ -127,7 +127,7 @@ Check the reported instance, effort and pin against the intended seat and
 reviewed guidance. **Stop** unless both of these are already true:
 
 * `enrolled`: matching status-only `architectProfile.piProjects[threadId]`
-  (`name`, `projectId`) with registered instructions and private review.
+  (`name`, `projectId`) with registered instructions.
   No `directMain` or `mainOrigin`. The helper never writes the registry.
 * `scoped`: only this project's T3 provider override enables the exact
   `piProject-<name>` ID. The instance itself must be **machine-disabled**.
@@ -164,7 +164,7 @@ reciprocal Git links under that canonical repository, not a branch name or
 commit. Moving, replacing or repairing the links requires a new plan. Do not
 move edits, recreate the branch or load guidance from the linked tree.
 Canonical pins are unchanged. No fork import or restricted-role fallback.
-Project and worker tools, advice and mail (including discovery) recheck the
+Project and worker tools and mail (including discovery) recheck the
 exclusive project override. The provider entry alone is not authority.
 Under the Pi data root, `projects/<project hash>/`
 separates routed state and requests, with sessions per T3 thread. The Codex
@@ -177,8 +177,7 @@ Check these against the project's requirements before registration. A
 source change requires a matching pin before the next launch. Do not rely on automatic
 AGENTS or CLAUDE file discovery: it includes ancestors and overrides even
 with `--no-approve`, so the pilot disables it. Register required excerpts
-explicitly. The lead can look up owner approval and, for an OpenSpec tree,
-the vendored skills by name. A signed worker loads its own shared passages,
+explicitly. The lead can look up owner approval by name. A signed worker loads its own shared passages,
 not the lead's private instructions or raw skill and history tool exchanges.
 No local Pi packages, Workflows private history or issue reports. Registered
 leads get [private Pi messages](EXECUTION.md#private-messages), not general
@@ -190,7 +189,7 @@ at prompt time, only with a matching strong journal. One execution at a time.
 `python3 -IB tools/pi/test-worktree.py` under `qq-job` checks linked and
 canonical seats on dedicated and shared routes with disposable Git branches,
 synthetic T3 projections and an actual Pi journal. It exercises launcher
-arguments, advice binding, mail eligibility, scoped history reads, signed
+arguments, seat binding, mail eligibility, scoped history reads, signed
 dispatch, a worker read, server notification and acceptance. A fresh shared
 seat launched with umask 022 runs a state-only Pi RPC. A separate isolated
 RPC fixture recovers a failed first launch, resumes the same journal with
@@ -200,15 +199,14 @@ changes the run and journal after startup. The SDK fixture uses the actual
 controls, local Git and a synthetic T3 forge. Node denies network,
 subprocesses and addons; the Python parent supplies the Git and
 control operations. This does **not** exercise a host switch, the host's
-handoff text, live forge or consultation.
+handoff text or a live forge.
 
 Run `python3 -IB tools/pi/test-background/run.py --project-host` under
 `qq-job` (also with `--high`). This status-only test uses installed T3/Pi,
 real settings RPCs, provider selection and execution in a disposable home.
 It alone controls the fixture's overrides and removes an unused instance
 unconditionally there. A running Workflows process and journal must survive
-registration and removal. Codex, model replies and advisor responses are
-scripted; no live migration or safe concurrent removal is demonstrated.
+registration and removal. Codex and model replies are scripted. No live migration or safe concurrent removal is demonstrated.
 
 1. Drain turns, children, reviews, pending decisions and notifications.
    Retain the original T3 thread ID and native Codex ID, model, effort,
@@ -239,17 +237,6 @@ CGX uses pull requests. Direct-main authority stays off. Before a handoff,
 separately verify the architect can publish a branch and handle the PR
 through checks, review and merge under repository rules without owner work.
 Registration does not supply or test that path.
-
-For dedicated instances, `architectProfile.piProjects[threadId]` in the private
-workflow registry with matching `projectId`, `name` and registered seat enables
-`review`. The shared route uses the existing registration and launch pin.
-The tool calls the existing private Astra high advisor with the seat’s draft
-checks and owner history, even without a Git change. The lead consults
-before each owner reply, question or update, including verbatim changed
-faces and prompts for CGX, checks final edits and decides. Use `finish`
-at completion. The harness checks the active seat, route and run, not
-whether the lead supplied every word or agreed. No reply interception,
-automatic patch forwarding, Git vote or routine Workflows consultation.
 
 ### Shared topic delivery
 
@@ -316,8 +303,8 @@ commit evidence or a new run, stop for authorized reconciliation. Git hooks,
 concurrent changes and in-flight network operations are not transactional.
 Never infer rollback, recommit, reset or force.
 
-The separate `--project` regression exercises this opt-in path with real
-advisor code, scripted replies, a synthetic inbox and a local bare remote.
+The separate `--project` regression exercises this opt-in path with scripted
+replies, a synthetic inbox and a local bare remote.
 
 ## Workflows rollback
 

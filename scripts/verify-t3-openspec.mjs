@@ -16,11 +16,7 @@ if (!t3Home || args.includes('--help')) {
   process.exit(t3Home ? 0 : 1);
 }
 const workspaces = args.length ? args.map(p => resolve(p)) : [process.cwd()];
-const expected = [
-  't3-openspec-architect', 'openspec-explore', 'openspec-propose',
-  'openspec-update-change', 'openspec-apply-change', 'openspec-sync-specs',
-  'openspec-archive-change',
-];
+const expected = 't3-openspec-architect';
 
 // Mirrors T3's launch argument parsing: one value per flag, values never start with --.
 function flagValue(launchArgs, name) {
@@ -105,12 +101,11 @@ try {
     if (!response.account) throw new Error('Claude Code has no authenticated account');
     console.log(`Authenticated account type: ${response.account.subscriptionType ?? 'present'}`);
     const names = new Set((response.commands ?? []).map(command => command.name));
-    const missing = expected.filter(name => !names.has(name));
-    if (missing.length) throw new Error(`${workspace}: missing skills ${missing.join(', ')}`);
+    if (!names.has(expected)) throw new Error(`${workspace}: missing skill ${expected}`);
     if (response.current_permission_mode !== 'bypassPermissions') {
       throw new Error('Claude permissions do not match full implementation access');
     }
-    console.log(`Verified seven workflow skills and full access: ${workspace}`);
+    console.log(`Verified the architect skill and full access: ${workspace}`);
   }
   console.log('No model turn was started.');
 } catch (error) {

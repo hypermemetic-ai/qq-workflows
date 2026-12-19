@@ -32,7 +32,7 @@ SLOT_LANE=light ~/.local/bin/qq-job -- python3 -IB ~/projects/qq-workflows/docs/
 
 Keep the output with the shot. Reuse it while the installed build, mesh, fold maps and input match. Exit 0 means the mesh loaded, the replay agreed and the count met that build’s rule. Exit 3 reports a conflict. Exit 2 means incomplete evidence. A rejected format can still yield a usable count. The game counts the body and all six standard hand shapes separately from the extra shapes between poses.
 
-Include the last line with the draft and name any gap beside the preview. Say where the fighter works today. Include missing motion, shader or move support even when the mesh loads. Make clear what a yes would select and what still needs work. A rough study can go out as such. Keep the chosen look as the control. Measure frame time separately before proposing a visual compromise.
+Check the last line and name any gap beside the preview. Say where the fighter works today. Include missing motion, shader or move support even when the mesh loads. Make clear what a yes would select and what still needs work. A rough study can go out as such. Keep the chosen look as the control. Measure frame time separately before proposing a visual compromise.
 
 ### Checking a rendering change
 
@@ -77,7 +77,7 @@ Carry a known miss into the final comparison with the strongest earlier version 
 
 The review covers the version seen. The lead compares later changes against it. If a change could alter the verdict on a concern or a strength, group the repairs into one focused independent recheck before recommending the replacement. Open a fresh task with the earlier finding, the design and the two versions. Start with the outgoing whole at match size, then the affected detail. After a sleeve recut, can you still read the hand from the far side? Record which build the reader saw. Keep that question open if the look changes again.
 
-Technical changes that preserve the look stay with the lead. A labelled preview can go straight to the owner. In the completion consultation say what held up against earlier work and what still falls short. Continue on a visible miss within the brief.
+Technical changes that preserve the look stay with the lead. A labelled preview can go straight to the owner. At completion say what held up against earlier work and what still falls short. Continue on a visible miss within the brief.
 
 ## Chosen parts, belt and seams
 

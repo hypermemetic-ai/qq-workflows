@@ -80,7 +80,7 @@ if (phase==="open") {
 }
 hooks.before_agent_start({},ctx);
 assert.deepEqual(tools.git.parameters.properties.action.enum,["status","cached"]);
-assert.ok(tools.review && tools.skill && tools.message && !tools.report_issue && !tools.work_history);
+assert.ok(!tools.review && tools.skill && tools.message && !tools.report_issue && !tools.work_history);
 assert.ok(!Object.keys(tools).some(name=>/pull_request|request_secret|ci_rerun/.test(name)));
 assert.equal(bindMail(ctx).me,"pi1:"+hash(json(["fixture",pid,actor])));
 if (shared) {
@@ -103,7 +103,6 @@ await withdrawn(async()=>{
   assert.throws(()=>bindMail(ctx));
   const invoke=(name,args)=>tools[name].execute("no-access",args,ctx.signal,null,ctx);
   await assert.rejects(invoke("execute",{task:"Read marker"}),/Missing or superseded execution authority/);
-  await assert.rejects(invoke("review",{draft:"Private"}),/Expected an authorized Pi session/);
   await assert.rejects(invoke("message",{action:"peers"}),/No current private mail binding/);
 });
 assert.equal(projectCheckout("logic",pid,"xhigh",actor,cwd,undefined,shared),cwd);
@@ -154,7 +153,6 @@ if (phase==="resume") {
   }
   assert.match(event.systemPrompt,/# Pi controls/);
   assert.doesNotMatch(event.systemPrompt,/# Pi lead|Project architect on Pi|Consult before each owner/);
-  assert.match(tools.review.description,/Consult before each owner reply, question or update/);
   assert.doesNotMatch(event.systemPrompt,/For direct main delivery|For PR delivery/);
   const dispatch = await tools.execute.execute("check",input,ctx.signal,null,ctx);
   session.appendMessage({role:"toolResult",toolName:"execute",toolCallId:"check",...dispatch,isError:false,timestamp:5});
@@ -230,6 +228,6 @@ if (phase==="resume") {
   assert.throws(()=>projection(grant));
   assert.equal(hooks.tool_call(call,worker).block,true);
   move.run(cwd,actor); move.run(cwd,"child");
-  console.log("Scoped history + correction reopened. Signed dispatch, child read, server notice and acceptance verified. Withdrawn registration blocked dispatch, review, mail and child calls.");
+  console.log("Scoped history + correction reopened. Signed dispatch, child read, server notice and acceptance verified. Withdrawn registration blocked dispatch, mail and child calls.");
 }
 db.close();

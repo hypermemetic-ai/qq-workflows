@@ -3,7 +3,7 @@
   "projects": [
     "deciq", "deciq-logic", "everything-box", "image-finder", "inbox",
     "inference-box", "iso-notation", "iso-notation-deploy", "media-box", "money",
-    "openspec-codex-starter", "paseo", "paseo-beta", "qq-dictation", "qq-relay",
+    "qq-dictation", "qq-relay",
     "qq-workflows", "sts2-companion", "voice-vault", "ytgrab"
   ],
   "maxFileSizeBytes": 512000,

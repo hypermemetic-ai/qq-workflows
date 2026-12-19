@@ -4,7 +4,6 @@ import json
 import os
 from pathlib import Path
 import re
-import runpy
 import shutil
 import subprocess
 import threading
@@ -90,9 +89,9 @@ class Probe:
             return 'Second sample checked.'
 
         # T3 publishes the native journal before the first prompt, not at extension load.
-        assert names == ['execute','git','manage_execution',self.read,'message','review','skill'], names
+        assert names == ['execute','git','manage_execution',self.read,'message','skill'], names
         assert 'RESULTS-LEAD' in packet and 'DESIGN-LEAD' in packet
-        assert 'openspec-explore' in packet and 'owner-approval' in packet
+        assert 'openspec-explore' not in packet and 'owner-approval' in packet
         if n <= 6:
             action = self.recover(n, last, out, call)
             if action:
@@ -101,7 +100,6 @@ class Probe:
         if n == 6:
             fields = next(t for t in tools if t['name']=='git')['parameters']['properties']
             assert fields['action']['enum'] == ['status','cached'] and set(fields) == {'action'}
-            assert set(next(t for t in tools if t['name']=='review')['parameters']['properties']) == {'draft','finish'}
             self.steps = self.lead()
             return next(self.steps)
         return self.steps.send(out)
@@ -115,27 +113,15 @@ class Probe:
         assert 'validation' in out.lower() or 'enum' in out.lower(), out[:180]
         out = yield self.call('manage_execution', request=self.foreign.parent.name, action='accept', instruction='Wrong grant')
         assert 'superseded' in out, out[:180]
-        # Advice is required for replies even before there is work to publish.
-        self.advisor.rename(self.advisor.with_suffix('.away'))
-        out = yield self.call('review', draft='Missing reviewer')
-        self.advisor.with_suffix('.away').rename(self.advisor)
-        assert 'Required project draft check unavailable' in out, out[:180]
-        out = yield self.call('review', draft='Private proposal: You must use from hand. Prompt: Use now?')
-        assert 'Say play from hand' in out, out[:200]
         self.face = 'You may play from hand.\nPrompt: Play now or pass?\n'
         self.task += ' Apply this corrected face and prompt: '+self.face.strip().replace('\n',' ')
-        out = yield self.call('review',draft='Updated proposal:\n'+self.face+'Check timing next.')
-        assert 'proceed' in out and self.git('rev-parse','HEAD') == self.start
+        assert self.git('rev-parse','HEAD') == self.start
         yield 'Ready.'
         out = yield self.call('execute', task=self.task)
         self.request = re.search(r'Started ([a-f0-9-]{36})', out)[1]
-        out = yield self.call('review', draft='Started checking the second sample. Waiting for results.')
-        assert 'proceed' in out, out[:180]
         yield 'Started.'
         out = yield self.call('manage_execution', request=self.request, action='steer', instruction='Check the second sample.')
         assert 'Correction queued' in out, out[:180]
-        out = yield self.call('review', draft='Corrected the sample. Results pending.')
-        assert 'proceed' in out, out[:180]
         yield 'Corrected.'
         assert f'Checked execution {self.request}' in self.packet and 'Second sample checked.' in self.packet
         out = yield self.call('git',action='commit',subject='Too early',paths=['face.txt'])
@@ -152,8 +138,6 @@ class Probe:
         assert 'Accepted.' in out, out[:180]
         if not self.status_only:
             yield from self.deliver()
-        out = yield self.call('review', finish=True, draft='Verified both seats. Timing still open. Final wording:\n'+self.face+'No other edits.')
-        assert 'Verified the correction' in out, out[:180]
         yield 'Reviewed.'
         assert 'Reviewed.' in self.packet and 'Continue the same design' in self.packet
         if not self.status_only:
@@ -162,17 +146,11 @@ class Probe:
         out = yield self.call('skill', name='../../.t3/workflow-support/registry.json')
         assert 'Unknown skill.' in out, out[:150]
         self.resumed = True
-        out = yield self.call('review', draft='Continued. Timing remains open.')
-        assert 'proceed' in out, out[:180]
         yield 'Continued.'
         assert 'ROLLBACK-CHECK' in self.packet and 'SECOND-RESUME' in self.packet and 'delta_since_target_last_seen' in self.packet
         out = yield self.call(self.read, itemId=self.item, textOffset=4000)
         assert json.loads(out)['items'][0]['text'] == self.original[4000:]
-        out = yield self.call('review', draft='Resumed. Decision recovered from the original.')
-        assert 'proceed' in out, out[:180]
         yield 'Resumed.'
-        assert 'Interrupt the review' in self.packet
-        yield self.call('review', draft='STOP fixture')
 
     def deliver(self):
         def stage(text):
@@ -184,10 +162,6 @@ class Probe:
             return self.call('git',action='push',commit=self.head)
         out = yield commit(['face.txt'])
         assert 'exactly the accepted paths' in out, out[:180]
-        out = yield self.call('review', draft='Tested in both seats. Final text:\n'+self.face+'Timing later.')
-        assert 'Question the timing' in out, out[:180]
-        # The lead disagrees: the owner explicitly left timing open. Neither the
-        # objection nor the large unrelated data file confers or revokes Git authority.
         self.authorize(False)
         out = yield commit()
         assert 'not authorized' in out, out[:180]
@@ -403,7 +377,6 @@ exec /usr/bin/git "$@"
         (support/'cgx/compare.mjs').write_text('import {writeFileSync} from "node:fs"; '
             'writeFileSync("data.txt", "LARGE-DATA-0123456789abcdef\\n".repeat(10000)); console.log("GUARDED-COMPARISON")')
         (support/'cgx/brief.mjs').write_text('// Fixture brief')
-        self.advisor = support/'ADVISOR-ONLY.md'
         sources = []
         for marker in ('RESULTS-LEAD','DESIGN-LEAD','COMPARE-SHARED','WORDS-SHARED','ADVISOR-ONLY'):
             file = support/(marker+'.md')
@@ -420,22 +393,12 @@ exec /usr/bin/git "$@"
         sources.append(dict(scope='local',path=str(repo/'AGENTS.md'),start='PROJECT-RULE',end='PROJECT-RULE'))
         registry = dict(environmentId=(h.data/'environment-id').read_text().strip(), seats={tid:sources},
                         inbox=dict(threadId=self.foreign_thread),
-                        architectProfile=dict(projectAdvisors=dict(scratchProject='excluded',passages=[sources[0]])))
-        registry['architectProfile']['piProjects'] = {tid:dict(name='cgx',projectId=pid)}
-        (h.data.parent/'astra-reply').mkdir(exist_ok=True)
-        (h.data.parent/'astra-reply/advisor.json').write_text(json.dumps(dict(model='gpt-6.3-astra',effort='high')))
+                        architectProfile=dict(scratchProject='excluded', piProjects={tid:dict(name='cgx',projectId=pid)}))
         (h.work/'tools').mkdir(exist_ok=True)
         # Exercise canonical-path validation without a test exemption in the launcher.
         (h.home/'.local/bin/t3').symlink_to(h.binary)
-        for folder in ('tools/pi','skills/t3-openspec-architect/scripts','vendor/openspec/skills'):
+        for folder in ('tools/pi','skills/t3-openspec-architect/scripts'):
             shutil.copytree(h.src.parents[2]/folder, h.work/folder, ignore=shutil.ignore_patterns('__pycache__'))
-        scripts = h.work/'skills/t3-openspec-architect/scripts'
-        (scripts.parent/'references').mkdir()
-        for doc in ('astra-reply.md','art-advisor.md'):
-            shutil.copy(h.src.parents[2]/'skills/t3-openspec-architect/references'/doc, scripts.parent/'references')
-        reporter = runpy.run_path(str(scripts/'astra_reply.py'))['CaseReporter']
-        def draft():
-            return reporter.for_parent(h.data.parent,tid)
         def authorize(value, project=pid):
             registry['architectProfile']['piProjects'][tid].update(directMain=value, projectId=project,
                 mainOrigin=str(remote) if value else None)
@@ -463,14 +426,13 @@ exec /usr/bin/git "$@"
         turn('CORRECTED-PICK: use the second instead. OPEN-QUESTION: compare timing?',3)
         source = h.home/('original-' + codex)
         saved = source.read_bytes()
-        assert draft().draft_checks == ['WORDS-SHARED','ADVISOR-ONLY']
         env = self.register(h, pid, send, Path(workflows_session))
         assert native() == codex and source.read_bytes() == saved
         send('--project-switch','piProject-cgx',h.effort)
         turn('AGREED-DECISION',4)
         original = Path(native())
         assert original.parent == self.storage/'sessions'/hashlib.sha256(tid.encode()).hexdigest()
-        assert draft().draft_checks == ['WORDS-SHARED','ADVISOR-ONLY'] and not (h.home/'wrong-sessions').exists()
+        assert not (h.home/'wrong-sessions').exists()
         if not self.status_only:
             authorize(True)
         h.restart(drained=True)
@@ -484,20 +446,16 @@ exec /usr/bin/git "$@"
         head = self.git('rev-parse','HEAD')
         if self.status_only:
             assert head == self.start and not self.pushes.exists()
-            assert self.face in (h.home/'reviewed').read_text().replace('\\n','\n')
+            assert self.face == (repo/'face.txt').read_text()
             self.host('remove-drained',self.pin,deny='still references')
-            print('PASS: independent consultation and status-only Git after scoped enrollment; no active removal')
+            print('PASS: status-only Git after scoped enrollment; no active removal')
         else:
             assert head == h.run('git','-C',remote,'rev-parse','main') and self.git('rev-parse','HEAD^') == self.start
             assert self.git('diff','--name-only','HEAD^','HEAD') == 'data.txt\nface.txt\n'
             assert self.git('show','HEAD:face.txt') == self.face and not self.git('log','-1','--format=%B').count('Workflow-Record')
             patch_size = len(self.git('diff','HEAD^','HEAD').encode())
             assert patch_size >= 274754 and (repo/'outside.txt').read_text() == 'outside scope'
-            packets = list(map(json.loads,(h.home/'reviewed').read_text().splitlines()))
-            assert 'use from hand' in packets[0]['draft'] and 'Timing still open' in packets[-1]['draft']
-            assert self.face == self.git('show','HEAD:face.txt') and all(self.face in packets[i]['draft'] for i in (1,-1,-2))
-            assert not any(any(tag in p['draft'] for tag in ('Changed after review.', 'diff --git', 'LARGE-DATA-')) for p in packets)
-            print('PASS: private reply and finish consultations, exact face and prompt, lead disagrees; one commit,',
+            print('PASS: one checked commit,',
                   patch_size, 'patch bytes kept out of inference')
         assert not (h.base/'requests'/self.request).exists()
         assert 'RESULTS-LEAD' not in (self.receipt.parent/'snapshot').read_text()
@@ -511,7 +469,6 @@ exec /usr/bin/git "$@"
         send('--project-switch','codex',h.effort)
         turn('ROLLBACK-CHECK',9)
         assert native() == codex and source.read_bytes().startswith(saved)
-        assert draft().draft_checks == ['WORDS-SHARED','ADVISOR-ONLY']
         turns = [r for r in map(json.loads, source.read_text().splitlines()) if r[0]=='turn/start']
         assert len(turns) == 4 and all(r[1:3] == ['gpt-6.3-astra',h.effort] for r in turns)
         delta = source.read_bytes()[len(saved):]
@@ -519,12 +476,10 @@ exec /usr/bin/git "$@"
         assert not any(tag in delta for tag in (b'ORIGINAL-PICK', b'END-OF-SOURCE', b'SKILL-BODY', b'RESULTS-LEAD'))
         send('--project-switch','piProject-cgx',h.effort)
         turn('SECOND-RESUME',10)
-        assert Path(native()) == original and original.read_bytes().startswith(saved_pi) and draft().advice_only
-        print('PASS: same thread Codex → Pi → Codex → Pi, native IDs + journal prefixes, registered project advisor')
+        assert Path(native()) == original and original.read_bytes().startswith(saved_pi)
+        print('PASS: same thread Codex → Pi → Codex → Pi, native IDs + journal prefixes')
         print('PASS: CGX-shaped profile, rules + skills, inherited correction, signed return and resume')
 
-        # Interrupt a real advisor invocation. Replaying even the correct journal
-        # after Stop must not start another review. No process contacts live T3.
         foreign = h.home/'linked'
         self.git('worktree','add','-q','--detach',foreign)
         env['T3CODE_THREAD_ID'] = tid
@@ -532,23 +487,16 @@ exec /usr/bin/git "$@"
             runenv = dict(**h.env, **env, T3_PI_RUNTIME_MODE='full-access', QQ_PI_REVIEW='1',
                           QQ_PI_SESSION_FILE=str(original))
             proc = subprocess.run(['python3','-IB',h.src.parent/'project-control.py'],
-                cwd=cwd, env={**runenv,**changes}, input='{"draft":"unauthorized"}',
+                cwd=cwd, env={**runenv,**changes}, input='{"action":"commit"}',
                 capture_output=True, text=True, timeout=5)
             assert proc.returncode and reason in proc.stderr, proc.stderr[-200:]
-        os.mkfifo(h.home/'release')
-        with (h.home/'release').open('r+b',buffering=0) as release:
-            send('Interrupt the review')
-            h.wait(lambda:(h.home/'in-review').exists())
-            rejected('Wrong project lead', foreign)
-            rejected('Wrong project lead', QQ_PI_REQUEST=self.request)
-            rejected('Wrong project lead', QQ_PI_PROJECT_ID=(h.home/'id').read_text())
-            rejected('No registered project lead', QQ_PI_SESSION_FILE=str(workflows_session))
-            send()
-            h.wait(lambda:h.states(tid)[-1]=='interrupted')
-            release.write(b'1')
-            rejected('Project run stopped or replaced')
-        assert self.git('rev-parse','HEAD') == head and (h.home/'reviewed').read_text().count('unauthorized') == 0
-        print('PASS: active linked checkout, worker, project, native ID and interrupted reviewer rejected')
+        rejected('Wrong project lead', foreign)
+        rejected('Wrong project lead', QQ_PI_REQUEST=self.request)
+        rejected('Wrong project lead', QQ_PI_PROJECT_ID=(h.home/'id').read_text())
+        rejected('No registered project lead', QQ_PI_SESSION_FILE=str(workflows_session))
+        rejected('Project run stopped or replaced')
+        assert self.git('rev-parse','HEAD') == head
+        print('PASS: linked checkout, worker, project, native ID and inactive run rejected')
 
         # Reject foreign journals in both directions before starting Pi.
         bridge = str(h.home/'.t3/caches/pi-t3-mcp-extension.ts')
@@ -571,7 +519,7 @@ exec /usr/bin/git "$@"
         denied(repo,env,foreign_copy,'wrong session root')
         seat = registry['architectProfile'].pop('piProjects')
         (support/'registry.json').write_text(json.dumps(registry))
-        assert draft() is None
+        denied(repo,env,original,'wrong Pi seat registration')
         registry['architectProfile']['piProjects'] = seat
         (support/'registry.json').write_text(json.dumps({**registry, 'environmentId':'foreign'}))
         denied(repo,env,original,'project guidance unavailable')

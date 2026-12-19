@@ -94,8 +94,7 @@ def check_access(home, script):
     if route != registry["inbox"] or not route["environmentId"] or not route["threadId"]:
         raise ValueError("installed helper returned a different or incomplete inbox")
     for thread in registry["seats"]:
-        # --lifecycle validates even the sources reserved for the advisor
-        # or already loaded by Codex. Only hook disclosures appear on stdout.
+        # --lifecycle validates even the sources already loaded by Codex.
         context = subprocess.check_output([*helper, "context", "--lifecycle", "--thread", thread]).decode("utf-8")
         if "Standing decision unavailable for " in context:
             raise ValueError(f"installed helper could not restore the registered passages for {thread}")

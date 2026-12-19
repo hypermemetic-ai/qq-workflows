@@ -1,5 +1,4 @@
 """Run with python3 -IB under qq-job. Only the T3/Pi binaries come from the real HOME."""
-from contextlib import closing
 import hashlib
 import json
 import os
@@ -328,12 +327,12 @@ if sys.argv[1:] in (['--route'], ['--project'], ['--project-host']):
     sys.exit(0)
 
 
-# Reuse the private intake reader and schema, never the live timer or T3 client.
+# Read back manual reports through the same inbox as the receiving lead.
 scripts = src.parents[2] / 'skills/t3-openspec-architect/scripts'
-reports = runpy.run_path(str(scripts/'advisor_reports.py'))
-support = reports['sibling']('workflow_support')
+sys.path.insert(0, str(scripts))
+import workflow_support as support
 intake = home/'.t3/workflow-support'
-intake.mkdir()
+intake.mkdir(mode=0o700)
 
 
 def register(thread):
@@ -396,8 +395,12 @@ def report_case(mode, parent, child, folder, go, send):
         assert not (work/'wrong-identity').exists()
         if mode not in ('issue-stop','issue-cancel','issue-prepared-stop'):
             assert records(parent,'rejected')
-    with closing(support.dispositions(home/'.t3')) as journal:
-        rows = journal.execute('SELECT inbox,report,notice FROM advisor_inbox WHERE id=?',(key,)).fetchall()
+    path = intake / 'cases.sqlite'
+    rows = []
+    if path.exists():
+        assert path.stat().st_mode & 0o077 == 0
+        with support.readonly_database(path) as journal:
+            rows = journal.execute('SELECT inbox,report,notice FROM advisor_inbox WHERE id=?',(key,)).fetchall()
     if saved:
         [(dest,body,notice)] = rows
         assert dest == cfg['inbox']['threadId'] and bool(notice)==(dest==parent)
@@ -786,12 +789,6 @@ with (home/'server.log').open('wb') as log:
                                    '--model','openai-codex/gpt-6.3-astra','--json'))['threadId']
             wait(lambda: states(inbox)==['completed'])
             cfg = register(inbox)
-        if not sys.argv[1:] or any(x.startswith('issue-') and x != 'issue-preview' for x in sys.argv[1:]):
-            # Initialize the same receiving journal the deployed timer uses.
-            env_id = cfg['environmentId']
-            packet = dict(id=reports['identity'](env_id,'fixture','test'), thread='fixture',
-                          environment=env_id, topic='test', run=None, draft='fixture', finding='example')
-            reports['receive'](home/'.t3',support,cfg['inbox'],env_id,[packet])
         cases = sys.argv[1:] or ['stop','tool','cancel','wake','steer','fail','busy','tamper','missing','queued-stop','revoke','snapshot','write','unchecked',
             'unrelated','rerun','repeat','late','stop-reopen','queue-reopen','parent-death','legacy-parent','death','death-tool','server','server-result','server-tool',
             'identity','queued-owner','duplicate','wake-stop','restart-wake','publication','overlap','no-retry','stop-before',

@@ -71,7 +71,7 @@ function projectPlan([name, projectId, seat, effort, expected], shared = false) 
       stdio: ['ignore','pipe','pipe'], encoding: 'utf8',
     }));
   } catch { fail('Project, seat, checkout or registered guidance unavailable or mismatched.'); }
-  if (shared) return {instanceId:'piWorkflows', effort, pin:check.pin, eligible:check.eligible};
+  if (shared) return {instanceId:'piWorkflows', effort, pin:check.pin, source:check.source, eligible:check.eligible};
   if (mode !== 'plan' && (expected !== check.pin || !check.enrolled))
     fail('Expected the reviewed plan pin and matching status-only Pi seat.');
   env.QQ_PI_PROJECT_PIN = check.pin;

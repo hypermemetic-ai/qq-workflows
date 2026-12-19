@@ -9,7 +9,7 @@ Shared working methods and the tools that support them.
 | Extract a foreground, vectorize an image, stitch photos or audition generated sound | [Media toolkit](tools/local-ai/README.md) |
 | Direct a 3D character modeling round as the parent architect | [Character modeling architect skill](skills/character-modeling-architect/SKILL.md) |
 | Build or review a character, garment or material | [Character modeling](docs/modeling/README.md) |
-| Work with the Claude OpenSpec Architect profile in T3 | [Profile and setup](docs/t3-openspec.md) |
+| Work with the Claude architect profile in T3 | [Profile and setup](docs/t3-openspec.md) |
 | Inspect a large batch of evidence inside Codex | [Temporary inspection](docs/inspection.md) |
 | Evaluate an instruction change or a model transition | [Workflow evaluation](skills/t3-openspec-architect/references/workflow-evaluation.md) |
 | Find the active owner instructions for Codex | The user's private `~/.codex/AGENTS.md` |

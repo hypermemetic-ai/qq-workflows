@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import stat
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -35,10 +36,6 @@ class InstallerTests(unittest.TestCase):
         self.binary = self.root / "claude"
         self.binary.write_text("#!/bin/sh\nexit 0\n")
         self.binary.chmod(0o700)
-        for skill in installer.SKILLS:
-            directory = self.checkout / "vendor/openspec/skills" / skill
-            directory.mkdir(parents=True)
-            (directory / "SKILL.md").write_text(f"# {skill}\nfixture\n")
         custom = self.checkout / "skills" / installer.CUSTOM_SKILL
         custom.mkdir(parents=True)
         (custom / "SKILL.md").write_text("# Architect\n")
@@ -97,9 +94,7 @@ class InstallerTests(unittest.TestCase):
         self.assertNotIn("credential-never-read", output)
         self.assertEqual(self.snapshot(self.home), home_before)
         self.assertEqual(self.snapshot(self.checkout), checkout_before)
-        for skill in installer.SKILLS:
-            self.assertEqual((self.profile / ".claude/skills" / skill).resolve(),
-                             (self.checkout / "vendor/openspec/skills" / skill).resolve())
+        self.assertEqual([p.name for p in (self.profile / ".claude/skills").iterdir()], [installer.CUSTOM_SKILL])
         self.assertEqual((self.profile / ".claude/skills" / installer.CUSTOM_SKILL).resolve(),
                          (self.checkout / "skills" / installer.CUSTOM_SKILL).resolve())
         self.assertEqual(os.readlink(self.profile / "instructions.md"),
@@ -116,13 +111,45 @@ class InstallerTests(unittest.TestCase):
                           "options": [{"id": "reasoningEffort", "value": "low"}]})
         claude = settings["providerInstances"]["claudeAgent"]
         self.assertEqual((claude["driver"], claude["enabled"], claude["displayName"]),
-                         ("claudeAgent", True, "OpenSpec Architect"))
+                         ("claudeAgent", True, "Claude Architect"))
         self.assertEqual(claude["config"], {"binaryPath": str(self.binary), "autoCompactWindow": "300000",
                                             "launchArgs": self.owned_args()})
         self.assertNotIn("homePath", claude["config"])
         self.assertNotIn("codex", settings["providerInstances"])
         self.assertNotIn("providers", settings)
         self.assertEqual(settings["storageCleanup"], {"worktreeOnMerge": True})
+
+    def test_leaves_existing_extra_skill_links_alone_even_when_their_targets_retire(self):
+        extra = self.profile / ".claude/skills/openspec-explore"
+        extra.parent.mkdir(parents=True)
+        target = self.root / "retired"
+        extra.symlink_to(target)
+        self.assertEqual(self.invoke()[0], 0)
+        self.assertEqual(self.invoke("--check")[0], 0)
+        self.assertEqual(extra.readlink(), target)
+
+    def test_keeps_the_existing_claude_display_name(self):
+        for name in ("Example (East)", "Custom (West)", "OpenSpec Architect"):
+            with self.subTest(name=name):
+                self.write_settings({"providerInstances": {"claudeAgent": {"displayName": name}}})
+                self.assertEqual(self.invoke()[0], 0)
+                self.assertEqual(self.settings()["providerInstances"]["claudeAgent"]["displayName"], name)
+                self.assertEqual(self.invoke("--check")[0], 0)
+
+    def test_verifier_requires_only_the_architect_skill(self):
+        self.assertEqual(self.invoke()[0], 0)
+        verifier = Path(__file__).resolve().parents[1] / "scripts/verify-t3-openspec.mjs"
+        for name, expected in ((installer.CUSTOM_SKILL, 0), ("unrelated", 1)):
+            with self.subTest(name=name):
+                reply = {"type": "control_response", "response": {"request_id": "verify-init",
+                         "subtype": "success", "response": {"account": {}, "commands": [{"name": name}],
+                         "current_permission_mode": "bypassPermissions"}}}
+                self.binary.write_text("#!/bin/sh\nread -r request\necho '" + json.dumps(reply) + "'\n")
+                result = subprocess.run(["node", verifier, "--t3-home", self.t3, self.checkout],
+                                        text=True, capture_output=True, timeout=5)
+                self.assertEqual(result.returncode, expected, result.stderr)
+                if expected:
+                    self.assertIn("missing skill " + installer.CUSTOM_SKILL, result.stderr)
 
     def test_migrates_codex_install_removing_only_owned_codex_settings(self):
         codex = self.install_legacy_codex()
@@ -136,7 +163,7 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(after["providerInstances"]["codex"],
                          {"driver": "codex", "enabled": True, "config": {"launchArgs": "--keep-me"}})
         self.assertEqual(after["providers"], {"codex": {"env": {"KEEP": "yes"}}})
-        self.assertEqual(after["providerInstances"]["claudeAgent"]["displayName"], "OpenSpec Architect")
+        self.assertEqual(after["providerInstances"]["claudeAgent"]["displayName"], "Claude Architect")
         # Old Codex conversations stay on disk.
         self.assertEqual(self.snapshot(codex), legacy_before)
 
@@ -273,7 +300,7 @@ class InstallerTests(unittest.TestCase):
     def test_refuses_conflicting_links_and_skill_directories_without_mutation(self):
         for kind in ("symlink", "directory", "file"):
             with self.subTest(kind=kind):
-                destination = self.profile / ".claude/skills" / installer.SKILLS[0]
+                destination = self.profile / ".claude/skills" / installer.CUSTOM_SKILL
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 if kind == "symlink":
                     destination.symlink_to(self.root / "missing")

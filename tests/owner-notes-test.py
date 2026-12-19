@@ -159,7 +159,7 @@ class OwnerNotes(unittest.TestCase):
         spec = importlib.util.spec_from_file_location("owner_notes_under_test", SCRIPT)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        notes = module.advisor_notes(self.home, "parent")["notes"]
+        notes = module.writer_notes(self.home, "parent")["notes"]
         self.assertEqual({n["id"]: n["said_of"] for n in notes},
                          {1: "rough 3, sent 09:00 (taken from what was last shown to the owner)",
                           2: "the shipped build (the owner named it)"})

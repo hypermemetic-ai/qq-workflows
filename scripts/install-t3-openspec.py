@@ -1,12 +1,9 @@
 #!/usr/bin/env python3
-"""Install the OpenSpec Architect profile for T3 Code's existing Claude sessions.
+"""Install the architect profile for T3 Code's existing Claude sessions.
 
-T3's Claude instance keeps the user's normal Claude login and configuration.
-The installer adds a private profile directory whose `.claude/skills` holds
-links to the unchanged OpenSpec core skills plus the adapter, and whose linked
-instructions are appended to T3's system prompt through launch arguments. The
-Codex provider stays enabled or disabled as found; only the settings the retired
-Codex profile installer owned are removed from it.
+The private profile links the architect skill and instructions. Claude keeps
+its normal login and configuration. The Codex provider stays enabled or
+disabled as found. Only settings owned by the retired installer are removed.
 T3 removes a thread's worktree once its pull request is merged.
 
 Source checkouts, Claude homes and project repositories are never written. Run
@@ -28,15 +25,12 @@ import tempfile
 import uuid
 
 
-SKILLS = (
-    "openspec-explore", "openspec-propose", "openspec-update-change",
-    "openspec-apply-change", "openspec-sync-specs", "openspec-archive-change",
-)
+# Keep installed paths, ownership markers and provider settings compatible.
 CUSTOM_SKILL = "t3-openspec-architect"
 OWNER = "t3-openspec-architect"
 MARKER_VERSION = 2
 INSTANCE = "claudeAgent"
-DISPLAY_NAME = "OpenSpec Architect"
+LEGACY_CODEX_NAME = "OpenSpec Architect"
 MODEL = "gpt-6.3-astra"
 # Commit messages, branch names and titles are short one-shot writes.
 TEXT_GENERATION_OPTIONS = [{"id": "reasoningEffort", "value": "low"}]
@@ -159,7 +153,7 @@ def retire_codex(settings, legacy_home):
         drop_owned(config)
         if not config:
             del instance["config"]
-    if instance.get("displayName") == DISPLAY_NAME:
+    if instance.get("displayName") == LEGACY_CODEX_NAME:
         del instance["displayName"]
 
 
@@ -186,8 +180,7 @@ def install(args):
         raise InstallError(f"missing T3 instructions: {source_instructions}")
 
     skills = profile / ".claude/skills"
-    links = {skills / skill: checkout / "vendor/openspec/skills" / skill for skill in SKILLS}
-    links[skills / CUSTOM_SKILL] = checkout / "skills" / CUSTOM_SKILL
+    links = {skills / CUSTOM_SKILL: checkout / "skills" / CUSTOM_SKILL}
     for path, target in links.items():
         if not (target / "SKILL.md").is_file():
             raise InstallError(f"missing source skill: {target}")
@@ -240,7 +233,8 @@ def install(args):
     # Delivery ends with a merged pull request; T3 then removes the clean worktree.
     object_field(settings, "storageCleanup")["worktreeOnMerge"] = True
     instance = object_field(object_field(settings, "providerInstances"), INSTANCE)
-    instance.update(driver=INSTANCE, enabled=True, displayName=DISPLAY_NAME)
+    instance.update(driver=INSTANCE, enabled=True)
+    instance.setdefault("displayName", "Claude Architect")
     config = object_field(instance, "config")
     owned = {"add-dir": str(profile), "append-system-prompt-file": str(instructions_path)}
     config.update(binaryPath=str(binary), autoCompactWindow=AUTO_COMPACT_WINDOW,
@@ -261,7 +255,7 @@ def install(args):
         if changed or missing_links:
             print(f"Installation needs updating: {len(changed)} files, {len(missing_links)} links.")
             return 1
-        print(f"Verified T3 OpenSpec Architect profile: {profile}")
+        print(f"Verified T3 architect profile: {profile}")
         return 0
 
     backup = None
@@ -286,7 +280,7 @@ def install(args):
         instructions_path.unlink()
     for path, target in missing_links.items():
         path.symlink_to(target, target_is_directory=target.is_dir())
-    print(f"Configured T3 OpenSpec Architect profile: {profile}")
+    print(f"Configured T3 architect profile: {profile}")
     print(f"Updated {len(changed)} files and linked {len(missing_links)} skills and instructions.")
     if backup:
         print(f"Private backups: {backup}")
@@ -304,7 +298,7 @@ def main(argv=None):
     try:
         return install(args)
     except (InstallError, OSError, ValueError) as error:
-        print(f"T3 OpenSpec installation failed: {error}", file=sys.stderr)
+        print(f"T3 architect installation failed: {error}", file=sys.stderr)
         return 2
 
 

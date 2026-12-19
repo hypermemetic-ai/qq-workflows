@@ -23,10 +23,10 @@ class Routing(unittest.TestCase):
         event = dict(hook_event_name="PreToolUse", session_id="one", tool_name="Bash")
         advisor = code["SCRIPTS"] + "astra_reply.py --advise <<'DRAFT'\nDraft\nDRAFT"
         record = code["LIGHT"] + "-B tools/change_record.py "
-        for cmd in (code["ROLE"], code["STATUS"], code["STATUS"] + " --cached", advisor,
+        for cmd in (code["ROLE"], code["STATUS"], code["STATUS"] + " --cached",
                     record + "check HEAD", record + "commit -m 'Record this change'"):
             self.assertIsNone(route(dict(event, tool_input=dict(command=cmd)), "one"))
-        for cmd in ("ls", "rg task", code["STATUS"] + "; ls", advisor + "\nls\nDRAFT",
+        for cmd in ("ls", "rg task", code["STATUS"] + "; ls", advisor, advisor + "\nls\nDRAFT",
                     record + "commit -m 'x' && echo 'test'", "git diff"):
             check = dict(event, tool_input=dict(command=cmd))
             self.assertEqual(route(check, "one")["permissionDecision"], "deny")

@@ -42,7 +42,7 @@ if (argv[1] === "node") {
     const manager=SessionManager.create(process.cwd(),join(home,"sessions"));
     // Older primary sessions can replay tools in incremental system messages.
     if (kind==="resume") manager.appendMessage({role:"system",timestamp:0,content:"Prior profile.",
-      toolsAdded:["execute", "execute_outcome"].map(name=>({name,description:"Old",parameters:{type:"object",properties:{outcome:{type:"string"}}}}))});
+      toolsAdded:["execute", "execute_outcome", "review", "qq_advisor"].map(name=>({name,description:"Old",parameters:{type:"object",properties:{outcome:{type:"string"}}}}))});
     // A retired session can contain hidden reminders as well as state.
     const owner=manager.appendMessage({role:"user",content:"old request",timestamp:Date.now()});
     const legacy={owner,state:kind==="blocked"?"blocked":"active",objective:"legacy objective",next:"legacy test"};
@@ -80,12 +80,16 @@ if (argv[1] === "node") {
     for (const trace of traces) {
       assert.doesNotMatch(getCurrentSystemPrompt(trace.messages),/legacy objective/);
       assert.doesNotMatch(JSON.stringify(trace.messages),/legacy test/);
-      assert.match(JSON.stringify(trace.messages),/keep other notes/);
       if (trace.tools.includes("execute")) {
+        assert.match(JSON.stringify(trace.messages),/keep other notes/);
         assert.deepEqual(trace.tools,["execute","git"]);
         const declared = trace.messages.flatMap(m => m.toolsAdded ?? []).filter(t=>t.name.startsWith("execute"));
         assert.deepEqual(declared.map(t=>t.parameters.required), [["task"]]);
-      } else assert.ok(!trace.tools.some(t=>t.startsWith("qq_")));
+      } else {
+        // Only the lead keeps unrelated custom notes. Workers inherit the projected conversation.
+        assert.doesNotMatch(JSON.stringify(trace.messages),/keep other notes/);
+        assert.ok(!trace.tools.some(t=>t.startsWith("qq_")));
+      }
     }
     assert.equal(!!errors.length,["retired","worker","advice","reporting","unreviewed","denied"].includes(kind),kind);
     if (kind === "denied") assert.equal(errors.length,2);
@@ -106,6 +110,7 @@ if (argv[1] === "node") {
       next.dispose();
       assert.equal(after.length,1);
       assert.doesNotMatch(JSON.stringify(after),/legacy objective|legacy test/);
+      assert.ok(!getCurrentTools(after[0][1]).some(t=>["review","qq_advisor"].includes(t.name)));
     }
     count++;
   }
