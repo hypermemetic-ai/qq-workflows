@@ -20,7 +20,7 @@ WRITER_FIELD_CHARS = 6000
 HOOK_SECONDS = 4
 
 COMPACT_LINE = ("This summary shortens the owner's words. Before briefing or judging from them, "
-                "read them whole with owner_notes.py words (beside astra_reply.py).")
+                "read them whole with owner_notes.py words.")
 OPEN_LINE = ("Open owner notes (whole text: owner_notes.py brief --subject S). "
              "For earlier decisions search words --grep WORD. Only the owner closes a note.")
 BRIEF_LINE = "These are the owner's open notes, in the owner's own words from the T3 record."
@@ -29,7 +29,6 @@ _modules = {}
 
 
 def sibling(name):
-    # Loaded on first use, so astra_reply can load this file without a cycle.
     if name not in _modules:
         path = Path(__file__).with_name(name + ".py")
         spec = importlib.util.spec_from_file_location(name, path)
@@ -48,7 +47,7 @@ def folder(home):
 
 
 def owner_messages(home, thread):
-    """Owner messages exactly as the writer sees them."""
+    """Direct owner history with matching peer replies excluded."""
     return sibling("astra_reply").conversation(home, thread)["messages"]
 
 
@@ -75,7 +74,7 @@ def subjects(home):
 
 @contextlib.contextmanager
 def exclusive(home):
-    # The same OS lock as astra_reply, but waiting: two quick edits should both land.
+    # Wait for the lock so two quick edits both land.
     path = folder(home)
     path.mkdir(parents=True, exist_ok=True)
     with (path / "lock").open("a+b") as lock:
@@ -380,7 +379,7 @@ def cmd_hook(args, home):
 
 
 def writer_notes(home, thread):
-    """Supply the writer with recent open notes within the context budget."""
+    """Return a bounded summary of recent open notes for legacy readers."""
     found, any_notes = open_notes(home, thread)
     if not any_notes:
         return None
