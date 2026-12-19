@@ -4,6 +4,7 @@ Shared working methods and the tools that support them.
 
 | Work | Where to start |
 | --- | --- |
+| Finish a merged Workflows topic from the shared main checkout | [Finish command](scripts/finish-topics.py) |
 | Test a workflow change or inspect an older recorded commit | [Design and execution](docs/execution.md) |
 | Draw, compare or revise a movement in the game | [Animation](docs/animation/README.md) |
 | Extract a foreground, vectorize an image, stitch photos or audition generated sound | [Media toolkit](tools/local-ai/README.md) |
@@ -17,3 +18,5 @@ Shared working methods and the tools that support them.
 | Run a resource-intensive job | [Job limits and placement](docs/agent-resource-protection.md) |
 | Keep live study inputs at their original paths | [Study holds](storage/study-hold.md) |
 | Operate a workstation service | [Host monitoring](monitoring/README.md) · [Storage tiers](storage/README.md) · [Scheduled search indexing](docs/zg-index-scheduler.md) |
+
+After a checked merge, run `python3 scripts/finish-topics.py --apply t3/BRANCH=FULL_SHA` from shared main to fast-forward it and retire the released local branch. Preview by omitting `--apply`. For a disposable checkout you own exclusively, pass `--release-checkout PATH`. T3-managed worktrees and studies use their owning service.
