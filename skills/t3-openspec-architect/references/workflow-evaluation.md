@@ -7,11 +7,10 @@ Start with the decision the owner needs someone to get right. Pick a case where 
 | Work | Observe | Include a case that rewards restraint |
 | --- | --- | --- |
 | Domain lead | The actual assignment, timely answer to a direct question and integrated outcome | A small decision the lead can settle immediately |
-| Advisor | Did the challenge arrive before the decision? Separately, did the report preserve evidence without prescribing policy? | A consequential local correction still merits a report. Routine iteration merits neither alarm nor report. |
 | Maker | The chosen input, action and result against a known failing and passing example | Legitimate variation outside the protected part |
 | Reviewer | Did the named issue affect the verdict? Did the evidence available support it? | Accepted work, including a deliberate departure from the reference |
 
-Test the handoff too. A reviewer assignment alone cannot demonstrate that a maker did the work. A delivered reminder alone cannot establish responsiveness. For a long job, include a changed decision after compaction and inspect which one the lead, advisor and worker act on.
+Test the handoff too. A reviewer assignment alone cannot demonstrate that a maker did the work. A delivered reminder alone cannot establish responsiveness. For a long job, include a changed decision after compaction and inspect which one the lead and worker act on.
 
 ## Curate the comparison
 

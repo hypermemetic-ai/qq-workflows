@@ -1,9 +1,8 @@
 """Regression coverage for private seat routing and recoverable case intake."""
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import redirect_stdout
+from contextlib import closing, redirect_stdout
 from datetime import datetime, timezone
 import asyncio
-import hashlib
 import hashlib
 import importlib.util
 import io
@@ -72,7 +71,7 @@ class Support(unittest.TestCase):
                         (json.dumps({"text": "Opening move."}),))
         self.db.commit()
         (self.home / "userdata/settings.json").write_text(json.dumps({"providerInstances": {"c": {"driver": "codex"}}}))
-        profile = {"projectAdvisors": {"scratchProject": "scratch", "passages": []}}
+        profile = {"scratchProject": "scratch"}
         self.config.update(architectProfile=profile, decisionCards={"a": [card]})
         (self.home / "workflow-support/registry.json").write_text(json.dumps(self.config))
         event = dict(session_id="live", hook_event_name="UserPromptSubmit", prompt="Options post hit?")
@@ -135,7 +134,7 @@ class Support(unittest.TestCase):
         self.assertEqual([p.name for p in (self.home / "workflow-support").iterdir()], ["registry.json"])
         self.assertNotIn("advisor only",support.render(self.home,"a",inbox_summary=True,strict=True))
         private.unlink()
-        self.assertNotEqual(subprocess.run(command, env=env, capture_output=True).returncode, 0)
+        self.assertEqual(subprocess.run(command, env=env, capture_output=True).returncode, 0)
         private.write_text("start\nadvisor only\nend")
         self.doc.unlink()
         result = subprocess.run(command, env=env, capture_output=True, text=True)
@@ -400,12 +399,7 @@ class Support(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "no delivered passage"):
                 support.hook_evidence(self.home,self.config,self.db,"qq",str(global_file),"Delegation")
             self.assertEqual(support.architect_binding(self.home,self.db,"qq","qq",profile),
-                             ("advice", [policy("Standing advisor")]))
-            spec = importlib.util.spec_from_file_location("astra", path.with_name("astra_reply.py"))
-            astra = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(astra)
-            reporter = astra.CaseReporter.for_parent(self.home,"qq")
-            self.assertTrue(reporter.local_only and reporter.advice_only)
+                             ("codex", []))
             self.assertEqual(support.render(self.home,"a",inbox_summary=True), support.passage(seats["a"][0]))
             self.assertIn("Storage", support.render(self.home,"a"))
             seats["qq"].append(dict(seats["a"][0], scope="New evidence", seatOnly=True))
@@ -510,105 +504,12 @@ class Support(unittest.TestCase):
         for source in ("compact", "resume"):
             self.assertIn("Astra for reviewers", support.hook_context(self.home, None,
                           {**event, "hook_event_name":"SessionStart", "source":source}))
-        self.assertEqual((None, []), support.architect_binding(self.home,self.db,"sound","ss",profile))
+        self.assertEqual(("codex", []), support.architect_binding(self.home,self.db,"sound","ss",profile))
         self.assertNotIn("Delegation", support.render(self.home,"child",inbox_summary=True))
         self.assertNotIn("Delegation", support.render(self.home,"sound","old",inbox_summary=True))
         self.assertEqual("", support.render(self.home,"sound"))
 
-    def test_advice_follows_project_leads_across_handoffs_without_thread_registration(self):
-        self.db.executescript("""
-            UPDATE orchestration_v2_projection_threads SET provider_instance_id='codex',project_id='design';
-            UPDATE orchestration_v2_projection_provider_threads SET provider_instance_id='codex';
-        """)
-        for thread, project in (("design","design"), ("second","design"), ("new","new-project"),
-                                ("scratch","scratch"), ("held","excluded"), ("qq","support")):
-            self.db.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,NULL,'{}',?,NULL,'codex',?)",
-                            (thread, thread, project))
-            self.db.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?,'codex')",
-                            (thread,json.dumps({"nativeThreadRef":{"nativeId":thread+"-session","strength":"strong"}}),thread))
-        self.db.commit()
-        (self.home / "userdata/settings.json").write_text(json.dumps({
-            "providerInstances":{"codex":{"driver":"codex"}, "other":{"driver":"codex"}}}))
-        passage = dict(self.config["seats"]["a"][0],scope="Private advice")
-        profile = {"excludedProjects":["excluded"],
-                   "projectAdvisors":{"scratchProject":"scratch","passages":[passage]}}
-        self.config["architectProfile"] = profile
-        (self.home / "workflow-support/registry.json").write_text(json.dumps(self.config))
-        for lead in ("design","second","new"):
-            event = {"session_id":lead+"-session","hook_event_name":"UserPromptSubmit"}
-            self.assertIn("Private advice",support.hook_context(self.home, lead, event))
-            self.assertFalse(support.hook_context(self.home, lead, event))
-            self.assertNotIn("Private advice",support.render(self.home,lead))
-        self.doc.write_text("start\nContinue the commissioned design after a candidate fails.\nend")
-        event = {"session_id":"design-session","hook_event_name":"UserPromptSubmit"}
-        self.assertIn("commissioned design",support.hook_context(self.home,"design",event))
-        for source in ("compact","resume"):
-            self.assertIn("commissioned design",support.hook_context(self.home,"design",
-                {**event,"hook_event_name":"SessionStart","source":source}))
-        for thread in ("child","scratch","held"):
-            self.assertEqual([],support.architect_passages(self.home,self.db,thread,None,profile))
-        self.assertNotIn("child",support.goal_observers(self.home,self.config))
-        self.assertIn("design",support.goal_observers(self.home,self.config))
-        self.db.execute("UPDATE orchestration_v2_projection_threads SET provider_instance_id='other' WHERE thread_id='design'")
-        self.assertEqual([],support.architect_passages(self.home,self.db,"design",None,profile))
-        self.db.execute("""UPDATE orchestration_v2_projection_provider_threads SET provider_instance_id='other',
-                    payload_json=json_set(payload_json,'$.nativeThreadRef.nativeId','next') WHERE thread_id='design'""")
-        self.assertEqual([],support.architect_passages(self.home,self.db,"design","design-session",profile))
-        self.assertEqual([passage],support.architect_passages(self.home,self.db,"design","next",profile))
-
-    def test_pi_advisor_follows_only_the_current_workflows_primary(self):
-        spec = importlib.util.spec_from_file_location("astra", path.with_name("astra_reply.py"))
-        astra = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(astra)
-        project = "f222c9ae-9138-4e9e-aed8-ac655b6ee144"
-        native = "/private/active.jsonl"
-        model = dict(instanceId="piWorkflows", model="openai-codex/gpt-6.3-astra")
-        ref = dict(driver="pi", nativeId=native, strength="strong")
-        instance = dict(driver="pi", enabled=True,
-                        config={"binaryPath":str(Path.home() / "projects/qq-workflows/tools/pi/pi-architect")},
-                        environment=[dict(name="QQ_PI_PROJECT_ID",value=project),
-                                     dict(name="QQ_PI_WORKSPACE",value="1")])
-        profile = {"projectAdvisors":{"scratchProject":"scratch","passages":[self.config["seats"]["a"][0]]}}
-        self.config["architectProfile"] = profile
-        (self.home / "workflow-support/registry.json").write_text(json.dumps(self.config))
-        (self.home / "userdata/settings.json").write_text(json.dumps({
-            "providerInstances":{"piWorkflows":instance,"other":instance}}))
-        self.db.executescript("""
-            ALTER TABLE orchestration_v2_projection_threads ADD COLUMN runtime_mode;
-            CREATE TABLE orchestration_v2_projection_runs(thread_id,run_id,ordinal,status);
-            INSERT INTO orchestration_v2_projection_runs VALUES('lead','run',1,'running');
-        """)
-        def bound(pid=project, name="piWorkflows", access="full-access", active=ref, **extra):
-            self.db.execute("DELETE FROM orchestration_v2_projection_threads WHERE thread_id='lead'")
-            self.db.execute("DELETE FROM orchestration_v2_projection_provider_threads WHERE thread_id='lead'")
-            self.db.execute("""INSERT INTO orchestration_v2_projection_threads
-                VALUES ('lead',NULL,?,'p',NULL,?,?,?)""",
-                (json.dumps({"modelSelection":model,**extra}), name, pid, access))
-            self.db.execute("""INSERT INTO orchestration_v2_projection_provider_threads
-                VALUES ('lead',?,'p',?)""", (json.dumps({"nativeThreadRef":active,"goal":None}),name))
-            self.db.commit()
-            return astra.CaseReporter.for_parent(self.home,"lead")
-        self.assertIsNone(bound(pid="other"))
-        self.assertIsNone(bound(name="other"))
-        self.assertIsNone(bound(access="approval-required"))
-        self.assertIsNone(bound(modelSelection=dict(model,model="default")))
-        self.assertIsNone(bound(lineage={"relationshipToParent":"subagent"}))
-        self.assertIsNone(bound(delegatedFrom={"threadId":"any"}))
-        self.assertIsNone(bound(active=dict(ref,strength="weak")))
-        self.assertTrue(bound().advice_only)
-        turn = {"thread":{"latestRunId":"run","activeRunId":"run"}}
-        with patch.dict(os.environ, QQ_PI_SESSION_FILE=native):
-            astra.verify_pi_turn(self.home,"lead",turn)
-            bound(active=dict(ref,nativeId="/private/new.jsonl"))
-            with self.assertRaisesRegex(RuntimeError,"superseded"):
-                astra.verify_pi_turn(self.home,"lead",turn)
-            bound()
-            self.db.execute("UPDATE orchestration_v2_projection_runs SET run_id='new',ordinal=2")
-            self.db.commit()
-            with self.assertRaisesRegex(RuntimeError,"superseded"):
-                astra.verify_pi_turn(self.home,"lead",turn)
-
-    def test_private_advice_follows_only_registered_codex_leads(self):
+    def test_legacy_registries_omit_private_rules_and_keep_their_original_audiences(self):
         self.db.executescript("""
             INSERT INTO orchestration_v2_projection_threads
               VALUES ('a',NULL,'{}','lead',NULL,'codex','art');
@@ -628,90 +529,31 @@ class Support(unittest.TestCase):
         self.config["architectProfile"] = profile
         registry = self.home / "workflow-support/registry.json"
         registry.write_text(json.dumps(self.config))
-        writer = importlib.util.spec_from_file_location("writer", path.with_name("astra_reply.py"))
-        module = importlib.util.module_from_spec(writer)
-        writer.loader.exec_module(module)
-        def recipient(name):
-            return module.CaseReporter.for_parent(self.home, name)
-        self.assertTrue(recipient("a").advice_only)
-        self.assertEqual(recipient("a").draft_checks, [])
+        profile["projectAdvisors"] = dict(scratchProject="scratch", passages=advice["passages"])
         article["draftCheck"] = True
-        registry.write_text(json.dumps(self.config))
-        self.assertEqual(recipient("a").draft_checks, ["start\ncurrent rule\nend"])
-        # A decision from another conversation can be missing from the
-        # advisor's history while the project already has it in its brief.
+        self.config["seats"]["a"].append(dict(article,scope="Lead only",seatOnly=True))
         private = self.home / "decision.md"
         private.write_text("Omit this\nOwner kept the original.\nOmit this too")
         self.config["seats"]["a"].append(dict(
             scope="Settled decision", path=str(private), start="Owner kept",
             end="the original.", draftCheck="advisorOnly"))
         registry.write_text(json.dumps(self.config))
-        self.assertEqual(recipient("a").draft_checks,
-                         ["start\ncurrent rule\nend", "Owner kept the original."])
-        for text in (support.render(self.home, "a", inbox_summary=True),
-                     support.render(self.home, "a", recipient="child"),
-                     support.render(self.home, "child")):
-            self.assertIn("current rule", text)
-            self.assertNotIn("Owner kept", text)
-        self.assertIsNone(recipient("child"))
-        self.config["seats"]["a"].pop()
-        article.pop("draftCheck")
-        registry.write_text(json.dumps(self.config))
-        self.assertIsNone(recipient("a").lead_title)
-        self.assertEqual(recipient("a").goal, {"status":"unknown"})
-        self.db.execute("""INSERT INTO orchestration_v2_projection_provider_threads
-            VALUES ('a','{"goal":{"status":"active","objective":"Old work"}}','former','codex')""")
-        def read_goal(value):
-            self.db.execute("""UPDATE orchestration_v2_projection_provider_threads
-                SET payload_json=json_set(payload_json,'$.goal',json(?)) WHERE provider_thread_id='lead'""",
-                (json.dumps(value),))
-            self.db.commit()
-            return recipient("a").goal
-        self.assertEqual(read_goal(None), {"status":"none"})
-        self.assertEqual(read_goal({"status":"complete","objective":"Show a study"}), {"status":"complete"})
-        self.assertEqual(read_goal({"status":"new_state"}), {"status":"unknown"})
-        active = {"status":"active","objective":"Finish the jacket"}
-        self.assertEqual(read_goal(dict(active, tokensUsed=100)), active)
-        shortened = read_goal(dict(active, objective="begin " + "x"*2000 + " end"))["objective"]
-        self.assertLessEqual(len(shortened), 1200)
-        self.assertTrue(shortened.startswith("begin ") and shortened.endswith(" end"))
-        # The outbox timer can notice a goal ending after the lead's last reply.
-        reports = module.sibling("advisor_reports")
-        def sample():
-            self.assertEqual(reports.source_exchange(self.home, {
-                "inbox":self.config["inbox"],"source":self.config["environmentId"],"ack":[]}), [])
-        read_goal(active)
-        sample()
-        read_goal({"status":"complete"})
-        sample()
-        read_goal({"status":"active","objective":"Sleeve comparison"})
-        lead = recipient("a")
-        lead.observe()
-        self.assertEqual([entry["goal"] for entry in lead.history], [active,{"status":"complete"}])
-        self.db.execute("""UPDATE orchestration_v2_projection_threads
-                              SET payload_json=json_set(payload_json,'$.title','[3SEN] models')
-                            WHERE thread_id='a'""")
-        self.db.commit()
-        self.assertEqual(recipient("a").lead_title, "[3SEN] models")
-        for thread in ("other", "child", "b", "qq"):
-            self.assertIsNone(recipient(thread))
-        event = {"session_id":"lead-session","hook_event_name":"UserPromptSubmit"}
-        first = support.hook_context(self.home, "a", event)
-        self.assertIn("Advise privately", first)
-        self.assertNotIn("Writer", first)
-        self.assertEqual("", support.hook_context(self.home, "a", event))
-        self.assertEqual(first, support.hook_context(self.home, "a", {
-            **event,"hook_event_name":"SessionStart","source":"compact"}))
-        self.assertNotIn("Advise privately", support.render(self.home,"child",inbox_summary=True))
-        self.assertEqual([],support.architect_passages(self.home,self.db,"a","former-session",profile))
-        for column, value in (("project_id","different"), ("provider_instance_id","other"),
-                              ("archived_at","now"), ("payload_json","{}")):
-            self.db.execute(f"UPDATE orchestration_v2_projection_threads SET {column}=? WHERE thread_id='a'",(value,))
-            self.assertEqual([], support.architect_passages(self.home,self.db,"a",None,profile))
-            self.db.rollback()
-        profile["excludedProjects"] = ["art"]
-        registry.write_text(json.dumps(self.config))
-        self.assertIsNone(recipient("a"))
+        for label in ("projectAdvisors", "codexAdvisors"):
+            registry.write_text(json.dumps(self.config))
+            for event in ("startup", "resume", "compact"):
+                lead = support.hook_context(self.home, "a", dict(session_id="lead-session",
+                                            hook_event_name="SessionStart", source=event))
+                self.assertIn("Lead only", lead)
+                self.assertIn("current rule", lead)
+                self.assertNotIn("Advise privately", lead)
+                self.assertNotIn("Writer", lead)
+                self.assertNotIn("Owner kept", lead)
+            for text in (support.render(self.home, "a", recipient="child"),
+                         support.render(self.home, "child", inbox_summary=True)):
+                self.assertIn("current rule", text)
+                self.assertNotIn("Owner kept", text)
+                self.assertNotIn("Lead only", text)
+            del profile[label]
 
     def commission(self):
         self.db.executescript("""
@@ -910,6 +752,21 @@ class Support(unittest.TestCase):
                          [("1","[workflow case] example",None)])
         self.assertIn("1 open", support.render(self.home, "qq", inbox_summary=True))
 
+    def test_historical_retries_retain_one_id_and_disposition(self):
+        key = "advisor-" + "a" * 64
+        report = f"[workflow case] Astra advisor {key}\nTopic: Past finding"
+        payload = json.dumps(dict(text=report, creationSource="mcp", createdBy="agent"))
+        self.db.executemany("INSERT INTO orchestration_v2_projection_messages VALUES ('qq',?,'user',1,?)",
+                            [(mid, payload) for mid in ("first", "retry")])
+        self.db.commit()
+        self.assertEqual(support.cases(self.home, self.config, self.db), [(key, report)])
+        result = self.cli("close", "--case", key, "--outcome", "non-method")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(support.open_cases(self.home, self.config, self.db), [])
+        [(saved, body, disposition)] = support.inbox_rows(self.home, self.config, self.db)
+        self.assertEqual((saved, body), (key, report))
+        self.assertIn("Finding on the reported case", disposition)
+
     def add_case(self, key):
         self.db.execute("INSERT INTO orchestration_v2_projection_messages VALUES ('qq',?,'user',1,?)",
                         (key, json.dumps({"text": "[workflow case] " + key})))
@@ -923,16 +780,13 @@ class Support(unittest.TestCase):
     def test_queue_summary_keeps_older_work_visible_after_a_batch_close(self):
         self.add_case("old")
         self.add_case("batch")
-        with support.dispositions(self.home) as journal:
+        with closing(support.dispositions(self.home)) as journal, journal:
             journal.execute("CREATE TABLE dispositions(id TEXT PRIMARY KEY, finding TEXT NOT NULL)")
             journal.execute("INSERT INTO dispositions VALUES ('batch','private verdict')")
             journal.execute("CREATE TABLE advisor_inbox(inbox, id, report, received)")
             journal.executemany("INSERT INTO advisor_inbox VALUES ('qq',?,?,?)",
                                 [('batch', 'retry', 2), ('later', 'private details', 3)])
-        self.assertEqual(support.queue_summary(self.home, "qq"),
-                         dict(received=3, closed=1, open=2, oldest_received=1))
-        with self.assertRaises(ValueError):
-            support.queue_summary(self.home, "child")
+        self.assertEqual([c["id"] for c in support.open_cases(self.home, self.config, self.db)], ["old", "later"])
         brief = support.render(self.home, "qq", inbox_summary=True)
         self.assertIn("2 open", brief)
         self.assertIn("cases --open", brief)

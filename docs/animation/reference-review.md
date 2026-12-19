@@ -26,7 +26,7 @@ Give the exact take [one fresh look](../creative-review.md) against the intent, 
 
 ## Which drawing is this?
 
-For timing, check `openspec/visuals.md` for the reference. Compare the dated ruling for this fighter and outcome with loaded rules and tests.
+For timing, check the reference in the 3SEN checkout’s `openspec/visuals.md`. Compare the dated ruling for this fighter and outcome with loaded rules and tests.
 
 When a move comes up in the owner’s order, identify the take that supplies the action. Record the source, the model that drew it and the chosen reference in the move notebook. Check the original keys against the take in play. A recent guard transfer, retiming or new reaction can leave the entire strike intact. Trace an unknown source before claiming a redraw.
 

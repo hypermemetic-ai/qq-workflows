@@ -245,17 +245,15 @@ visible and a model may echo text. This is not a secret channel. Run
 
 `report_issue` takes one sentence about an observed workflow failure. It
 uses the same exclusive background dispatch, history, steering, Stop
-and review as `execute`. It is not a consultation or authorization to fix
-or publish anything. This profile has no advisor tool. The child title,
+and review as `execute`. It authorizes only a report. The child title,
 opening message and corrections use fixed wording, never the complaint.
 
 Only the reporting fork can index its inherited evidence and prepare a
 short, paraphrased case. It gets neither shell nor general file or messaging
 tools. A correction clears the draft. On a checked final answer it rechecks
 the signed grant and the local registered Workflows inbox, then records
-one case in the initialized private receiving journal. Only the summary
-and source identifiers go to the inbox. The existing notice drain handles
-other threads; a report from the inbox itself never queues a self-notice.
+one case in the private receiving journal, creating it on first use. Only the summary
+and source identifiers go to the inbox. The receiving lead sees open reports on the next session or prompt through the workflow hook.
 
 The returned case ID confirms storage, not resolution or a message read.
 If interrupted around submission, check that ID with

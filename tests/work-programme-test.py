@@ -179,6 +179,23 @@ class Programme(unittest.TestCase):
         self.assertIn("frozen [paused]",self.view("open"))
         self.assertIn("deferred [open]",self.view("open"))
 
+    def test_native_completion_requires_a_current_review_by_the_same_session(self):
+        self.seed(row(), row("bench","paused"))
+        self.pair(2, "Check blue.", "Checking.", state="running")
+        def revision():
+            return dict(revision=self.view(action="review")["revision"])
+        first = revision()
+        self.assertIn("current review", self.cli("finish", body=first, error=True))
+        self.assertIn("Check blue.", self.cli("show", "review"))
+        self.db.execute("""UPDATE orchestration_v2_projection_messages
+                          SET payload_json=json_set(payload_json,'$.text','Check red.') WHERE message_id='u2'""")
+        self.cli("finish", body=first, error=True)
+        self.assertIn("Check red.", self.cli("show", "review"))
+        self.cli("finish", body=revision(), env={"CODEX_THREAD_ID": "other"}, error=True)
+        self.assertIn("checked through", self.cli("finish", body=revision()))
+        self.assertNotIn("Check red.", self.cli("show", "review"))
+        self.assertIn("bench [paused]", self.cli("show", "open"))
+
     def test_late_owner_and_stop_block_check(self):
         self.seed()
         self.pair(2,"Original instruction","",state="running")

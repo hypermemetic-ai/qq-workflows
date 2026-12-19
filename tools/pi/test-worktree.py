@@ -43,26 +43,22 @@ def test(home, shared, topic=False):
     scripts = work/'skills/t3-openspec-architect/scripts'
     bridge = t3/'caches/pi-t3-mcp-extension.ts'
     skill = home/'.codex/skills/owner-approval'
-    for folder in [data, t3/'workflow-support', t3/'astra-reply', root/'openspec', tools, scripts, bridge.parent,
-                   home/'projects/qq-agents', skill, work/'vendor/openspec/skills/explore']:
+    for folder in [data, t3/'workflow-support', root/'openspec', tools, scripts, bridge.parent,
+                   home/'projects/qq-agents', skill]:
         folder.mkdir(parents=True)
     for file in ['pi-architect','host.mjs','CONTROLS.md','PROJECT.md','project-control.py','test-worktree.mjs','test-topic.mjs', *src.glob('*.ts')]:
         shutil.copy(src/file, tools)
-    for file in ('workflow_support.py','astra_reply.py','advisor_reports.py'):
-        shutil.copy(src.parents[1]/'skills/t3-openspec-architect/scripts'/file, scripts)
+    shutil.copy(src.parents[1]/'skills/t3-openspec-architect/scripts/workflow_support.py', scripts)
     (tools/'node_modules').symlink_to(mods)
     standing = home/'projects/qq-agents/AGENTS.md'
     standing.write_text('Global fixture\n# The architect\n<!-- QQ_NATIVE_T3_START -->\nNATIVE-ONLY\n<!-- QQ_NATIVE_T3_END -->\nShared tail')
     (skill/'SKILL.md').write_text('Owner approval')
-    (work/'vendor/openspec/skills/explore/SKILL.md').write_text('Canonical skill')
     bridge.write_text("""export default pi => {
       pi.registerTool(globalThis.historyTool);
       for(const name of ['pull_request_create','pull_request_merge','request_secret','ci_rerun'])
         pi.registerTool({name:'mcp__t3-code__'+name,execute(){throw Error('unexpected host call')}});
     }""")
     (data/'environment-id').write_text('fixture')
-    (t3/'astra-reply/advisor.json').write_text(json.dumps(dict(model='gpt-6.3-astra',effort='high')))
-
     def git(*args, cwd=root):
         return subprocess.check_output(['git','-C',cwd,*args], text=True).strip()
     git('init','-qb','main')
@@ -92,12 +88,14 @@ def test(home, shared, topic=False):
         pid = 'mcp:' + pid
     lead = 'piWorkflows' if shared else 'piProject-logic'
     seat = dict(name='logic',projectId=pid)
-    rule = dict(scope='Policy',path=str(root/'AGENTS.md'),start='Canonical',end='policy',draftCheck=True)
-    profile = dict(piProjects={tid:seat},projectAdvisors=dict(scratchProject='scratch',passages=[rule]))
+    rule = dict(scope='Policy',path=str(root/'AGENTS.md'),start='Canonical',end='policy')
+    profile = dict(piProjects={tid:seat},scratchProject='scratch')
     if shared:
         del profile['piProjects']
-    private = dict(rule, start='Lead-only', end='guidance', seatOnly=True, draftCheck=False)
-    registry = dict(environmentId='fixture',inbox=dict(threadId='other'),seats={tid:[rule,private]},architectProfile=profile)
+    else:
+        profile['projectAdvisors'] = dict(scratchProject='scratch',passages=[dict(rule,path='missing')])
+    private = dict(rule, start='Lead-only', end='guidance', seatOnly=True, draftCheck=True)
+    registry = dict(environmentId='fixture',inbox=dict(threadId='other'),seats={tid:[rule,private,dict(rule,draftCheck="advisorOnly",start="never read")]},architectProfile=profile)
     def save():
         (t3/'workflow-support/registry.json').write_text(json.dumps(registry))
     save()
@@ -424,7 +422,7 @@ exec "{node}" --permission {allow} --allow-fs-read="$HOME" --allow-fs-read="{mod
         assert args.count('--append-system-prompt')==1 and args[args.index('--append-system-prompt')+1]==str(standing)
         assert '--no-context-files' in args and '--no-builtin-tools' in args
         if not env.get('QQ_PI_REQUEST'):
-            assert env['QQ_PI_REVIEW']=='1' and str(work/'vendor/openspec/skills') in args
+            assert env['QQ_PI_REVIEW']=='1' and args.count('--skill') == 1 and str(skill) in args
             assert str(base/'sessions'/sha256(tid.encode()).hexdigest()) in args
         return args
     select()
@@ -584,13 +582,11 @@ exec "{node}" --permission {allow} --allow-fs-read="$HOME" --allow-fs-read="{mod
             del switches[pid]
         settings.write_text(json.dumps(cfg))
         denied(live,'Wrong project lead')
-        assert not control['advisor'].CaseReporter.for_parent(t3,tid)
         settings.write_text(original)
     if shared:
         assert test_settings.read_bytes() == initial
         choice('run',high)
         denied(live,'No registered project lead')
-        assert not control['advisor'].CaseReporter.for_parent(t3,tid)
         choice('run',shared_default)
         assert live()[1]==['run','attempt']
         for kind in ['disabled','revoked','launcher']:
@@ -600,13 +596,11 @@ exec "{node}" --permission {allow} --allow-fs-read="$HOME" --allow-fs-read="{mod
             if kind == 'launcher': cfg['providerInstances'][lead]['config']['binaryPath'] += '.other'
             settings.write_text(json.dumps(cfg))
             denied(live,'Wrong project lead')
-            assert not control['advisor'].CaseReporter.for_parent(t3,tid)
             settings.write_text(original)
     env['QQ_PI_PROJECT_PIN'] = canonical
     denied(live,'Wrong project lead')
     env['QQ_PI_PROJECT_PIN'] = pin
-    reporter = control['advisor'].CaseReporter.for_parent(t3,tid)
-    assert reporter.direct_advice and reporter.advice_only and reporter.draft_checks==['Canonical policy']
+    assert 'consult' not in control and live()[1] == ['run','attempt']
     denied(lambda:control['publish']({},live()),'Direct main delivery not authorized')
     os.chdir(sibling)
     denied(live,'Wrong project lead')
@@ -655,7 +649,7 @@ exec "{node}" --permission {allow} --allow-fs-read="$HOME" --allow-fs-read="{mod
     denied(lambda:launch(journal=journal),'seat or instructions changed')
     assert before==state()
     db.close()
-    print(lead, 'synthetic Codex → Pi → Codex → Pi: original ID, resumed Pi journal, advisor binding, dirty marker and branch retained; replaced checkout refused.')
+    print(lead, 'synthetic Codex → Pi → Codex → Pi: original ID, resumed Pi journal, seat binding, dirty marker and branch retained; replaced checkout refused.')
 
 
 node = shutil.which('node')

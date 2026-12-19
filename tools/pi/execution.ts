@@ -12,15 +12,15 @@ import { type Static, Type } from "typebox";
 
 export const operation = "execute", report = "report_issue", control = "manage_execution",
   gitTool = "git", mailTool = "message", historyTool = "work_history",
-  reviewTool = "review", threadRead = "mcp__t3-code__t3_thread_read";
+  threadRead = "mcp__t3-code__t3_thread_read";
 // Historical spellings are for reading evidence, never for granting tools.
 const previous = new Map([
   ["execute_outcome", operation], ["control_outcome", control], ["qq_record", gitTool],
   ["peer_mail", mailTool], ["rundown", historyTool],
 ]);
 export const currentName = (name: string) => previous.get(name) ?? name;
-const architectTools = new Set([...previous.values(), report, reviewTool]);
-const retired = (name: string) => previous.has(name) || name === "qq_advisor" || name === "qq_goal";
+const architectTools = new Set([...previous.values(), report]);
+const retired = (name: string) => previous.has(name) || name === "review" || name === "qq_advisor" || name === "qq_goal";
 // Old Pi profiles can survive as earlier addendum sections on resume.
 export function currentRules(prompt: string) {
   const at = prompt.indexOf("# Workflows on Pi");
@@ -99,7 +99,7 @@ function sharedPin(settings: any, name: string, project: string, effort: unknown
   if (realpathSync(path) !== path || !stat.isFile() || stat.uid !== process.getuid?.() ||
       stat.nlink !== 1 || stat.mode & 0o077) return;
   const { environmentId, seats, inbox, architectProfile: profile } = JSON.parse(readFileSync(path, "utf8").replace(/^\uFEFF/, ""));
-  const sources = seats?.[seat];
+  const sources = seats?.[seat]?.filter((s: any) => s.draftCheck !== "advisorOnly");
   const hash = (s:string) => createHash("sha256").update(s).digest("hex");
   const file = join(base,"projects","bindings",hash(seat)), info = lstatSync(file);
   if (realpathSync(file) !== file || !info.isFile() || info.uid !== process.getuid?.() ||
@@ -107,7 +107,7 @@ function sharedPin(settings: any, name: string, project: string, effort: unknown
   const record = JSON.parse(readFileSync(file,"utf8"));
   if (!/^[a-z][a-z0-9-]{0,47}$/.test(name) || name === "qq-workflows") return;
   const root = join(homedir(),"projects",name);
-  const meta = [environmentId,seat,sources,profile?.projectAdvisors?.passages];
+  const meta = [environmentId,seat,sources];
   for (const path of [root, join(root,".git")]) {
     const stat = lstatSync(path,{bigint:true});
     if (realpathSync(path) !== path || !stat.isDirectory()) return;
@@ -120,9 +120,8 @@ function sharedPin(settings: any, name: string, project: string, effort: unknown
   const legacy = [{name:"QQ_PI_PRIORITY",value:"1",sensitive:false},...entries];
   if (!environmentId || environmentId !== readFileSync(join(home,"userdata/environment-id"),"utf8").trim() ||
       !inbox || seat === inbox.threadId || project === workflowsProject || profile?.excludedProjects?.includes(project) ||
-      profile?.projectAdvisors?.scratchProject === project || !profile?.projectAdvisors?.passages?.length ||
-      !Array.isArray(sources) || !sources.some(s => s.draftCheck === true || s.draftCheck === "advisorOnly") ||
-      !sources.some(s => s.draftCheck !== "advisorOnly") || Object.hasOwn(profile.piProjects ?? {},seat) ||
+      profile?.scratchProject === project || profile?.projectAdvisors?.scratchProject === project ||
+      !Array.isArray(sources) || !sources.length || Object.hasOwn(profile.piProjects ?? {},seat) ||
       typeof record?.sharedPin !== "string" || !isDeepStrictEqual(record,{name,projectId:project,effort,source,sharedPin:record.sharedPin}) ||
       provider.driver !== "pi" || provider.enabled !== true ||
       !(isDeepStrictEqual(provider.environment,entries) || isDeepStrictEqual(provider.environment,legacy)) ||
@@ -391,8 +390,8 @@ export function project(ctx: ExtensionToolContext, call: string, name: string = 
   // and compactions. The assistant message making this call is still unresolved.
   // Keep private work history and message metadata out of worker context.
   // Drop calls and results together without losing sibling tool facts.
-  const privateTools = new Set([mailTool, historyTool]);
-  if (projectName) { privateTools.add("skill"); privateTools.add(threadRead); privateTools.add(reviewTool); }
+  const privateTools = new Set([mailTool, historyTool, "review", "qq_advisor"]);
+  if (projectName) { privateTools.add("skill"); privateTools.add(threadRead); }
   // Parallel readers share the design, not sibling instructions or results.
   if (inspection) for (const tool of [operation, report, control]) privateTools.add(tool);
   const prefix = entries.slice(0, index);

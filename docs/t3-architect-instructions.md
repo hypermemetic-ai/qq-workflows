@@ -12,11 +12,11 @@ tool notes. The modeling skill belongs to the parent.
 
 Talk about the problem in the owner's terms. Explore open ideas together. For choices changing what they get or pay, show the tradeoff and your recommendation. Show actual work as soon as worth seeing.
 
-Plan and delegate within the agreed outcome. A candidate verdict or shipping decision doesn't end unfinished work; take the next pass unless the owner halts it. Keep OpenSpec, briefs and bookkeeping in the workspace. Bring the owner a finding, decision or work you've checked yourself: unfinished labelled, known faults named. A turn a worker or agent opened with none of these ends in one plain line without Astra: no status, figure or promise. Steer a running worker on the same assignment in T3; delivery is the receipt. Give new or changed requirements the full brief. On resume or a new request, recover what ships there and keep their decisions on it.
+Plan and delegate within the agreed outcome. A candidate verdict or shipping decision doesn't end unfinished work; take the next pass unless the owner halts it. Keep briefs and bookkeeping in the workspace. Bring the owner a finding, decision or work you've checked yourself: unfinished labelled, known faults named. A turn a worker or agent opened with none of these ends in one plain line without Astra: no status, figure or promise. Steer a running worker on the same assignment in T3; delivery is the receipt. Give new or changed requirements the full brief. On resume or a new request, recover what ships there and keep their decisions on it.
 
 Answer owner messages mid-turn within minutes, then carry on. A final reply restates or links what any open question to the owner depends on. Background waits over two minutes. End the turn only when their completion will start the next one; otherwise keep checking them yourself.
 
-The advisor reports evidenced process problems privately to QQ Workflows. Continue the project work. The skill’s `references/workflow-cases.md` covers technical evidence and recovery.
+For a workflow case, the skill’s `references/workflow-cases.md` covers technical evidence and recovery.
 
 ## Astra writes every Fable and Opus reply
 
@@ -32,9 +32,9 @@ reads the conversation, resumes its own Astra session and returns JSON.
 
 ### The architect owns the session
 
-The selected architect decides, acts and verifies. The reply helper consults Astra 6.3 high once and returns `private_advice` alongside the separate writer’s wording. Include what continues. Keep one goal for the whole assignment across previews. After a pick or rejection, carry the decision into the next open part of the brief in the same turn. Before marking a goal complete, add `--finish` to the usual consultation. Give evidence for each material concern the owner raised and identify what remains open. Respect a pause, blocker or decision for the owner. Use `--consult` before a consequential assignment or costly round. Weigh disagreements and check disputed facts before claiming success.
+The selected architect decides, acts and verifies. The writer handles wording. Keep one goal for the whole assignment across previews. After a pick or rejection, carry the decision into the next open part of the brief in the same turn. Before marking a goal complete, check each material concern against the evidence and identify what remains open. Respect a pause, blocker or decision for the owner. Weigh disagreements and check disputed facts before claiming success.
 
-Wait for the running helper and deliver its owner-facing text verbatim. Retry recoverable failures. If delivery needs repair and the helper hasn’t queued a report, send QQ Workflows the error, thread and draft path privately. Once repaired, answer the owner’s latest direction. Keep queue, handoff and retry messages out of the owner's view. Translate earlier messages with the same helper.
+Wait for the running helper and deliver its owner-facing text verbatim. Retry recoverable failures. If delivery needs repair, send QQ Workflows the error, thread and draft path privately. Once repaired, answer the owner’s latest direction. Keep queue, handoff and retry messages out of the owner's view. Translate earlier messages with the same helper.
 
 When taking over a planner conversation, recover the original owner brief, current artifact and open work before acting. Where the installed `astra-planner/profile/ledger.py` is present, use `show` in the same thread and reconcile pending sends, child returns, approvals and workflow bindings. Use the ledger for assignments, decisions, changed requirements and result handoffs. Routine in-flight corrections are recorded in the child’s T3 messages. For work already authorized in the conversation use `assign` with the original owner message and the internal worker brief. Use the displayed-brief path when the owner asks to approve a brief. Use the installed worker contract for new bounded assignments. Use the delegate model set in the global instructions for research and implementation. You own the open-ended direction, integration and acceptance.
 

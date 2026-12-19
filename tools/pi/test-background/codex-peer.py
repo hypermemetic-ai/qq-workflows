@@ -11,35 +11,7 @@ assert str(home) == os.environ['QQ_PI_DISPOSABLE'] and Path(os.environ['T3CODE_H
 if '--version' in sys.argv:
     print('codex-cli 0.156.1')
     sys.exit()
-if 'exec' in sys.argv:
-    # The real advisor driver calls this isolated executable instead of Codex.
-    assert 'gpt-6.3-astra' in sys.argv and 'model_reasoning_effort="high"' in sys.argv
-    assert '--sandbox' in sys.argv and 'read-only' in sys.argv and 'app-server' not in sys.argv
-    assert any(arg.endswith('art-advisor.md"') for arg in sys.argv)
-    packet = json.load(sys.stdin)
-    assert packet['standing_checks_for_this_draft'] == ['WORDS-SHARED','ADVISOR-ONLY']
-    session_id = sys.argv[sys.argv.index('resume')+1] if 'resume' in sys.argv else str(uuid.uuid4())
-    with (home/'reviewed').open('a') as f:
-        print(json.dumps(packet), file=f)
-    draft = packet['draft']
-    if draft == 'STOP fixture':
-        import signal
-        signal.alarm(10)
-        with (home/'release').open() as pipe:
-            (home/'in-review').touch()
-            pipe.read(1)
-        (home/'released').touch()
-    if 'use from hand' in draft:
-        answer = {'check':'Say play from hand. Keep the choice optional.'}
-    elif 'Tested in both seats.' in draft:
-        assert 'You may play from hand.\nPrompt: Play now or pass?\n' in draft
-        answer = {'reconsider':'Question the timing before publishing.'}
-    else:
-        answer = {'ready':'Verified the correction.'} if 'ready' in packet['response_format'] else {'proceed':'Checked.'}
-    Path(sys.argv[sys.argv.index('-o')+1]).write_text(json.dumps(answer))
-    print(json.dumps({'type':'thread.started','thread_id':session_id}))
-    print(json.dumps({'type':'turn.completed'}))
-    sys.exit()
+assert 'exec' not in sys.argv
 assert 'app-server' in sys.argv
 root = str(home/'projects/cgx')
 model = 'gpt-6.3-astra'

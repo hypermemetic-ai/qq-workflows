@@ -116,7 +116,7 @@ def passage(source, *, body_only=False):
 
 
 def case_records(home, config, db):
-    """Join direct and historical T3 reports with the receiver's durable advisor inbox."""
+    """Join direct and historical T3 reports with the receiver's durable case journal."""
     inbox = config["inbox"]
     if inbox["environmentId"] != config["environmentId"]:
         raise ValueError("case inbox is on the configured receiving environment")
@@ -174,18 +174,6 @@ def case_history(home, config, db):
 
 def inbox_rows(home, config, db):
     return [(key, body, done) for key, body, done, _ in case_history(home, config, db)]
-
-
-def queue_summary(home, thread):
-    """Give the receiving lead's completion review counts, never private reports."""
-    config = registry(home)
-    if config["inbox"]["threadId"] != thread:
-        raise ValueError("case review belongs to the receiving workflow seat")
-    with database(home) as db:
-        rows = case_history(home, config, db)
-    pending = [stamp for _, _, done, stamp in rows if done is None]
-    return dict(received=len(rows), closed=len(rows) - len(pending), open=len(pending),
-                oldest_received=min(pending, default=None))
 
 
 def open_cases(home, config, db):
@@ -290,23 +278,33 @@ def pi_project_env(home, settings, name, project):
 WORKFLOWS_PROJECT = 'f222c9ae-9138-4e9e-aed8-ac655b6ee144'
 
 
+def project_excluded(profile, project):
+    # The scratch project used to be recorded only inside the retired route.
+    return (not project or project in profile.get("excludedProjects", [])
+            or project == profile.get("scratchProject")
+            or project == profile.get("projectAdvisors", {}).get("scratchProject"))
+
+
+def project_sources(sources):
+    # Some old registries contain private passages never issued to any lead.
+    return [s for s in sources if s.get("draftCheck") != "advisorOnly"]
+
+
 def pi_shared_source(home, config, thread, root):
     """The existing seat must itself reference this checkout. No title or cwd inference."""
     path = home / 'workflow-support/registry.json'
     stat = path.stat()
     profile = config['architectProfile']
-    rules = config.get('seats', {}).get(thread, [])
+    rules = project_sources(config.get('seats', {}).get(thread, []))
     if (path.resolve() != path or stat.st_uid != os.getuid() or stat.st_mode & 0o077 or stat.st_nlink != 1
             or thread == config['inbox']['threadId'] or thread in profile.get('piProjects', {})
-            or not any(s.get('draftCheck') in (True, 'advisorOnly') for s in rules)
-            or not any(s.get('draftCheck') != 'advisorOnly' for s in rules)
             or not any(Path(p).is_relative_to(root) and Path(p).resolve() == Path(p)
                        for rule in rules for p in [rule['path'], *rule.get('methods', [])])):
         return None
     git = root / '.git'
     if root.resolve() != root or git.resolve() != git or not git.is_dir():
         return None
-    metadata = [config['environmentId'], thread, rules, profile['projectAdvisors']['passages']]
+    metadata = [config['environmentId'], thread, rules]
     for directory in (root, git):
         st = directory.stat()
         metadata.extend((str(st.st_dev), str(st.st_ino)))
@@ -331,7 +329,8 @@ def pi_shared_seat(home, project, thread):
         if not re.fullmatch('[a-z][a-z0-9-]{0,47}', seat['name']) or seat['name'] == 'qq-workflows':
             return None
         root = home.parent / 'projects' / seat['name']
-        if (seat['projectId'] == project and seat['source'] and
+        if (not project_excluded(config['architectProfile'], project)
+                and seat['projectId'] == project and seat['source'] and
                 seat['source'] == pi_shared_source(home, config, thread, root)):
             return seat
     except (OSError, ValueError, TypeError, KeyError):
@@ -389,7 +388,7 @@ def pi_project(home, db, thread, row, profile, settings):
     shared = row[0] == 'piWorkflows'
     seat = pi_shared_seat(home, row[2], thread) if shared else profile.get('piProjects', {}).get(thread)
     if (not seat or seat.get('projectId') != row[2] or row[2] == 'f222c9ae-9138-4e9e-aed8-ac655b6ee144'
-            or not registry(home).get('seats', {}).get(thread)):
+            or not project_sources(registry(home).get('seats', {}).get(thread, []))):
         return False
     name = seat.get('name', '')
     root = home.parent / 'projects'
@@ -441,48 +440,18 @@ def pi_project(home, db, thread, row, profile, settings):
 
 
 def architect_binding(home, db, thread, session, profile):
-    """Bind reminders to the active parent. Codex advice never imports the Claude writer."""
+    """Keep seat verification independent of the Claude writer and its instructions."""
     row = active_parent(db, thread, session, profile)
-    if not row:
+    if not row or project_excluded(profile, row[2]) or not row[3]:
         return None, []
     settings = json.loads((home / "userdata/settings.json").read_text(encoding="utf-8-sig"))
     instance = settings.get("providerInstances", {}).get(row[0], {})
-    projects = profile.get("projectAdvisors")
-    if projects and (not row[2] or row[2] == projects["scratchProject"] or not row[3]):
-        return None, []
     if (row[0] or '').startswith('piProject-') or (row[0] == 'piWorkflows' and row[2] != WORKFLOWS_PROJECT):
-        if projects and pi_project(home, db, thread, row, profile, settings):
-            return 'advice', projects['passages']
+        if pi_project(home, db, thread, row, profile, settings):
+            return "project", []
         return None, []
-    if row[0] == "piWorkflows" or instance.get("driver") == "pi":
-        # The original Workflows registration is independent of project enrollment.
-        project = "f222c9ae-9138-4e9e-aed8-ac655b6ee144"
-        env = {v["name"]: v.get("value") for v in instance.get("environment", [])}
-        if (not projects or row[0] != "piWorkflows" or instance.get("driver") != "pi"
-                or instance.get("enabled") is not True or row[2] != project
-                or env.get("QQ_PI_PROJECT_ID") != project or env.get("QQ_PI_WORKSPACE") != "1"
-                or row[4] != "openai-codex/gpt-6.3-astra"
-                or instance.get("config", {}).get("binaryPath") != str(
-                    Path.home() / "projects/qq-workflows/tools/pi/pi-architect")):
-            return None, []
-        primary = db.execute("""
-            SELECT 1 FROM orchestration_v2_projection_threads t JOIN orchestration_v2_projection_provider_threads p
-              ON p.thread_id=t.thread_id AND p.provider_thread_id=t.active_provider_thread_id
-             WHERE t.thread_id=? AND t.runtime_mode='full-access'
-               AND json_extract(t.payload_json, '$.modelSelection.instanceId')=t.provider_instance_id
-               AND json_extract(p.payload_json, '$.nativeThreadRef.driver')='pi'
-               AND json_extract(p.payload_json, '$.nativeThreadRef.strength')='strong'
-        """, (thread,)).fetchone()
-        return ("advice", projects["passages"]) if primary else (None, [])
     if instance.get("driver") == "codex":
-        if projects:
-            return "advice", projects["passages"]
-        # Keep older installations working until both the scripts and registry move.
-        advice = profile.get("codexAdvisors", {})
-        if (row[2] and row[3] and row[4] == "gpt-6.3-astra"
-                and advice.get("threads", {}).get(thread) == row[2]):
-            return "advice", advice["passages"]
-        return None, []
+        return "codex", []
     if instance.get("driver") != "claudeAgent":
         return None, []
     args = shlex.split(instance.get("config", {}).get("launchArgs", ""))
@@ -494,22 +463,7 @@ def architect_binding(home, db, thread, session, profile):
             selected = arg.split("=", 1)[1]
     if not selected or Path(selected).resolve() != Path(profile["path"]).resolve():
         return None, []
-    return ("advised-writer" if projects else "writer"), profile["passages"]
-
-
-def goal_observers(home, config):
-    """Enumerate candidate leads. The reporter checks the full binding again."""
-    profile = config.get("architectProfile", {})
-    if not profile.get("projectAdvisors"):
-        return list(profile.get("codexAdvisors", {}).get("threads", {}))
-    with database(home) as db:
-        return [r[0] for r in db.execute("""
-            SELECT thread_id FROM orchestration_v2_projection_threads
-            WHERE deleted_at IS NULL AND archived_at IS NULL AND active_provider_thread_id IS NOT NULL
-              AND coalesce(json_extract(payload_json,'$.lineage.relationshipToParent'),'') != 'subagent'
-              AND json_extract(payload_json,'$.delegatedFrom') IS NULL
-              AND json_extract(payload_json,'$.settledAt') IS NULL
-        """)]
+    return "writer", project_sources(profile["passages"])
 
 
 def architect_passages(home, db, thread, session, profile):
@@ -537,19 +491,16 @@ def codex_global(db, thread, session):
 
 
 def actor_sources(home, db, config, bound, thread, session, lifecycle, *, strict=False):
-    registered = config["seats"].get(bound, [])
+    registered = project_sources(config["seats"].get(bound, []))
     extra = []
     if lifecycle and config.get("architectProfile"):
         profile = config["architectProfile"]
         extra.extend(architect_passages(home, db, thread, session, profile))
-        # An ordinary lead also delegates. Keep this independent of writer/advisor eligibility.
+        # An ordinary lead also delegates. Keep this independent of the writer.
         if profile.get("delegation") and active_parent(db, thread, session, profile):
             extra.append(profile["delegation"])
-    # This affects delivery only. Advisor bindings and signed project pins
-    # continue to use the complete registry, including the source metadata.
     visible = [source for source in registered
-               if source.get("draftCheck") != "advisorOnly"
-               and (not source.get("seatOnly") or (lifecycle and thread == bound))] + extra
+               if not source.get("seatOnly") or (lifecycle and thread == bound)] + extra
     if lifecycle and visible and (global_file := codex_global(db, thread, session)):
         visible = [s for s in visible if Path(s["path"]).expanduser().resolve() != global_file]
     if strict and lifecycle and thread == bound:
@@ -882,7 +833,7 @@ def delegate_targets(home, thread, session):
             if not bound or (thread and thread != bound):
                 return default
             project = grants.get(bound)
-            if not project or project == profile.get("projectAdvisors", {}).get("scratchProject"):
+            if project_excluded(profile, project):
                 return default
             row = active_parent(db, bound, session, profile)
             if not row or row[2] != project or row[3] != session or (row[4], row[0]) != fable:
@@ -967,7 +918,7 @@ def prompt_evidence(home, thread, event, budget):
         if not cards or parent not in config["seats"]:
             return ""
         profile = config["architectProfile"]
-        if architect_binding(home, db, parent, session, profile)[0] not in ("advice", "advised-writer"):
+        if architect_binding(home, db, parent, session, profile)[0] not in ("codex", "writer", "project"):
             return ""
         # A short follow-up can refer to the exchange described in the preceding answer.
         prior = ""

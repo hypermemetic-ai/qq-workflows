@@ -6,7 +6,7 @@ For a failure or a proposed method, start with the owner's words and the decisio
 
 Keep existing consumers working until they finish. Leave ISO and Music running. Exclude DecIQ and DecIQ Logic from cleanup.
 
-Use stock OpenSpec skills and schema for requested or already open OpenSpec work. For [modeling](docs/modeling/README.md) and [animation](docs/animation/README.md), start with the project's private current-state note and the linked guide.
+For [modeling](docs/modeling/README.md) and [animation](docs/animation/README.md), start with the project's private current-state note and the linked guide.
 
 <!-- QQ_NATIVE_T3_START -->
 ## Native Codex leads only

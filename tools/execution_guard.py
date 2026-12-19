@@ -15,12 +15,6 @@ def control(command):
     if command in (ROLE, STATUS, STATUS + " --cached", SCRIPTS + "workflow_support.py cases --open",
                    "git status --short --branch", "git diff --cached --check", "git diff --cached --stat"):
         return True
-    # Only a quoted, single here-document, with no trailing shell command.
-    first, _, body = command.partition("\n")
-    if first.startswith(SCRIPTS + "astra_reply.py "):
-        return (first[len(SCRIPTS):] in {f"astra_reply.py {mode} <<'DRAFT'"
-                for mode in ("--advise", "--advise --finish", "--consult")}
-                and body.endswith("\nDRAFT") and "DRAFT" not in body[:-6].split("\n"))
     record = LIGHT + "-B tools/change_record.py "
     return command.startswith(record) and bool(re.fullmatch(
         r"check (?:HEAD|[a-f0-9]{7,40})|commit(?: --from [a-f0-9-]{36})?"

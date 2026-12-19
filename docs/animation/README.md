@@ -14,7 +14,7 @@ Show who’s free first. Let recovery flow through that handoff.
 
 Watch your drawing in play at fight size. For redraws and new moves, check keys → rough at speed → polish. Log swing to plant. Check rulings by actor, swelling, clipping, clear misses and full cover through release. All heights, both refs, 1× with effects. Stills can’t verify pace.
 
-Carry the brief through previews. Blocked? Send the replay for a fix or decision. Check who took it. Continue independent work. Keep the owner’s goal. Show the next test running or blocked at handoff. Advisor, `reconsider` if an owed test can start but hasn’t.
+Carry the brief through previews. Blocked? Send the replay for a fix or decision. Check who took it. Continue independent work. Keep the owner’s goal. Show the next test running or blocked at handoff.
 
 [Fresh review] gets final take and constraints. Withhold edits and complaint. Compare hit and guard from approach. Track each fighter’s footing through links and recovery. Lead, check warnings and complaint in play.
 
@@ -36,7 +36,7 @@ Measure any conflict with the game clock and show the cost in play.
 
 Reach, travel or timing edit? Run affected design tests unchanged on preview rules and simulation before review. If timing halts a test, check replies separately both sides. Keep conflicts in move notes until rule, test and replay agree.
 
-For an exception, give the advisor the original question, owner’s answer and [ruling](rules.md#exceptions-and-clashes). Apply the ruling to the move and outcome it covers. Ask only about a choice still open for that move.
+For an exception, check the original question, owner’s answer and [ruling](rules.md#exceptions-and-clashes). Apply the ruling to the move and outcome it covers. Ask only about a choice still open for that move.
 
 A fighter who can act should look ready and one still held should look held.
 

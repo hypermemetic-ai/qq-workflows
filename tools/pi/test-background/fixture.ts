@@ -310,8 +310,8 @@ async function answer(messages, signal) {
   }
   check(
     ["execute", "report_issue", "git", "manage_execution"].every(t => tools.includes(t)) &&
-      !tools.some(t => ["qq_goal", "qq_advisor", "control_outcome", "qq_record", "rundown", "peer_mail", "message"].includes(t)) &&
-      getCurrentSystemPrompt(messages).includes("earlier goal and routine advisor instructions do not apply") &&
+      !tools.some(t => ["qq_goal", "qq_advisor", "control_outcome", "qq_record", "rundown", "peer_mail", "review"].includes(t)) &&
+      getCurrentSystemPrompt(messages).includes("## Workflows controls") &&
       !messages.some((m) => m.role === "system" && m.toolsAdded?.some((t) => t.name === "execute_outcome")) &&
       !tools.some((t) => t === "bash" || /delegate_task|t3_thread_send|task_cancel|orchestrator_capabilities/.test(t)),
   );

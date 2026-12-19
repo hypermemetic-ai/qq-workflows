@@ -41,18 +41,14 @@ def checked(*cmd):
         raise SystemExit("Pi Workflows: cannot verify local project or session.") from None
 
 
-def project_skills():
-    paths = [HOME / '.codex/skills/owner-approval']
-    if (ROOT / 'openspec').is_dir():
-        paths.append(HERE.parents[1] / 'vendor/openspec/skills')
-    return paths
+OWNER_SKILL = HOME / '.codex/skills/owner-approval'
 
 
 def trusted_source(path):
     file = Path(path).expanduser()
     target = file.resolve(strict=True)
     roots = (ROOT, T3 / 'workflow-support', HOME / 'projects/qq-agents', HERE.parents[1],
-             HOME / '.codex/skills/owner-approval')
+             OWNER_SKILL)
     require(file.is_absolute() and any(target.is_relative_to(p) for p in roots)
             and target.is_file() and target.stat().st_uid == os.getuid() and not target.stat().st_mode & 0o002,
             'untrusted project source.')
@@ -211,8 +207,7 @@ def project_guidance(seat, lead, worktree, *, planning=False, shared_plan=False,
     cfg = support['registry'](T3)
     profile = cfg['architectProfile']
     project = os.environ['QQ_PI_PROJECT_ID']
-    require(project not in profile.get('excludedProjects', []) and
-            project != profile.get('projectAdvisors', {}).get('scratchProject') and cfg['seats'].get(seat),
+    require(not support['project_excluded'](profile, project) and cfg['seats'].get(seat),
             'expected an enrolled project architect.')
     controls = profile.get('piProjects', {}).get(seat)
     shared = SHARED or shared_plan
@@ -224,28 +219,20 @@ def project_guidance(seat, lead, worktree, *, planning=False, shared_plan=False,
             raise SystemExit('Pi: wrong checkout.') from None
         source_hash = support['pi_shared_source'](T3, cfg, seat, ROOT)
         require(source_hash, 'missing shared project binding.')
-    advisors = profile['projectAdvisors']['passages']
-    require(advisors and (shared or (controls is None and planning) or (controls and
-            controls['projectId'] == project and controls['name'] == NAME)), 'wrong Pi seat registration.')
-    sources = cfg['seats'][seat]
-    for source in sources + advisors:
+    require(shared or (controls is None and planning) or (controls and
+            controls['projectId'] == project and controls['name'] == NAME), 'wrong Pi seat registration.')
+    sources = support['project_sources'](cfg['seats'][seat])
+    for source in sources:
         for path in [source['path'], *source.get('methods', [])]:
             trusted_source(path)
-    require(any(s.get('draftCheck') is True or s.get('draftCheck') == 'advisorOnly' for s in sources),
-            'missing project draft check.')
     passages = [support['passage'](s) for s in sources]
-    parts = [text for s, text in zip(sources, passages)
-             if s.get('draftCheck') != 'advisorOnly' and (lead or not s.get('seatOnly'))]
+    parts = [text for s, text in zip(sources, passages) if lead or not s.get('seatOnly')]
     require(not lead or parts, 'missing project instructions.')
     # One opaque pin binds the seat without putting its ID or prose in T3's
     # machine-visible provider entry. Recompute on every launch, including children.
     files = [HOME / 'projects/qq-agents/AGENTS.md', HERE / 'CONTROLS.md', HERE / 'PROJECT.md']
-    for path in project_skills():
-        skills = sorted(path.glob('*/SKILL.md')) if path.name == 'skills' else [path / 'SKILL.md']
-        require(skills, 'missing project skills.')
-        files.extend(skills)
+    files.append(OWNER_SKILL / 'SKILL.md')
     inputs = [cfg['environmentId'], NAME, project, seat, os.environ['QQ_PI_EFFORT'], sources, passages,
-              [support['passage'](s) for s in advisors],
               [(str(trusted_source(f)), sha256(f.read_bytes()).hexdigest()) for f in files]]
     digest = sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
     try:
@@ -255,10 +242,6 @@ def project_guidance(seat, lead, worktree, *, planning=False, shared_plan=False,
     if planning or worktree is not None:
         require(not controls or not (controls.get('directMain') or controls.get('mainOrigin')),
                 'registration requires a status-only seat.')
-    if planning or shared:
-        advisor = runpy.run_path(str(HERE.parents[1] / 'skills/t3-openspec-architect/scripts/astra_reply.py'))
-        require(advisor['local_object'](T3 / 'astra-reply/advisor.json') == advisor['ASTRA'],
-                'missing project advice route.')
     if planning and not shared:
         return dict(pin=digest, enrolled=controls is not None)
     settings = json.loads((T3 / 'userdata/settings.json').read_text(encoding='utf-8-sig'))
@@ -271,9 +254,9 @@ def project_guidance(seat, lead, worktree, *, planning=False, shared_plan=False,
         if planning:
             eligible = (support['pi_shared_seat'](T3, project, seat) == controls if path.exists() else
                         not (BASE/'sessions'/sha256(seat.encode()).hexdigest()).exists())
-            return dict(pin=digest, eligible=eligible)
+            return dict(pin=digest, source=source_hash, eligible=eligible)
         # Pin once on the first legitimate selected primary RPC. A resume,
-        # child, plan, advice request or mailbox lookup can never create it.
+        # child, plan or mailbox lookup can never create it.
         if lead and not resume and not path.exists():
             require(not (BASE/'sessions'/sha256(seat.encode()).hexdigest()).exists(), 'missing shared launch record.')
             path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
@@ -501,9 +484,7 @@ def build(args):
         # --no-approve. Only the registered passages may supply project policy.
         common.extend(['--no-approve', '--no-context-files'])
         if lead:
-            for path in project_skills():
-                require(path.is_dir(), 'missing project skills.')
-                common.extend(['--skill', str(path)])
+            common.extend(['--skill', str(OWNER_SKILL)])
     standing = HOME / "projects/qq-agents/AGENTS.md"
     require(standing.is_file(), "missing standing instructions.")
     common.extend(["--append-system-prompt", str(standing)])

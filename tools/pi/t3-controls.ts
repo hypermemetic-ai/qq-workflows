@@ -9,7 +9,7 @@ import { Type } from "typebox";
 import controls, { cleanTopic, projectTopic, workHistory } from "./controls.ts";
 import background, { internal, topicTools } from "./background.ts";
 import worker from "./worker.ts";
-import { historyTool, mailTool, projectCheckout, projectName, reviewTool, sharedEffort, sharedSeat, threadRead, trustedWorkspace } from "./execution.ts";
+import { historyTool, mailTool, projectCheckout, projectName, sharedEffort, sharedSeat, threadRead, trustedWorkspace } from "./execution.ts";
 import { hash, instance, model, requireOk, route, thread, topicRepository, type Grant } from "./handoff.ts";
 import { mailbox, type Directory } from "./mail.ts";
 
@@ -206,7 +206,7 @@ function directory(ctx: ExtensionContext, seatOnly = false, grant?: Grant): Dire
     let me: string | undefined;
     function add(id: string, pid: string, name: string, provider: string) {
       if (typeof id !== "string" || !/^(?:(?:mcp:)?[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}|mcp:launch:[a-f0-9]{64})$/.test(id) ||
-          profile?.excludedProjects?.includes(pid) || profile?.projectAdvisors?.scratchProject === pid) return;
+          profile?.excludedProjects?.includes(pid) || profile?.scratchProject === pid || profile?.projectAdvisors?.scratchProject === pid) return;
       const root = join(homedir(), "projects", name);
       const rows = primary.all(id, pid, provider, root, model);
       if (rows.length !== 1) return;
@@ -233,8 +233,7 @@ function directory(ctx: ExtensionContext, seatOnly = false, grant?: Grant): Dire
       const { name, projectId } = entry as { name: string; projectId: string };
       const sources = seats?.[id];
       if (typeof projectId === "string" && projectId && projectId !== workflows && typeof name === "string" &&
-          name !== "qq-workflows" && /^[a-z][a-z0-9-]{0,47}$/.test(name) && profile.projectAdvisors?.passages?.length &&
-          Array.isArray(sources) && sources.some(s => s.draftCheck === true || s.draftCheck === "advisorOnly") &&
+          name !== "qq-workflows" && /^[a-z][a-z0-9-]{0,47}$/.test(name) && Array.isArray(sources) &&
           sources.some(s => s.draftCheck !== "advisorOnly")) add(id, projectId, name, "piProject-" + name);
     }
     // Use only existing seats actually running the shared provider. Their
@@ -285,7 +284,7 @@ export default async function primary(pi: ExtensionAPI) {
   else {
     const history = seat && home === join(homedir(), ".t3");
     const tools = !projectName ? [...names, ...(history ? [historyTool] : [])] :
-      ["skill", threadRead, ...(process.env.QQ_PI_REVIEW ? [reviewTool] : []), ...(topicRepository ? topicTools : [])];
+      ["skill", threadRead, ...(topicRepository ? topicTools : [])];
     publication = background(pi, [...tools, mailTool], seat, cleanTopic, projectTopic);
     if (history) workHistory(pi, seat);
     // background captured the shared system. Add the lead's own rules now

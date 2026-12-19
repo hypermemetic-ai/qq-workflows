@@ -15,8 +15,8 @@ SUBJECT = re.compile(r"[A-Za-z0-9_-]{1,64}")
 CLOSING_CHARS = 2000
 ANSWER_CHARS = 2000
 HOOK_CHARS = 3000
-ADVISOR_NOTE_CHARS = 300
-ADVISOR_FIELD_CHARS = 6000
+WRITER_NOTE_CHARS = 300
+WRITER_FIELD_CHARS = 6000
 HOOK_SECONDS = 4
 
 COMPACT_LINE = ("This summary shortens the owner's words. Before briefing or judging from them, "
@@ -48,7 +48,7 @@ def folder(home):
 
 
 def owner_messages(home, thread):
-    """Owner messages exactly as the advisor sees them."""
+    """Owner messages exactly as the writer sees them."""
     return sibling("astra_reply").conversation(home, thread)["messages"]
 
 
@@ -379,28 +379,19 @@ def cmd_hook(args, home):
                                                 "additionalContext": text}}))
 
 
-def advisor_notes(home, thread, *, finish=False):
-    """Budget the latest remarks first. At completion cover distinct concerns before repeats."""
+def writer_notes(home, thread):
+    """Supply the writer with recent open notes within the context budget."""
     found, any_notes = open_notes(home, thread)
     if not any_notes:
         return None
     found.reverse()
-    if finish:
-        # A string of sleeve revisions can displace every earlier note on the
-        # pose. Keep recency within each round across subjects and parts.
-        depth, rounds = {}, {}
-        for subject, note in found:
-            key = subject, note["part"]
-            depth[key] = depth.get(key, 0) + 1
-            rounds.setdefault(depth[key], []).append((subject, note))
-        found = [entry for group in rounds.values() for entry in group]
     items, used = [], 2
     for subject, n in found:
-        text = (n.get("point") if finish else None) or n["text"]
+        text = n["text"]
         item = {"subject": subject, "id": n["id"], "at": n["at"], "part": n["part"], "state": "open",
-                "text": text[:ADVISOR_NOTE_CHARS], "said_of": about_line(n)[len("Said of: "):]}
+                "text": text[:WRITER_NOTE_CHARS], "said_of": about_line(n)[len("Said of: "):]}
         size = len(json.dumps(item, ensure_ascii=False)) + 2
-        if used + size > ADVISOR_FIELD_CHARS:
+        if used + size > WRITER_FIELD_CHARS:
             break
         items.append(item)
         used += size

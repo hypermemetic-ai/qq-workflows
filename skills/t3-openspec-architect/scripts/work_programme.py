@@ -461,7 +461,7 @@ def review(db, t3, thread, session, backlog, pi, *, recovery=False, current=Fals
 
 
 def finish(db, t3, thread, snapshot, body, pi):
-    if pi:
+    if pi or (isinstance(body, dict) and set(body) == {"revision"}):
         check(isinstance(body,dict) and set(body)=={"revision"} and type(body["revision"]) is int,
               "Read the current review before finishing.")
         if body["revision"] != snapshot["revision"]:
@@ -612,8 +612,8 @@ def execute(home, thread, session, action, ref="page", body=None, through=None, 
                         return snapshot
                     if operation == "finish":
                         return finish(db,t3,thread,snapshot,body,pi)
-                    if pi:
-                        db.execute("UPDATE checkpoint SET pi_review=?", (snapshot["digest"],))
+                    # The existing checkpoint column pins the reading session, turn and owner input.
+                    db.execute("UPDATE checkpoint SET pi_review=?", (snapshot["digest"],))
                     return snapshot["context"]
             if operation == "update":
                 check(not backlog, "Still catching up. Read again before updating.")
@@ -625,7 +625,7 @@ def execute(home, thread, session, action, ref="page", body=None, through=None, 
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("action", choices=["init","show","update","pi-context","pi-show","pi-update","pi-finish"])
+    cli.add_argument("action", choices=["init","show","update","finish","pi-context","pi-show","pi-update","pi-finish"])
     cli.add_argument("ref", nargs="?", default="page")
     cli.add_argument("--through", type=int)
     cli.add_argument("--recover", action="store_true")
@@ -634,10 +634,12 @@ def main():
     home = Path(os.getenv("T3CODE_HOME") or Path.home()/".t3")
     session = os.getenv("QQ_PI_SESSION_FILE" if args.action.startswith("pi-") else "CODEX_THREAD_ID")
     body = None
-    if args.action in ("init","update","pi-update","pi-finish"):
+    if args.action in ("init","update","finish","pi-update","pi-finish"):
         raw = sys.stdin.buffer.read(65537)
         check(len(raw) <= 65536, "Programme input too large.")
         body = json.loads(raw)
+        if args.action == "finish":
+            check(isinstance(body, dict) and set(body) == {"revision"}, "Supply the reviewed revision.")
     result = execute(home, os.getenv("T3CODE_THREAD_ID"), session, args.action, args.ref, body, args.through,
                      recover=args.recover,current=args.current)
     if result:

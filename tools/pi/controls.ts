@@ -9,7 +9,7 @@ import { Type } from "typebox";
 import { requireReviewed } from "./background.ts";
 import { forkPrivate, privateSuffix, record, type Seat } from "./fork.ts";
 import { Handoff, deliveries, hash, thread, topicRepository, type Receipt } from "./handoff.ts";
-import { currentName, gitTool, guard, historyTool, projectName, reviewTool, scrub, trustedWorkspace } from "./execution.ts";
+import { currentName, gitTool, guard, historyTool, projectName, scrub, trustedWorkspace } from "./execution.ts";
 
 const result = (text: string, details = {}) => ({content: [{type:"text" as const, text}], details});
 function requireCondition(ok: unknown, message: string): asserts ok {
@@ -35,7 +35,7 @@ const safeReasons = new Set([
   "Pi work identity or digest changed", "Missing final verification on Pi worker", "Damaged record",
   "Project destination changed", "Project base changed", "Accepted staged work changed", "Topic already published",
   "Name exactly the accepted paths", "Expected ordinary text files", "Changed blobs exceed 16 MiB",
-  "Required project draft check unavailable", "Required draft checks unavailable", "Remote main moved",
+  "Remote main moved",
   "Direct main delivery not authorized", "Commit already recorded. Use push with that commit",
   "Push unconfirmed. Reconcile before pushing this same commit again", "No registered project lead", "Wrong project lead",
   "Local commit needs reconciliation", "Check remote before retrying", "Project run stopped or replaced",
@@ -340,15 +340,6 @@ export default function controls(pi: ExtensionAPI) {
   if (projectName) {
     const direct = !!process.env.QQ_PI_MAIN;
     const topic = !!topicRepository;
-    if (process.env.QQ_PI_REVIEW) pi.registerTool({
-      name:reviewTool, label:"private advice", exposure:"model-only", executionMode:"sequential",
-      description:"Consult before each owner reply, question or update. Supply draft, verbatim changed wording, evidence and what continues. Set finish for completion. Verify disputed facts and final edits. Advice grants no permissions.",
-      parameters:Type.Object({draft:Type.String({minLength:1,maxLength:24000}), finish:Type.Optional(Type.Boolean())},
-        {additionalProperties:false}),
-      async execute(_id,{draft,finish},signal,_update,ctx) {
-        return result(await guarded(reviewTool, command, ctx, signal, JSON.stringify({draft,finish})));
-      }
-    });
     pi.registerTool({
       name:gitTool, label:"git", exposure:"model-only", executionMode:"sequential",
       description:topic ? "Status or commit accepted paths with subject to a topic. pull_request_create publishes it." :

@@ -128,7 +128,7 @@ append({role:'user',content:'Deliver the checked change.'});
 append({role:'assistant',content:[{type:'text',text:'Checking.'}]});
 
 assert.deepEqual(tools.git.parameters.properties.action.enum,['status','cached','commit']);
-assert.ok(tools.review && tools[read] && !tools[prefix+'request_secret'] && !tools.work_history && !tools[prefix+'ci_rerun']);
+assert.ok(!tools.review && tools[read] && !tools[prefix+'request_secret'] && !tools.work_history && !tools[prefix+'ci_rerun']);
 hooks.before_agent_start({systemPrompt:'Synthetic'},ctx);
 async function run(id,name,args,parent){
   const reason=hooks.tool_call({toolName:name,parentToolCallId:parent,input:args},ctx);

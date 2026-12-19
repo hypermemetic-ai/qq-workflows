@@ -99,7 +99,7 @@ Install from the reviewed workflow checkout:
 ```sh
 python3 storage/install-local.py
 qq-cold-tier defaults ~/.cache ~/.local/state ~/.local/share ~/projects
-qq-cold-tier queue --priority 100 ~/.cache/Homebrew ~/.local/share/paseo-maintenance
+qq-cold-tier queue --priority 100 ~/.cache/Homebrew
 systemctl --user start --no-block qq-cold-tier-migrate.service
 qq-cold-tier status
 ```

@@ -26,16 +26,16 @@ Keep the current outcome in an `active` item with evidence and the next
 check. Close it only on evidence, or explain why it must wait. Other open,
 waiting and paused work stays available without blocking this check.
 
-Native `astra_reply.py --advise --finish` includes this review in the
-existing consultation. Only an explicit ready decision for the same
-running turn can advance the checkpoint. On Pi, read
+On native, run `show review` and check the outcome against the owner's
+input. Pass the reviewed revision as JSON on stdin to `finish`, for
+example `{"revision":7}`. On Pi, read
 `work_history({view:"review"})`, check the result against
 the original request, then use
 `work_history({action:"finish",change:{revision}})`.
 An active item, an incomplete review, a stop or newer input leaves the
 checkpoint in place. A successful check never closes a work item by itself.
 
-Use `show review` to inspect the same input on native. For a long catch-up,
+For a long catch-up,
 read the named events and follow the original T3 message ID for long text.
 Record outstanding commitments first. To acknowledge an answered question
 without creating a work item, pass the following to `update` with the current

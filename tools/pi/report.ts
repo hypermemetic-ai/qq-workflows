@@ -1,6 +1,6 @@
 // A reporting child can inspect the inherited evidence and prepare one case.
 // It cannot choose a destination, read arbitrary files, message T3 or repair the issue.
-import { readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -92,8 +92,19 @@ export function reporter(pi: ExtensionAPI, snapshot: Snapshot, grant: Grant, wor
       requireOk(inbox && prepared);
       const { index, topic, finding } = prepared;
       const id = "issue-" + hash(grant.request);
-      // Only this local, already initialized intake. No fallback to a CLI, peer or public tracker.
+      // Only the registered local inbox. A new installation has no timer to create its journal.
       const path = join(folder(), "cases.sqlite");
+      if (!existsSync(path)) {
+        const dir = statSync(folder());
+        requireOk(realpathSync(folder()) === folder() && dir.uid === process.getuid?.() && !(dir.mode & 0o022));
+        requireOk(isDeepStrictEqual(destination(snapshot.project), inbox));
+        authorize();
+        try {
+          writeFileSync(path, "", { flag: "wx", mode: 0o600 });
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+        }
+      }
       requireOk(realpathSync(path) === path);
       const db = new DatabaseSync(path);
       try {
@@ -103,8 +114,11 @@ export function reporter(pi: ExtensionAPI, snapshot: Snapshot, grant: Grant, wor
         const body = `[workflow case] Pi fork ${id}\nReporter: Pi fork for thread ${grant.thread} in environment ${inbox.environmentId}` +
           `\nRun: ${run}\nSource: Pi ${grant.parent}#${grant.owner}, fork ${worker} inherited index ${index}` +
           `\nTopic: ${topic}\nFinding: ${finding}`;
-        // Reuse the private receiving journal and its existing notice drain. The
-        // inbox's own session sees its receipt, so never queue a self-wake.
+        // The historical table name keeps earlier reports and their case IDs readable.
+        db.exec(`CREATE TABLE IF NOT EXISTS advisor_inbox (
+          inbox TEXT NOT NULL, id TEXT NOT NULL, report TEXT NOT NULL,
+          received TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+          notice TEXT, PRIMARY KEY(inbox,id))`);
         db.prepare(`INSERT INTO advisor_inbox(inbox,id,report,notice) VALUES(?,?,?,?)
           ON CONFLICT(inbox,id) DO NOTHING`).run(inbox.threadId, id, body,
           inbox.threadId === grant.thread ? "local receipt" : null);
