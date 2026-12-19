@@ -7,7 +7,7 @@ description: Direct character work from the chosen design and editable source th
 
 Start at the project handoff. For 3SEN on infer1 use `~/.local/share/3sen-assets/modeling-knowledge/README.md`. Carry forward the owner’s choices at the scope they made them.
 
-Before revising a goal, check the open notes against the owner’s later words. When a correction could be lost, save it with the version it concerns using `owner_notes.py` beside `astra_reply.py`. Separate choices, temporary controls and disputed features. Give the artist and reader the same relevant comparisons. Revisit them on the outgoing whole. Surface a constraint that would cost the intended look.
+Before revising a goal, check the open notes against the owner’s later words. When a correction could be lost, save it with the version it concerns using `scripts/owner_notes.py` in the installed architect skill. Separate choices, temporary controls and disputed features. Give the artist and reader the same relevant comparisons. Revisit them on the outgoing whole. Surface a constraint that would cost the intended look.
 
 Keep the scope the owner asked for. On a whole character, lead from one rough assembly in the target view. While a part is in trial, advance whatever can proceed independently. Bring rough changes together early enough to redirect them. A useful part preview can go out while work continues.
 

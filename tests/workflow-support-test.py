@@ -462,13 +462,18 @@ class Support(unittest.TestCase):
             "launchArgs": f'--append-system-prompt-file "{self.doc.as_posix()}"'}}}}
         (self.home / "userdata/settings.json").write_text(json.dumps(settings))
         parent = dict(self.config["seats"]["a"][0], scope="Parent only")
-        self.config["architectProfile"] = {"path": str(self.doc), "passages": [parent],
+        retired = dict(parent, scope="Legacy reply", start="Wait for the running helper", end="with the same helper.")
+        self.config["architectProfile"] = {"path": str(self.doc), "passages": [parent, retired],
                                            "excludedProjects": ["excluded"]}
         (self.home / "workflow-support/registry.json").write_text(json.dumps(self.config))
         event = {"session_id": "parent-session", "hook_event_name": "UserPromptSubmit"}
-        self.assertIn("Parent only", support.hook_context(self.home, None, event))
+        first = support.hook_context(self.home, None, event)
+        self.assertIn("Parent only", first)
+        self.assertNotIn("Legacy reply", first)  # No request to recover the removed passage.
+        self.doc.write_text(self.doc.read_text() + "\nWait for the running helper and reply with the same helper.")
+        # A stale copy of the profile cannot restore the retired passage either.
         self.assertEqual("", support.hook_context(self.home, None, event))
-        self.assertIn("Parent only", support.hook_context(self.home, None,
+        self.assertEqual(first, support.hook_context(self.home, None,
                       {**event, "hook_event_name": "SessionStart", "source": "compact"}))
         self.assertNotIn("Parent only", support.render(self.home, "parent"))
         self.assertNotIn("Parent only", support.render(self.home, "child", inbox_summary=True))

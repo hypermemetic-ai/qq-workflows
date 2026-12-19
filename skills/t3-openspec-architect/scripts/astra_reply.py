@@ -1,69 +1,15 @@
-"""Write owner replies for the existing Claude architect profile."""
+"""Return a legacy Claude draft unchanged. History and clock readers are shared with other hooks."""
 import argparse
 import contextlib
-from datetime import datetime, timezone
 import hashlib
-import importlib.util
 import json
-import math
 import re
-import os
 import sqlite3
-from pathlib import Path
-import shutil
-import subprocess
 import sys
-import tempfile
-from uuid import UUID
-
-# Refresh from owner messages after a long run of drafts.
-DRAFT_REFRESH_CHARS = 32000
-
-# Send recent messages whole and recall earlier excerpts when relevant.
-OWNER_WINDOW_CHARS = 120000
-
-BRIEF = Path(__file__).resolve().parents[1] / "references" / "astra-reply.md"
-
-MODEL = "gpt-6.3-astra"
-EFFORT = "high"
 
 
 def digest(value):
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
-
-
-def codex_command(t3_home):
-    # An owner-local replacement for Codex, e.g. a bridge to an API grant when the
-    # subscriptions are spent: a JSON list naming a program that accepts the same
-    # `exec` arguments and prints the same events.
-    override = t3_home / "astra-reply/command.json"
-    if override.exists():
-        command = json.loads(override.read_text(encoding="utf-8"))
-        if not (isinstance(command, list) and command and all(isinstance(x, str) and x for x in command)):
-            raise ValueError("astra-reply/command.json must be a nonempty list of strings")
-        return command
-    settings = json.loads((t3_home / "userdata/settings.json").read_text(encoding="utf-8-sig"))
-    instance = settings["providerInstances"]["codex"]
-    if instance.get("enabled") is False:
-        raise ValueError("The Codex provider is disabled")
-    # Sign in as the account T3 runs this provider on: an account-specific home
-    # keeps its own auth.json and links the rest to the shared Codex home. A
-    # provider without one can name its Codex home directly.
-    config = instance["config"]
-    account_home = (config.get("shadowHomePath") or config.get("homePath") or "").strip()
-    if account_home:
-        os.environ["CODEX_HOME"] = str(Path(account_home).expanduser())
-    binary = instance["config"].get("binaryPath") or shutil.which("codex")
-    if not binary:
-        raise ValueError("Codex executable not found")
-    if os.name == "nt" and Path(binary).suffix.lower() in {".cmd", ".ps1"}:
-        folder = Path(binary).parent
-        package = folder / "node_modules/@openai/codex"
-        native = list(package.glob("node_modules/@openai/codex-win32-*/vendor/*/bin/codex.exe"))
-        if len(native) == 1:
-            return [str(native[0])]
-        return [str(folder / "node.exe"), str(package / "bin/codex.js")]
-    return [binary]
 
 
 def owner_answer(db, thread, key, at):
@@ -162,208 +108,8 @@ def conversation(t3_home, thread):
                        "activeRunId": active[0][0] if len(active) == 1 else None}, "messages": messages}
 
 
-def excerpt(message, limit, focus=None):
-    text = message["text"]
-    if len(text) > limit:
-        if focus:
-            words = list(re.finditer(r"[^\W_]{3,}", text.casefold()))
-            match = max(words, key=lambda w: focus.get(w.group(), 0), default=None)
-        else:
-            match = None
-        if match and focus.get(match.group(), 0) > 0:
-            start = max(0, min(match.start() - limit // 3, len(text) - limit))
-            text = text[start:start + limit]
-        else:
-            half = (limit - 32) // 2
-            text = text[:half] + "\n[excerpt omitted]\n" + text[-half:]
-    result = {"at": message["at"], "text": text}
-    for field in ("preceding_assistant_text", "via"):
-        if field in message:
-            result[field] = message[field]
-    return result
-
-
-def terms(text):
-    return set(re.findall(r"[^\W_]{3,}", text.casefold()))
-
-
-def owner_context(messages, start, draft, recent_recall, held=None):
-    # The whole owner timeline is searchable. A long idle interval, a busy worker
-    # or an old decision becoming relevant again must not be a 30-message cutoff.
-    # The writer is told it holds every owner message from `first` on, so each
-    # goes whole. One the remaining budget cannot hold starts the window after
-    # it and goes with the excerpts, which the writer treats as partial.
-    recent = []
-    budget = OWNER_WINDOW_CHARS
-    first = len(messages)
-    cut = None
-    for index in range(len(messages) - 1, start - 1, -1):
-        if len(messages[index]["text"]) > budget:
-            cut = messages[index]
-            break
-        recent.append(excerpt(messages[index], budget))
-        first = index
-        budget -= len(messages[index]["text"])
-        if budget < 256:
-            break
-    recent.reverse()
-    # Recall from beyond the incremental packet. Prefer rare shared terms; keep
-    # the original substantive request. A resumed session already holds
-    # everything from `held` on in full.
-    older = messages[:min(first - (cut is not None), len(messages) if held is None else held)]
-    query = terms(draft) | terms(" ".join(m["text"] for m in messages[-2:]))
-    hits = [terms(m["text"] + " " + m.get("preceding_assistant_text", "")) & query for m in older]
-    counts = {}
-    for words in hits:
-        for word in words:
-            counts[word] = counts.get(word, 0) + 1
-    weights = {word: math.log((len(older) + 1) / count) for word, count in counts.items()}
-    ranked = sorted(range(len(older)), key=lambda i: (
-        sum(weights[w] for w in sorted(hits[i])), i), reverse=True)
-    chosen = {i for i in ranked[:6] if hits[i]}
-    opening = next((i for i, m in enumerate(older) if len(m["text"].strip()) >= 40), None)
-    if opening is not None:
-        chosen.add(opening)
-    selected = [older[i] for i in sorted(chosen)]
-    recall = [excerpt(m, 1800, weights) for m in selected if m["id"] not in recent_recall]
-    if cut is not None:
-        selected.append(cut)
-        if cut["id"] not in recent_recall:
-            recall.append(excerpt(cut, max(budget, 1800), weights))
-    return recent, recall, [m["id"] for m in selected], first
-
-
-@contextlib.contextmanager
-def exclusive(folder):
-    # OS locks disappear if the caller or host stops mid-turn.
-    with (folder / "lock").open("a+b") as lock:
-        if os.name == "nt":
-            import msvcrt
-            lock.seek(0)
-            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        yield
-
-
-def write_state(path, state):
-    temp = path.with_suffix(".new")
-    temp.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
-    temp.replace(path)
-
-
-def failure(proc):
-    """Codex reports a refused turn, such as a spent account, as a JSON event on stdout."""
-    reasons = []
-    for line in proc.stdout.splitlines():
-        try:
-            event = json.loads(line)
-        except ValueError:
-            continue
-        if not isinstance(event, dict):
-            continue
-        error = event if event.get("type") == "error" else event.get("error")
-        if isinstance(error, dict) and isinstance(error.get("message"), str):
-            reasons.append(error["message"].strip())
-    reasons.append(proc.stderr.decode(errors="replace").strip())
-    text = "\n".join(dict.fromkeys(reason for reason in reasons if reason))
-    return text[-1200:] or f"exit status {proc.returncode} with no message"
-
-
-INVISIBLE = dict.fromkeys(map(ord, "\u200b\u2060\ufeff"))
-
-
-def invoke(command, cwd, session, payload):
-    output = cwd / "last-reply.txt"
-    output.unlink(missing_ok=True)
-    args = [*command, "-a", "never", "exec", "--ignore-user-config", "--skip-git-repo-check",
-            "--sandbox", "read-only", "--json", "--model", MODEL, "-o", str(output),
-            "-c", f'model_reasoning_effort="{EFFORT}"', "-c", 'web_search="disabled"',
-            "-c", "project_doc_max_bytes=0", "-c", "include_environment_context=false",
-            "-c", "include_collaboration_mode_instructions=false",
-            "-c", "model_instructions_file=" + json.dumps(str(BRIEF), ensure_ascii=False)]
-    for feature in ("apps", "plugins", "hooks", "shell_tool", "multi_agent", "multi_agent_v2"):
-        args.extend(["--disable", feature])
-    if session:
-        args.extend(["resume", str(UUID(session))])
-    # User text goes through stdin even on Windows.
-    proc = subprocess.run([*args, "-"], input=json.dumps(payload, ensure_ascii=False).encode(),
-                          cwd=cwd, capture_output=True, timeout=420)
-    if proc.returncode:
-        raise RuntimeError("Codex failed: " + failure(proc))
-    events = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
-    started = next(e for e in events if e["type"] == "thread.started")
-    session_id = str(UUID(started["thread_id"]))
-    completed = next(e for e in reversed(events) if e["type"] == "turn.completed")
-    if session and session != session_id:
-        raise RuntimeError("Codex resumed a different session")
-    # A zero-width space inside a link target breaks the link without showing.
-    reply = output.read_text(encoding="utf-8").translate(INVISIBLE).strip()
-    if not reply:
-        raise RuntimeError("Codex returned an empty reply")
-    return session_id, reply, completed.get("usage", {})
-
-
-def save_draft(folder, draft):
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    source = folder / (digest(draft) + ".txt")
-    if not source.is_file():
-        fd, name = tempfile.mkstemp(dir=folder)
-        temp = Path(name)
-        try:
-            with os.fdopen(fd, "wb") as stream:
-                stream.write(draft.encode("utf-8"))
-            temp.replace(source)
-        finally:
-            temp.unlink(missing_ok=True)
-    return source
-
-
-def sibling(name):
-    path = Path(__file__).with_name(name + ".py")
-    spec = importlib.util.spec_from_file_location(name, path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def owner_notes(home, thread):
-    """The seat's open owner notes for this thread, or None. A read failure adds nothing."""
-    try:
-        return sibling("owner_notes").writer_notes(home, thread)
-    except Exception:  # noqa: BLE001 - an unreadable list must never fail the reply
-        return None
-
-
-def seat_workers(home, thread):
-    """(notices for workers the record says have stopped, lines for those running now); None for an empty
-    side. A read failure adds nothing."""
-    try:
-        watch = sibling("worker_watch")
-        now = datetime.now(timezone.utc)
-        with sibling("workflow_support").database(home) as db:
-            found = watch.workers(db, thread, now, watch.RECENT_HOURS)
-        stopped = [watch.notice(item) for item in found if item["trouble"]]
-        running = []
-        for item in found:
-            if item["trouble"] or item["run"] not in watch.LIVE or not item["task_started"]:
-                continue
-            minutes = int((now - watch.moment(item["task_started"])).total_seconds() // 60)
-            running.append(f"{item['title']}: running since {watch.stamp(item['task_started'])}, "
-                           f"{minutes // 60} h {minutes % 60} min")
-        return stopped or None, running or None
-    except Exception:  # noqa: BLE001 - an unreadable record must never fail the reply
-        return None, None
-
-
-def stopped_workers(home, thread):
-    return seat_workers(home, thread)[0]
-
-
 def arrived_since(home, thread, snapshot):
-    """Owner messages that came in after the snapshot the writer worked from, or None. The seat sees
-    them beside the reply, which was written without them."""
+    """Owner messages that came in after the supplied snapshot, or None."""
     if snapshot is None:
         return None
     try:
@@ -438,8 +184,7 @@ def unreached_times(draft, now):
 
 # Of those, a claim that the architect's own work had finished (a window that
 # ends ahead, or a past-tense report of it), or a clock the draft gives as the
-# present, goes back before the writer reads it: a check that ends after the
-# draft was sent cannot support a decision. A time with a digit left open counts
+# present, is flagged. A time with a digit left open counts
 # once even its earliest reading is ahead, and so does a time something is
 # said to have happened at. Quotations, plans and other prose pass with the
 # clock line alone.
@@ -488,147 +233,18 @@ def clock_line(found, now):
     return line
 
 
-def review(folder, snapshot, architect, draft, command, *, saved_draft=None, notes=None, workers=None, running=None):
-    source = saved_draft or save_draft(folder, draft)
-    path = folder / "state.json"
-    with exclusive(folder):
-        try:
-            state = json.loads(path.read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            state = {}
-        messages = snapshot["messages"] if snapshot else []
-        hashes = [digest(json.dumps(m, sort_keys=True)) for m in messages]
-        run = snapshot["thread"].get("latestRunId") if snapshot else None
-        brief_hash = digest(BRIEF.read_text(encoding="utf-8"))
-        if snapshot is None:
-            notes = None
-        key = digest(json.dumps([run, architect, draft, hashes, brief_hash, snapshot is not None, notes, workers, running]))
-        if snapshot is not None and state.get("key") == key:
-            return state["result"]
-
-        previous = state.get("owner_history", [])
-        session = state.get("session") if "owner_history" in state else None
-        # Discard the mixed-message legacy context, or a session whose transcript
-        # was edited or rolled back. A temporary read failure cannot assert intent.
-        last_result = state.get("result", {})
-        history_changed = hashes[:len(previous)] != previous
-        compatible = snapshot is not None and state.get("brief_hash") == brief_hash and not history_changed
-        if not compatible or state.get("draft_chars", 0) >= DRAFT_REFRESH_CHARS:
-            session = None
-        remembered = state.get("recall", []) if session else []
-        start = len(previous) if session else 0
-        recent, older, recall, first = owner_context(messages, start, draft, remembered,
-                                                     state.get("whole_from") if session else None)
-        # The session holds every owner message whole from whole_from on. A
-        # resumed packet cut short by the budget leaves a gap, so the point moves
-        # forward. A session begun when long messages were cut has no such point
-        # before this packet.
-        history_from = state.get("whole_from", first) if session and first <= start else first
-        recall = remembered + [i for i in recall if i not in remembered]
-        draft_chars = (state.get("draft_chars", 0) if session else 0) + len(draft)
-        payload = {"architect": architect, "owner_messages": recent, "earlier_owner_excerpts": older,
-                   "draft": draft, "mode": "wording only",
-                   # Without the present, the owner's last message reads as current however old it is.
-                   "now": datetime.now(timezone.utc).isoformat(timespec="seconds")}
-        if snapshot is not None:
-            earlier = messages[:history_from]
-            payload["owner_history"] = {
-                "complete_from": messages[history_from]["at"] if history_from < len(messages) else None,
-                "earlier_messages": len(earlier),
-                "earlier_excerpts_given": len({m["id"] for m in earlier} & set(recall))}
-            if notes is not None:
-                payload["open_owner_notes"] = notes["notes"]
-                if notes["left_out"]:
-                    payload["open_owner_notes_left_out"] = notes["left_out"]
-        else:
-            payload["context_status"] = "Owner history unavailable; use only attributed evidence in the draft."
-        if workers:
-            # Named for what it is: the writer has no brief sentence for it.
-            payload["workers_the_record_shows_stopped_unknown_to_the_seat"] = workers
-        if running:
-            payload["workers_this_seat_has_running_now"] = running
-        # A new session has not seen its last answer, and a correction often
-        # names it ("the reply just written"): carry it across the refresh.
-        if session is None and compatible and "reply" in last_result:
-            payload["your_last_answer_before_this_session"] = {
-                "at": datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat(timespec="seconds"),
-                "reply": last_result["reply"]}
-        unreached = unreached_times(draft, datetime.now(timezone.utc))
-        if unreached:
-            # Named for what it is, like the worker lists above.
-            payload["draft_times_later_than_now_or_with_a_digit_left_open"] = [text for text, _ in unreached]
-        if any("via" in m for m in recent + older):
-            payload["question_responses"] = (
-                "A peer message can close a T3 question. Check that the reply answers it "
-                "before relying on a choice. Keep settled decisions.")
-        payload["response_format"] = "Return one JSON string field: reply"
-        # After an interrupted append, rebuild from the parent on retry.
-        write_state(path, {})
-        session, reply, usage = invoke(command, folder, session, payload)
-        answer = json.loads(reply)
-        if (not isinstance(answer, dict) or set(answer) != {"reply"}
-                or not isinstance(answer["reply"], str) or not answer["reply"].strip()):
-            raise ValueError("Expected one nonempty reply")
-        # exec reports cumulative usage on resume, including the earlier turns.
-        baseline = state.get("usage", {}) if session == state.get("session") else {}
-        turn_usage = {k: v - baseline.get(k, 0) for k, v in usage.items()}
-        result = {**answer, "draft_path": str(source), "usage": turn_usage}
-        state = {
-            "session": session if snapshot is not None else None,
-            "owner_history": hashes, "recall": recall, "whole_from": history_from, "brief_hash": brief_hash,
-            "key": key, "result": result, "usage": usage, "draft_chars": draft_chars,
-        }
-        write_state(path, state)
-        return result
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("architect", nargs="?", default="Architect", help="optional attribution for existing callers")
-    args = parser.parse_args()
-    thread = os.environ.get("T3CODE_THREAD_ID")
-    if not thread:
-        parser.error("Run inside the parent T3 thread (T3CODE_THREAD_ID is missing)")
-    draft = sys.stdin.buffer.read().decode("utf-8-sig").strip()
-    if not draft:
-        parser.error("Supply the draft on stdin")
-    home = Path(os.environ.get("T3CODE_HOME") or Path.home() / ".t3").resolve()
-    # Keep the writer separate from historical decisions and undelivered reports.
-    folder = home / "astra-replies" / digest(thread) / "writer"
-    source = save_draft(folder, draft)
-    now = datetime.now(timezone.utc)
-    ahead = held_times(draft, now)
-    if ahead:
-        # Not a helper fault: the architect corrects the draft and runs it again.
-        print(f"Astra reply held: the draft reports work finished at, or gives the clock as, "
-              f"{', '.join(ahead)}, but it is {now:%H:%M:%S}Z. Say what had actually finished and when "
-              f"(from `date -u`), mark anything still running as running, and leave out a clock line "
-              f"(the helper gives the writer the time); then run the helper again. Draft saved at {source}.",
-              file=sys.stderr)
-        sys.exit(3)
+    parser.add_argument("architect", nargs="?", help="ignored legacy attribution")
+    parser.parse_args()
     try:
-        try:
-            snapshot = conversation(home, thread)
-        except (OSError, sqlite3.Error, ValueError, KeyError):
-            snapshot = None
-        notes = owner_notes(home, thread) if snapshot is not None else None
-        stopped, running = seat_workers(home, thread)
-        result = review(folder, snapshot, args.architect, draft, codex_command(home),
-                        saved_draft=source, notes=notes, workers=stopped, running=running)
-        late = arrived_since(home, thread, snapshot)
-        if late:
-            result = {**result, "owner_wrote_while_this_was_written": late}
-        # Never stored with the result: a repeated draft gets the present clock.
-        now = datetime.now(timezone.utc)
-        result = {**result, "clock": clock_line(unreached_times(draft, now), now)}
-        print(json.dumps(result))
-    except (OSError, sqlite3.Error, RuntimeError, ValueError, KeyError, StopIteration, subprocess.SubprocessError) as error:
-        raise RuntimeError(f"{error}\nDraft saved at {source}. Retry in this turn. "
-                           "Report a persistent failure privately to QQ Workflows.") from error
+        draft = sys.stdin.buffer.read().decode("utf-8-sig")
+    except UnicodeDecodeError:
+        parser.error("Supply the draft as UTF-8")
+    if not draft.strip():
+        parser.error("Supply the draft on stdin")
+    print(json.dumps({"reply": draft}))
 
 
 if __name__ == "__main__":
-    try:
-        main()
-    except (OSError, RuntimeError, ValueError, KeyError, StopIteration, subprocess.SubprocessError) as e:
-        sys.exit(f"Astra reply unavailable: {e}")
+    main()

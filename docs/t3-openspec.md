@@ -14,22 +14,13 @@ and delegate roles.
 
 The workflow registry’s optional `architectProfile.delegation` passage points to the global model and effort lines. Existing T3 parents get a changed passage on their next prompt and again on resume or compaction. This includes ordinary Codex leads without a project reminder.
 
-## Astra writes every Fable and Opus reply
+## Replies and owner history
 
-On every turn with an existing Opus or Fable architect, including
-questions and short acknowledgments, the parent pipes its draft to the skill’s
-[reply helper](../skills/t3-openspec-architect/scripts/astra_reply.py).
-The helper runs the configured Codex executable with `gpt-6.3-astra` at high
-reasoning effort, signed in as the account of T3's `codex` provider, so moving
-that provider to another account moves the writer too. A JSON list in
-`<T3 home>/astra-reply/command.json` replaces that executable with an
-owner-local program taking the same `exec` arguments, such as a bridge to an
-API grant. The file stays in force through later account changes until it is
-removed, so a routing change checks it on every host that runs architects.
-Each parent conversation gets its own saved Codex session.
-The helper reads mobile and web messages from the parent’s T3 history. It pairs each T3 question response with the original question and marks the missing sender identity. It supplies recent originals, recalls earlier excerpts relevant to the draft and sends new words on subsequent calls. Heavy worker traffic does not displace that history. A changed history or a long accumulation of architect drafts starts a fresh context. If the history is temporarily unavailable the writer gets that limitation explicitly.
+Claude replies directly to the owner. For older sessions, the legacy reply command returns the original draft in the JSON `reply` field without calling a model or saving a draft.
 
-Use the T3 thread tool for peer messages. The CLI can consume a pending question. If this happens, match the sender’s receipt to the resolved request and tell the lead which choice remains open. Keep the original conversation intact. On the receiving host, `workflow-support/peer-answers.json` under the T3 home maps the exact server message ID to `thread` (recipient ID), `sender` (verified peer ID) and `sha256` (UTF-8 digest of the recovered answer). Only a matching record excludes that reply from the writer’s history and owner notes. A correction starts a new writing session.
+Owner notes read mobile and web messages from the parent’s T3 history. The history reader pairs each T3 question response with the original question and marks the missing sender identity.
+
+Use the T3 thread tool for peer messages. The CLI can consume a pending question. If this happens, match the sender’s receipt to the resolved request and tell the lead which choice remains open. Keep the original conversation intact. On the receiving host, `workflow-support/peer-answers.json` under the T3 home maps the exact server message ID to `thread` (recipient ID), `sender` (verified peer ID) and `sha256` (UTF-8 digest of the recovered answer). Only a matching record excludes that reply from the owner history used for notes.
 
 ## Start a conversation
 

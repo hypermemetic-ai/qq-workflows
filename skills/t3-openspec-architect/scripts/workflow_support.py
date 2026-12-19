@@ -440,7 +440,7 @@ def pi_project(home, db, thread, row, profile, settings):
 
 
 def architect_binding(home, db, thread, session, profile):
-    """Keep seat verification independent of the Claude writer and its instructions."""
+    """Verify the active seat and select the passages for its profile."""
     row = active_parent(db, thread, session, profile)
     if not row or project_excluded(profile, row[2]) or not row[3]:
         return None, []
@@ -463,7 +463,10 @@ def architect_binding(home, db, thread, session, profile):
             selected = arg.split("=", 1)[1]
     if not selected or Path(selected).resolve() != Path(profile["path"]).resolve():
         return None, []
-    return "writer", project_sources(profile["passages"])
+    # An older registry can still point to the removed reply instructions.
+    passages = [p for p in project_sources(profile["passages"])
+                if (p.get("start"), p.get("end")) != ("Wait for the running helper", "with the same helper.")]
+    return "writer", passages  # Existing binding name for a Claude parent.
 
 
 def architect_passages(home, db, thread, session, profile):
@@ -496,7 +499,7 @@ def actor_sources(home, db, config, bound, thread, session, lifecycle, *, strict
     if lifecycle and config.get("architectProfile"):
         profile = config["architectProfile"]
         extra.extend(architect_passages(home, db, thread, session, profile))
-        # An ordinary lead also delegates. Keep this independent of the writer.
+        # An ordinary lead also delegates. Keep this independent of the Claude profile.
         if profile.get("delegation") and active_parent(db, thread, session, profile):
             extra.append(profile["delegation"])
     visible = [source for source in registered

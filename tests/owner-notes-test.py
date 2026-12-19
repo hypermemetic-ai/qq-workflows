@@ -249,7 +249,7 @@ class OwnerNotes(unittest.TestCase):
         text = self.hook("compact")
         self.assertEqual(text.splitlines(), [
             "This summary shortens the owner's words. Before briefing or judging from them, read them whole "
-            "with owner_notes.py words (beside astra_reply.py)."])
+            "with owner_notes.py words."])
         self.add_collar()
         for source in ("startup", "resume", "clear"):
             self.assertEqual(self.hook(source), "")

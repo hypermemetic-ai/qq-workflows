@@ -130,7 +130,7 @@ def launch_args(existing, owned):
 def retire_codex(settings, legacy_home):
     """Remove only the settings the Codex profile installer owned.
 
-    Whether Codex is enabled is left alone: it serves the plan translator.
+    Preserve the existing Codex provider’s enabled state.
     """
     def drop_owned(config):
         if legacy_home is not None and config.get("homePath") == str(legacy_home):

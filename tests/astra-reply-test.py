@@ -1,20 +1,19 @@
-"""Owner provenance, memory across turns, and the Claude reply writer."""
+"""Legacy reply compatibility and the shared owner history and clock readers."""
 import importlib.util
-import hashlib
-import io
 import json
+import os
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
 
 module_path = (Path(__file__).resolve().parents[1] / "skills/t3-openspec-architect"
                / "scripts/astra_reply.py")
 spec = importlib.util.spec_from_file_location("astra_reply", module_path)
 astra = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(astra)
-invoke = astra.invoke
 
 
 def message(n, text):
@@ -99,264 +98,6 @@ class ReplyTest(unittest.TestCase):
             self.assertEqual(astra.conversation(home, "parent")["messages"], before["messages"])
             self.assertIsNone(astra.arrived_since(home, "parent", before))
 
-    def test_corrected_question_history_cannot_reuse_previous_reply(self):
-        original = self.snap["messages"].copy()
-        self.snap["messages"].append(dict(message(2, "Keep the power check."), via="T3 question response",
-                                          preceding_assistant_text="Which drawing?"))
-        self.review("choice", answer={"reply": "Old decision."})
-        self.assertEqual(self.payload["owner_messages"][-1]["via"], "T3 question response")
-        self.assertIn("question_responses", self.payload)
-        self.assertIn("via", astra.excerpt(self.snap["messages"][-1], 10))
-        self.snap["messages"] = original
-        self.review("choice", answer={"reply": "Still open."})
-        self.assertIsNone(self.invoke.call_args.args[2])
-        self.assertNotIn("your_last_answer_before_this_session", self.payload)
-        self.assertNotIn("question_responses", self.payload)
-        self.assertEqual(self.payload["owner_messages"], [{"at": "00001", "text": "First request"}])
-
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.folder = Path(tmp.name)
-        mock = patch.object(astra, "invoke")
-        self.invoke = mock.start()
-        self.addCleanup(mock.stop)
-        self.snap = {"thread": {"latestRunId": "first"}, "messages": [message(1, "First request")]}
-
-    def review(self, draft="draft", *, answer=None, snapshot=True):
-        if answer is not None:
-            self.invoke.return_value = ("session-1", json.dumps(answer), {"input_tokens": 10})
-        return astra.review(self.folder, self.snap if snapshot else None, "Fable", draft, [])
-
-    @property
-    def payload(self):
-        return self.invoke.call_args.args[3]
-
-    def test_writer_only_even_with_legacy_configuration(self):
-        home = self.folder
-        (home / "astra-reply").mkdir()
-        (home / "astra-reply/advisor.json").write_text("invalid")
-        (home / "astra-reply/command.json").write_text('["writer"]')
-        (home / "workflow-support").mkdir()
-        (home / "workflow-support/registry.json").write_text('{"architectProfile":{"projectAdvisors":{}}}')
-        old = home / "astra-replies" / astra.digest("lead") / "state.json"
-        old.parent.mkdir(parents=True)
-        old.write_text('{"pending_findings":[{"topic":"kept"}]}')
-        self.invoke.return_value = ("session-1", '{"reply":"The checked result."}', {})
-        with (patch.dict(astra.os.environ, T3CODE_THREAD_ID="lead", T3CODE_HOME=str(home)),
-              patch.object(astra, "conversation", return_value=self.snap),
-              patch.object(astra.sys, "stdin", Mock(buffer=io.BytesIO(b"draft"))),
-              patch.object(astra.sys, "stdout", io.StringIO()) as out,
-              patch.object(astra.sys, "argv", ["astra_reply.py"])):
-            astra.main()
-        self.assertEqual(self.invoke.call_count, 1)
-        self.assertEqual(self.invoke.call_args.args[:3], (["writer"], old.parent / "writer", None))
-        self.assertEqual(self.payload["mode"], "wording only")
-        self.assertNotIn("standing_checks_for_this_draft", self.payload)
-        self.assertNotIn("workflow_case", self.payload["response_format"])
-        result = json.loads(out.getvalue())
-        self.assertEqual(result["reply"], "The checked result.")
-        self.assertNotIn("private_advice", result)
-        self.assertEqual(old.read_text(), '{"pending_findings":[{"topic":"kept"}]}')
-
-    def test_retired_flags_cannot_invoke_a_model(self):
-        for flag in ("--advise", "--consult", "--finish"):
-            with (self.subTest(flag=flag), patch.object(astra.sys, "argv", ["astra_reply.py", flag]),
-                  patch.object(astra.sys, "stderr", io.StringIO()), self.assertRaises(SystemExit) as stop):
-                astra.main()
-            self.assertEqual(stop.exception.code, 2)
-        self.invoke.assert_not_called()
-
-    def test_short_history_is_sent_whole(self):
-        self.snap["messages"].extend([message(2, "Keep the cuffs still."), message(3, "Send the film.")])
-        self.review(answer={"reply": "Sent."})
-        self.assertEqual([m["at"] for m in self.payload["owner_messages"]], ["00001", "00002", "00003"])
-        self.assertEqual(self.payload["earlier_owner_excerpts"], [])
-        self.assertEqual(self.payload["owner_history"], {
-            "complete_from": "00001", "earlier_messages": 0, "earlier_excerpts_given": 0})
-
-    def test_old_decision_and_incremental_replay(self):
-        rows = self.snap["messages"]
-        rows.append(message(2, "other text " * 220 + "Never simulate the jacket in idle." + " filler" * 400))
-        rows.append(message(3, "Keep the cuffs still in every take."))
-        filler = "continue other work " * 60
-        rows.extend(message(n, filler) for n in range(4, 145))
-        self.review("jacket idle simulation", answer={"reply": "Owner ruled on idle."})
-        first = self.payload
-        self.assertIn("Never simulate the jacket in idle.", str(first["earlier_owner_excerpts"]))
-        # The budget holds the latest 100 of the 1200-character messages, so
-        # the window starts at the 45th message and 44 precede it.
-        self.assertEqual(len(first["owner_messages"]), astra.OWNER_WINDOW_CHARS // len(filler))
-        self.assertEqual(first["owner_messages"][0]["at"], "00045")
-        coverage = first["owner_history"]
-        self.assertEqual(coverage["complete_from"], "00045")
-        self.assertEqual(coverage["earlier_messages"], 44)
-        sent = {m["at"] for m in first["earlier_owner_excerpts"] if m["at"] < "00045"}
-        self.assertEqual(coverage["earlier_excerpts_given"], len(sent))
-        self.assertGreaterEqual(len(sent), 1)
-        self.assertNotIn("workflow", first)
-        self.assertNotIn("scope", first)
-
-        rows.append(message(145, "Return the saved clip."))
-        answer = self.review("cuffs take clip", answer={"reply": "The clip"})
-        self.assertEqual(self.invoke.call_args.args[2], "session-1")
-        self.assertEqual(self.payload["owner_messages"], [{"at": "00145", "text": "Return the saved clip."}])
-        later = self.payload["earlier_owner_excerpts"]
-        self.assertIn("Keep the cuffs still", str(later))
-        self.assertNotIn("Never simulate", str(later))
-        # The session already holds the window; recall reaches only before it.
-        self.assertTrue(all(m["at"] < "00045" for m in later))
-        sent |= {m["at"] for m in later if m["at"] < "00045"}
-        self.assertEqual(self.payload["owner_history"], {
-            "complete_from": "00045", "earlier_messages": 44, "earlier_excerpts_given": len(sent)})
-        self.assertGreater(len(sent), len([m for m in later if m["at"] < "00045"]))
-        self.assertEqual(Path(answer["draft_path"]).read_text(), "cuffs take clip")
-        self.assertEqual(self.review("cuffs take clip"), answer)
-        self.assertEqual(self.invoke.call_count, 2)
-
-        # A changed brief starts a new session with the window recomputed.
-        rows.extend(message(n, filler) for n in range(146, 176))
-        brief = self.folder / "brief.md"
-        brief.write_text(astra.BRIEF.read_text(encoding="utf-8") + "\nChanged.", encoding="utf-8")
-        with patch.object(astra, "BRIEF", brief):
-            self.review("cuffs take clip")
-        self.assertIsNone(self.invoke.call_args.args[2])
-        fresh = self.payload
-        start = fresh["owner_messages"][0]["at"]
-        self.assertGreater(start, "00045")
-        self.assertEqual(fresh["owner_history"], {
-            "complete_from": start, "earlier_messages": sum(m["at"] < start for m in rows),
-            "earlier_excerpts_given": len([m for m in fresh["earlier_owner_excerpts"] if m["at"] < start])})
-
-        # So does a rewritten history.
-        rows.pop(0)
-        self.review("cuffs take clip")
-        self.assertIsNone(self.invoke.call_args.args[2])
-        start = self.payload["owner_messages"][0]["at"]
-        self.assertEqual(self.payload["owner_history"]["complete_from"], start)
-        self.assertEqual(self.payload["owner_history"]["earlier_messages"], sum(m["at"] < start for m in rows))
-
-    def test_a_resumed_packet_cut_short_moves_the_complete_point(self):
-        rows = self.snap["messages"]
-        rows[:] = [message(n, "x" * 300) for n in range(1, 6)]
-        with patch.object(astra, "OWNER_WINDOW_CHARS", 1000):
-            self.review(answer={"reply": "One"})
-            self.assertEqual(self.payload["owner_history"]["complete_from"], "00003")
-            rows.extend(message(n, "x" * 300) for n in range(6, 9))
-            self.review("two", answer={"reply": "Two"})
-            self.assertEqual(self.invoke.call_args.args[2], "session-1")
-            self.assertEqual(self.payload["owner_history"]["complete_from"], "00003")
-            rows.extend(message(n, "x" * 300) for n in range(9, 14))
-            self.review("three", answer={"reply": "Three"})
-            self.assertEqual(self.invoke.call_args.args[2], "session-1")
-            coverage = self.payload["owner_history"]
-            self.assertEqual((coverage["complete_from"], coverage["earlier_messages"]), ("00011", 10))
-
-    def test_long_owner_messages_go_whole_inside_the_window(self):
-        rows = self.snap["messages"]
-        rows.extend([message(2, "a dictated note " * 1500), message(3, "Short reply.")])
-        self.assertGreater(len(rows[1]["text"]), 20000)
-        self.review(answer={"reply": "One"})
-        self.assertEqual(self.payload["owner_messages"], [{"at": m["at"], "text": m["text"]} for m in rows])
-        self.assertEqual(self.payload["owner_history"]["complete_from"], "00001")
-
-    def test_a_message_too_long_to_hold_whole_starts_the_window_after_it(self):
-        rows = self.snap["messages"]
-        rows[:] = [message(1, "x" * 300), message(2, "long " * 1000), message(3, "y" * 300), message(4, "z" * 300)]
-        with patch.object(astra, "OWNER_WINDOW_CHARS", 1000):
-            self.review(answer={"reply": "One"})
-            packet = self.payload
-            self.assertEqual([m["at"] for m in packet["owner_messages"]], ["00003", "00004"])
-            self.assertNotIn("[excerpt omitted]", str(packet["owner_messages"]))
-            self.assertEqual(packet["owner_history"]["complete_from"], "00003")
-            cut = packet["earlier_owner_excerpts"][-1]
-            self.assertEqual(cut["at"], "00002")
-            self.assertLess(len(cut["text"]), len(rows[1]["text"]))
-            self.assertEqual(packet["owner_history"]["earlier_excerpts_given"],
-                             len({m["at"] for m in packet["earlier_owner_excerpts"]}))
-
-            # A resumed session moves the point past a new message it cannot hold whole.
-            rows.extend([message(5, "w" * 200), message(6, "later " * 1000), message(7, "v" * 300)])
-            self.review("two", answer={"reply": "Two"})
-            self.assertEqual(self.invoke.call_args.args[2], "session-1")
-            self.assertEqual(self.payload["owner_messages"], [{"at": "00007", "text": "v" * 300}])
-            self.assertEqual(self.payload["owner_history"]["complete_from"], "00007")
-            self.assertEqual(self.payload["earlier_owner_excerpts"][-1]["at"], "00006")
-
-            # The newest message alone exceeds the budget: nothing is claimed whole.
-            rows.append(message(8, "huge " * 1000))
-            self.review("three", answer={"reply": "Three"})
-            self.assertEqual(self.payload["owner_messages"], [])
-            self.assertIsNone(self.payload["owner_history"]["complete_from"])
-            self.assertEqual(self.payload["earlier_owner_excerpts"][-1]["at"], "00008")
-
-    def test_a_session_from_before_whole_messages_claims_only_new_ones(self):
-        self.review(answer={"reply": "One"})
-        state = json.loads((self.folder / "state.json").read_text())
-        state["history_from"] = state.pop("whole_from")
-        (self.folder / "state.json").write_text(json.dumps(state))
-        self.snap["messages"].append(message(2, "Keep the cuffs still."))
-        self.review("two", answer={"reply": "Two"})
-        self.assertEqual(self.invoke.call_args.args[2], "session-1")
-        self.assertEqual(self.payload["owner_history"]["complete_from"], "00002")
-        self.review("three", answer={"reply": "Three"})
-        self.assertEqual(self.payload["owner_history"]["complete_from"], "00002")
-
-    def test_stopped_workers_reach_the_writer(self):
-        home = self.folder / "home"
-        (home / "userdata").mkdir(parents=True)
-        db = sqlite3.connect(home / "userdata/statev2.sqlite")
-        db.executescript("""
-            CREATE TABLE orchestration_v2_projection_runs
-                (run_id, thread_id, ordinal, status, requested_at, completed_at, payload_json);
-            CREATE TABLE orchestration_v2_projection_threads
-                (thread_id, title, updated_at, deleted_at, archived_at, payload_json);
-            CREATE TABLE orchestration_v2_projection_subagents
-                (subagent_id, thread_id, child_thread_id, status, started_at, completed_at);
-        """)
-        at = astra.datetime.now(astra.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-        for parent, child, status in (("seat", "fitter", "failed"), ("calm", "helper", "completed"),
-                                      ("seat", "builder", "running")):
-            db.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,NULL,NULL,'{}')",
-                       (child, "Worker " + child, at))
-            db.execute("INSERT INTO orchestration_v2_projection_subagents VALUES (?,?,?,'running',?,NULL)",
-                       ("s-" + child, parent, child, at))
-            db.execute("INSERT INTO orchestration_v2_projection_runs VALUES (?,?,1,?,?,?,'{}')",
-                       ("r-" + child, child, status, at, at))
-        db.commit()
-        db.close()
-        lines = astra.stopped_workers(home, "seat")
-        self.assertEqual(len(lines), 1)
-        self.assertIn("Worker fitter", lines[0])
-        self.invoke.return_value = ("session-1", json.dumps({"reply": "Sent."}), {})
-        stopped, running = astra.seat_workers(home, "seat")
-        self.assertEqual(stopped, lines)
-        self.assertEqual(len(running), 1)
-        self.assertRegex(running[0], r"^Worker builder: running since .+ UTC, 0 h 0 min$")
-        astra.review(self.folder, self.snap, "Opus", "draft", [], workers=lines, running=running)
-        self.assertEqual(self.payload["workers_the_record_shows_stopped_unknown_to_the_seat"], lines)
-        self.assertEqual(self.payload["workers_this_seat_has_running_now"], running)
-        # A seat whose workers are fine, or an unreadable record, adds nothing.
-        self.assertIsNone(astra.stopped_workers(home, "calm"))
-        self.assertEqual(astra.seat_workers(home, "calm"), (None, None))
-        self.assertIsNone(astra.stopped_workers(self.folder / "missing", "seat"))
-        with patch.object(astra, "sibling", side_effect=ImportError("gone")):
-            self.assertIsNone(astra.stopped_workers(home, "seat"))
-        astra.review(self.folder, self.snap, "Opus", "draft 2", [], workers=None)
-        self.assertNotIn("workers", " ".join(self.payload))
-
-    def test_owner_words_that_arrive_during_the_writing_are_returned(self):
-        before = {"messages": [message(1, "Make the cuffs wider.")]}
-        after = {"messages": before["messages"] + [message(2, "Actually leave the cuffs.")]}
-        with patch.object(astra, "conversation", return_value=after):
-            late = astra.arrived_since(self.folder, "seat", before)
-        self.assertEqual([m["text"] for m in late], ["Actually leave the cuffs."])
-        with patch.object(astra, "conversation", return_value=before):
-            self.assertIsNone(astra.arrived_since(self.folder, "seat", before))
-        with patch.object(astra, "conversation", side_effect=OSError("gone")):
-            self.assertIsNone(astra.arrived_since(self.folder, "seat", before))
-        self.assertIsNone(astra.arrived_since(self.folder, "seat", None))
-
     def test_times_the_clock_has_not_reached_are_named(self):
         from datetime import datetime, timezone
         now = datetime(2026, 12, 10, 9, 31, 27, tzinfo=timezone.utc)
@@ -408,144 +149,61 @@ class ReplyTest(unittest.TestCase):
         early = datetime(2026, 12, 11, 0, 10, tzinfo=timezone.utc)
         self.assertEqual(astra.unreached_times("at 23:55Z, ratio 3:40, 25:10Z, 09:75Z", early), [])
 
-    def test_a_stamp_ahead_of_the_clock_is_held_before_the_writer(self):
-        import io, os, sys
-        from datetime import datetime, timedelta, timezone
-        ahead = (datetime.now(timezone.utc) + timedelta(minutes=6)).strftime("%H:%MZ")
-        stdin = Mock(buffer=io.BytesIO(f"Checked 09:00–{ahead}.".encode()))
-        with tempfile.TemporaryDirectory() as home, \
-                patch.dict(os.environ, {"T3CODE_THREAD_ID": "seat", "T3CODE_HOME": home}), \
-                patch.object(sys, "argv", ["astra_reply.py"]), patch.object(sys, "stdin", stdin), \
-                patch.object(sys, "stderr", io.StringIO()) as err, patch.object(astra, "review") as review:
-            with self.assertRaises(SystemExit) as stop:
-                astra.main()
-        self.assertEqual(stop.exception.code, 3)
-        self.assertIn(f"gives the clock as, {ahead}", err.getvalue())
-        review.assert_not_called()
+    def test_stale_instructions_return_the_draft_without_starting_a_provider(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            env = dict(os.environ, T3CODE_HOME=tmp, T3CODE_THREAD_ID="parent")
+            marker = home / "launched"
+            provider = home / "codex"
+            provider.write_text('#!/bin/sh\ntouch "$T3CODE_HOME/launched"\nexit 1\n')
+            provider.chmod(0o700)
+            (home / "userdata").mkdir()
+            (home / "userdata/settings.json").write_text(json.dumps({
+                "providerInstances": {"codex": {"config": {"binaryPath": str(provider)}}}}))
+            (home / "astra-reply").mkdir()
+            (home / "astra-reply/advisor.json").write_text("invalid")
+            old = home / "astra-replies" / astra.digest("parent") / "writer/state.json"
+            old.parent.mkdir(parents=True)
+            old.write_text('{"result":{"reply":"Cached rewrite"}}')
+            draft = '  "Keep this" — 한글\r\n[link](https://example.org/)\u200b  \n'
 
-    def test_the_writer_is_handed_the_same_times(self):
-        self.review("Stopped at 23:5xZ.", answer={"reply": "Stopped."})
-        self.assertEqual(self.payload["draft_times_later_than_now_or_with_a_digit_left_open"], ["23:5xZ"])
-        self.review("Stopped it.", answer={"reply": "Stopped."})
-        self.assertNotIn("draft_times_later_than_now_or_with_a_digit_left_open", self.payload)
+            def run(*args):
+                return subprocess.run([sys.executable, "-IB", module_path, *args], env=env,
+                                      input=draft.encode(), capture_output=True, timeout=10)
 
-    def test_only_wording_is_accepted(self):
-        self.review(answer={"reply": "The offline build will be ready Monday."})
-        self.assertEqual(self.payload["mode"], "wording only")
-        self.assertRegex(self.payload["now"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00$")
-        with self.assertRaises(ValueError):
-            self.review("wrong mode", answer={"proceed": "ok"})
-        with self.assertRaises(ValueError):
-            self.review("two keys", answer={"ask_owner": "which?", "reply": "done"})
+            for args in [(), ("Fable",), ("Opus",)]:
+                with self.subTest(args=args):
+                    if args:
+                        (home / "astra-reply/command.json").write_text(json.dumps([str(provider)]))
+                    result = run(*args)
+                    self.assertFalse(marker.exists())
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(json.loads(result.stdout), {"reply": draft})
+            for flag in ("--advise", "--consult", "--finish"):
+                self.assertEqual(run(flag).returncode, 2)
+            self.assertFalse(marker.exists())
+            self.assertEqual(list(old.parent.iterdir()), [old])
+            self.assertEqual(old.read_text(), '{"result":{"reply":"Cached rewrite"}}')
 
-    def test_migration_ingested_chatter_and_recovery_after_failure(self):
-        (self.folder / "state.json").write_text(json.dumps({"session": "mixed", "history": ["old"]}))
-        self.review(answer={"reply": "Ready"})
-        self.assertIsNone(self.invoke.call_args.args[2])
-        self.invoke.side_effect = RuntimeError("lost connection")
-        with self.assertRaises(RuntimeError):
-            self.review("retry me")
-        self.assertEqual((self.folder / (astra.digest("retry me") + ".txt")).read_text(), "retry me")
-        self.invoke.side_effect = None
-        self.review("retry me", answer={"reply": "Ready"})
-        self.assertIsNone(self.invoke.call_args.args[2])
-        self.review("without projection", snapshot=False, answer={"reply": "I need to recover the owner decision."})
-        self.assertIn("unavailable", self.payload["context_status"])
-        self.assertNotIn("owner_history", self.payload)
-        self.review("recovered", answer={"reply": "It was verified."})
-        self.assertIsNone(self.invoke.call_args.args[2])
+    def test_no_thread_or_configuration_required(self):
+        def run(data):
+            return subprocess.run([sys.executable, "-IB", module_path], env={}, input=data,
+                                  capture_output=True, timeout=10)
+        self.assertEqual(json.loads(run("Draft".encode("utf-8-sig")).stdout), {"reply": "Draft"})
+        for data in (b"", b"   \r\n", b"\xff"):
+            self.assertEqual(run(data).returncode, 2)
 
-    def test_runs_as_the_account_the_provider_names(self):
-        settings = self.folder / "userdata/settings.json"
-        settings.parent.mkdir()
-        for config, home in (({}, "unchanged"), ({"homePath": " /direct "}, "/direct"),
-                             ({"homePath": "/direct", "shadowHomePath": "/overlay"}, "/overlay")):
-            settings.write_text(json.dumps({"providerInstances": {"codex": {
-                "config": {"binaryPath": "/bin/codex", **config}}}}))
-            with patch.dict(astra.os.environ, {"CODEX_HOME": "unchanged"}):
-                self.assertEqual(astra.codex_command(self.folder), ["/bin/codex"])
-                self.assertEqual(astra.os.environ["CODEX_HOME"], str(Path(home)))
-
-    def test_an_owner_command_replaces_codex(self):
-        override = self.folder / "astra-reply/command.json"
-        override.parent.mkdir()
-        override.write_text(json.dumps(["/usr/bin/python3", "-I", "/opt/bridge.py"]))
-        with patch.dict(astra.os.environ, {"CODEX_HOME": "unchanged"}):
-            self.assertEqual(astra.codex_command(self.folder), ["/usr/bin/python3", "-I", "/opt/bridge.py"])
-            self.assertEqual(astra.os.environ["CODEX_HOME"], "unchanged")
-        override.write_text("[]")
-        with self.assertRaises(ValueError):
-            astra.codex_command(self.folder)
-
-    def test_a_refused_turn_gives_the_provider_reason(self):
-        limit = "You've hit your usage limit. Try again on the 12th."
-        events = [{"type": "thread.started", "thread_id": "x"}, {"type": "error", "message": limit},
-                  {"type": "turn.failed", "error": {"message": limit}}]
-        refused = Mock(returncode=1, stderr=b"", stdout="\n".join(map(json.dumps, events)).encode() + b"\nnot json\n")
-        silent = Mock(returncode=3, stderr=b" ", stdout=b"")
-        with patch.object(astra.subprocess, "run", side_effect=[refused, silent]):
-            with self.assertRaises(RuntimeError) as raised:
-                invoke(["codex"], self.folder, None, {})
-            self.assertEqual(str(raised.exception), "Codex failed: " + limit)
-            with self.assertRaisesRegex(RuntimeError, "exit status 3 with no message"):
-                invoke(["codex"], self.folder, None, {})
-
-    def test_invisible_characters_do_not_reach_the_owner(self):
-        thread = "00000000-0000-4000-8000-000000000001"
-        events = [{"type": "thread.started", "thread_id": thread}, {"type": "turn.completed", "usage": {}}]
-
-        def run(args, **kwargs):
-            (kwargs["cwd"] / "last-reply.txt").write_text("\ufeff[film](\u200b/home/a\u2060b.mp4) \u200d\n", encoding="utf-8")
-            return Mock(returncode=0, stderr=b"", stdout="\n".join(map(json.dumps, events)).encode())
-
-        with patch.object(astra.subprocess, "run", side_effect=run):
-            self.assertEqual(invoke(["codex"], self.folder, None, {}), (thread, "[film](/home/ab.mp4) \u200d", {}))
-
-    def test_refresh_after_draft_traffic_keeps_last_wording(self):
-        with patch.object(astra, "DRAFT_REFRESH_CHARS", 4):
-            self.review("correction", answer={"reply": "We kept the agreed scope."})
-            self.assertIsNone(self.invoke.call_args.args[2])
-            self.assertNotIn("your_last_answer_before_this_session", self.payload)
-            self.review("new plan", answer={"reply": "Fits the scope."})
-            self.assertIsNone(self.invoke.call_args.args[2])
-            # The fresh session is handed the answer it would otherwise not have seen.
-            carried = self.payload["your_last_answer_before_this_session"]
-            self.assertEqual(carried["reply"], "We kept the agreed scope.")
-            self.assertEqual(set(carried), {"at", "reply"})
-            # Without owner history there is no session to refresh and nothing is carried.
-            self.review("no history", answer={"reply": "Noted."}, snapshot=False)
-            self.assertNotIn("your_last_answer_before_this_session", self.payload)
-
-    def test_open_owner_notes_reach_the_writer(self):
-        folder = self.folder / "home/workflow-support/owner-notes"
-        folder.mkdir(parents=True)
-        def note(i, thread="example-parent", state="open"):
-            return {"id": i, "part": "collar", "thread": thread, "message": f"m{i}",
-                    "at": f"2026-12-08T{i:02}:00:00.000Z", "text": f"note {i} " + "x" * 400, "point": None,
-                    "reference": None, "state": state, "closed_by": None, "answers": []}
-        notes = [note(i) for i in range(1, 40)] + [note(40, state="accepted"), note(41, thread="elsewhere")]
-        (folder / "jacket.json").write_text(json.dumps({"subject": "jacket", "notes": notes}))
-        field = astra.owner_notes(self.folder / "home", "example-parent")
-        self.assertEqual(field["notes"][0]["id"], 39)
-        self.assertNotIn(40, [n["id"] for n in field["notes"]])
-        self.assertNotIn(41, [n["id"] for n in field["notes"]])
-        self.assertTrue(all(len(n["text"]) == 300 and n["state"] == "open" and n["subject"] == "jacket"
-                            for n in field["notes"]))
-        self.assertLessEqual(len(json.dumps(field["notes"])), 6000)
-        self.assertEqual(field["left_out"] + len(field["notes"]), 39)
-        self.assertGreater(field["left_out"], 0)
-        self.invoke.return_value = ("session-1", json.dumps({"reply": "Sent."}), {})
-        astra.review(self.folder, self.snap, "Opus", "draft", [], notes=field)
-        self.assertEqual(self.payload["open_owner_notes"], field["notes"])
-        self.assertEqual(self.payload["open_owner_notes_left_out"], field["left_out"])
-        # A thread without notes, an unreadable list, or no owner history adds nothing.
-        self.assertIsNone(astra.owner_notes(self.folder / "home", "no-notes"))
-        (folder / "jacket.json").write_text("{broken")
-        self.assertIsNone(astra.owner_notes(self.folder / "home", "example-parent"))
-        astra.review(self.folder, self.snap, "Opus", "draft 2", [], notes=None)
-        self.assertNotIn("open_owner_notes", self.payload)
-        astra.review(self.folder, None, "Opus", "draft 3", [], notes=field)
-        self.assertNotIn("open_owner_notes", self.payload)
+    def test_profile_has_no_reply_routing_instructions(self):
+        skill = module_path.parents[1]
+        root = skill.parents[1]
+        for name in ("astra-reply.md", "plan-translation.md"):
+            self.assertFalse((skill / "references" / name).exists())
+        for path in [root / "docs/t3-architect-instructions.md", root / "docs/t3-openspec.md",
+                     skill / "SKILL.md", *skill.glob("references/*.md"),
+                     skill / "references/character-modeling-architect/SKILL.md"]:
+            with self.subTest(path=path):
+                self.assertNotRegex(path.read_text(encoding="utf-8"),
+                                    r"(?i)astra[-_]repl|astra writes every|through Astra|plan-translation")
 
 
 if __name__ == "__main__":
