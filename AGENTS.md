@@ -5,9 +5,3 @@ Workflows owns the shared methods agents use and the tools that deliver them. Ea
 Keep existing consumers working until they finish. Leave ISO and Music running. Exclude DecIQ and DecIQ Logic from cleanup.
 
 For [modeling](docs/modeling/README.md) and [animation](docs/animation/README.md), start with the project's private current-state note and the linked guide.
-
-<!-- QQ_NATIVE_T3_START -->
-## Native Codex leads only
-
-For new evidence or changes, assign a full-history worker. Follow [execution and commit verification](docs/execution.md). If enrolled, keep the [private work record](docs/work-programme.md) current.
-<!-- QQ_NATIVE_T3_END -->
