@@ -161,6 +161,25 @@ exit 0
         self.assertEqual(self.git(self.repo, "rev-parse", "t3/item"), self.sha)
         self.assertEqual(self.git(self.repo, "config", "--get", "branch.t3/item.description"), "new owner")
 
+    def test_recreated_unborn_alias_keeps_its_own_config(self):
+        self.git(self.topic, "push", "-q", "origin", "HEAD:refs/heads/main")
+        self.git(self.repo, "worktree", "remove", str(self.topic))
+        self.git(self.repo, "config", "branch.t3/item.description", "original")
+        hook = self.repo / ".git/hooks/reference-transaction"
+        hook.write_bytes(b"""#!/bin/sh
+test "$1" = committed || exit 0
+while read -r old new ref; do
+    if test "$ref" = refs/heads/t3/item && test "$new" = 0000000000000000000000000000000000000000 && test "$old" != "$new"; then
+        git symbolic-ref refs/heads/t3/item refs/heads/unborn && git config branch.t3/item.description 'new owner'
+    fi
+done
+exit 0
+""")
+        hook.chmod(0o755)
+        self.finish("--apply", self.receipt, ok=False)
+        self.assertEqual(self.git(self.repo, "symbolic-ref", "refs/heads/t3/item"), "refs/heads/unborn")
+        self.assertEqual(self.git(self.repo, "config", "--get", "branch.t3/item.description"), "new owner")
+
     def test_concurrent_finish_is_reported_and_keeps_checkout(self):
         self.git(self.topic, "push", "-q", "origin", "HEAD:refs/heads/main")
         with (self.repo / ".git/workflows-finish.lock").open("a+b") as lock:
@@ -174,6 +193,75 @@ exit 0
             self.assertTrue(self.topic.is_dir())
         self.finish("--apply", "--release-checkout", str(self.topic), self.receipt)
         self.assertFalse(self.topic.is_dir())
+
+    def test_other_worktree_private_alias_and_local_upstream_are_consumers(self):
+        other = self.root / "other"
+        self.git(self.repo, "worktree", "add", "-qb", "other", str(other))
+        self.git(self.topic, "push", "-q", "origin", "HEAD:refs/heads/main")
+        self.git(other, "symbolic-ref", "refs/worktree/saved", "refs/heads/t3/item")
+        self.finish("--apply", "--release-checkout", str(self.topic), self.receipt, ok=False, reason="refs/worktree/saved")
+        self.assertEqual(self.git(other, "rev-parse", "refs/worktree/saved"), self.sha)
+        self.git(other, "symbolic-ref", "--delete", "refs/worktree/saved")
+        self.git(self.repo, "config", "extensions.worktreeConfig", "true")
+        self.git(other, "config", "--worktree", "branch.other.remote", ".")
+        self.git(other, "config", "--worktree", "branch.other.merge", "refs/heads/t3/item")
+        self.finish("--apply", "--release-checkout", str(self.topic), self.receipt, ok=False, reason="uses a requested topic")
+        self.assertEqual(self.git(other, "rev-parse", "@{u}"), self.sha)
+        self.git(other, "config", "--worktree", "branch.other.remote", "origin")
+        self.git(self.repo, "update-ref", "refs/remotes/origin/t3/item", self.sha)
+        output = self.finish("--apply", "--release-checkout", str(self.topic), self.receipt)
+        self.assertIn("used by refs/heads/other", output)
+        self.assertEqual(self.git(other, "rev-parse", "@{u}"), self.sha)
+
+    def test_another_remote_owns_overlapping_tracking_destinations(self):
+        old = self.git(self.repo, "rev-parse", "main")
+        self.git(self.topic, "push", "-q", "origin", "HEAD:refs/heads/main")
+        self.git(self.repo, "update-ref", "refs/remotes/origin/main", old)
+        self.git(self.repo, "update-ref", "refs/remotes/origin/t3/item", self.sha)
+        self.git(self.repo, "remote", "add", "archive.one", str(self.remote))
+        self.git(self.repo, "config", "--add", "remote.archive.one.fetch", "+refs/heads/*:refs/remotes/origin/t3/*")
+        self.git(self.repo, "config", "--add", "remote.archive.one.fetch", "refs/heads/old:refs/remotes/origin/main")
+        output = self.finish("--apply", "--release-checkout", str(self.topic), self.receipt)
+        self.assertIn("overlapping fetch mapping for archive.one", output)
+        self.assertEqual(self.git(self.repo, "rev-parse", "refs/remotes/origin/main"), old)
+        self.assertEqual(self.git(self.repo, "rev-parse", "refs/remotes/origin/t3/item"), self.sha)
+
+    def test_config_write_failure_releases_prepared_ref_locks(self):
+        self.git(self.topic, "push", "-q", "origin", "HEAD:refs/heads/main")
+        self.git(self.repo, "config", "branch.t3/item.description", "old notes")
+        lock = self.repo / ".git/config.lock"
+        lock.touch()
+        self.finish("--apply", "--release-checkout", str(self.topic), self.receipt, ok=False)
+        self.assertFalse((self.repo / ".git/refs/heads/t3/item.lock").exists())
+        lock.unlink()
+        self.assertIn("Kept config", self.finish("--apply", self.receipt))
+        self.assertEqual(self.git(self.repo, "config", "--get", "branch.t3/item.description"), "old notes")
+
+    def test_unborn_symbolic_topic_is_never_reported_absent(self):
+        self.git(self.topic, "push", "-q", "origin", "HEAD:refs/heads/main")
+        self.git(self.repo, "worktree", "remove", str(self.topic))
+        self.git(self.repo, "symbolic-ref", "refs/heads/t3/item", "refs/heads/unborn")
+        self.finish("--apply", self.receipt, ok=False, reason="name exists")
+        self.assertEqual(self.git(self.repo, "symbolic-ref", "refs/heads/t3/item"), "refs/heads/unborn")
+
+    def test_squash_merge_setting_cannot_leave_main_behind(self):
+        self.git(self.topic, "push", "-q", "origin", "HEAD:refs/heads/main")
+        self.git(self.repo, "config", "branch.main.mergeOptions", "--squash")
+        self.finish("--apply", "--release-checkout", str(self.topic), self.receipt)
+        self.assertEqual(self.git(self.repo, "rev-parse", "HEAD"), self.sha)
+        self.assertEqual(self.git(self.repo, "status", "--porcelain"), "")
+
+    def test_reset_history_is_preserved_until_durably_named(self):
+        self.git(self.topic, "commit", "--allow-empty", "-qm", "local experiment")
+        saved = self.git(self.topic, "rev-parse", "HEAD")
+        self.git(self.topic, "reset", "--hard", self.sha)
+        self.git(self.topic, "push", "-q", "origin", "HEAD:refs/heads/main")
+        self.finish("--apply", "--release-checkout", str(self.topic), self.receipt, ok=False, reason=saved)
+        self.assertTrue(self.topic.is_dir())
+        self.assertIn(saved, self.git(self.topic, "reflog", "show", "--format=%H").splitlines())
+        self.git(self.repo, "tag", "saved-experiment", saved)
+        self.finish("--apply", "--release-checkout", str(self.topic), self.receipt)
+        self.assertEqual(self.git(self.repo, "rev-parse", "saved-experiment"), saved)
 
     def test_local_history_replacement_is_not_a_landing(self):
         self.git(self.repo, "worktree", "remove", str(self.topic))

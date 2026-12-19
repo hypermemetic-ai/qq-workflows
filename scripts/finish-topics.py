@@ -92,12 +92,31 @@ def check_usage(topics, release):
     trees = worktrees()
     check_consumers(topics, trees, release)
     topic_refs = {"refs/heads/" + name for name in topics}
-    for row in git("for-each-ref", "--format=%(refname)%09%(symref)%09%(upstream)").splitlines():
-        ref, alias_target, upstream = row.split("\t")
-        if ref in topic_refs and alias_target:
-            raise ValueError(f"Topic name is a symbolic reference: {ref}")
-        if alias_target in topic_refs or upstream in topic_refs:
-            raise ValueError(f"Another reference still uses a requested topic: {ref}")
+    cached_names = {"refs/remotes/origin/" + name for name in topics}
+    cache_users = {}
+    configs = set()
+    for tree in trees:
+        path = Path(tree["worktree"])
+        if not path.is_dir():
+            raise ValueError("A registered checkout is unavailable")
+        # Private refs and worktree-specific config are visible only from their checkout.
+        for row in git("for-each-ref", "--format=%(refname)%09%(symref)%09%(upstream)", cwd=path).splitlines():
+            ref, alias, upstream = row.split("\t")
+            if ref in topic_refs and alias:
+                raise ValueError(f"Topic name is a symbolic reference: {ref}")
+            if alias in topic_refs or upstream in topic_refs:
+                raise ValueError(f"Another reference still uses a requested topic: {ref} in {path}")
+            if ref not in topic_refs:
+                for dependency in (upstream, alias):
+                    if dependency in cached_names:
+                        cache_users[dependency] = f"{ref} in {path}"
+        settings = git("config", "--null", "--list", cwd=path).split("\0")
+        mappings = []
+        for entry in settings:
+            key, _, value = entry.partition("\n")
+            if key.startswith("remote.") and key.endswith(".fetch"):
+                mappings.append((key, value))
+        configs.add(tuple(mappings))
     matches = [t for t in trees if t.get("branch") in topic_refs]
     for tree in matches:
         if release is None or Path(tree["worktree"]).resolve() != release:
@@ -109,8 +128,6 @@ def check_usage(topics, release):
     # Rebases, bisects and merge operations can depend on a branch while detached.
     for tree in trees:
         path = Path(tree["worktree"])
-        if not path.is_dir():
-            raise ValueError("A registered checkout is unavailable")
         admin = Path(git("rev-parse", "--absolute-git-dir", cwd=path).strip())
         if any((admin / marker).exists() for marker in ("rebase-merge", "rebase-apply", "BISECT_START", "sequencer")):
             raise ValueError(f"A Git operation may hold another branch in {path}")
@@ -119,38 +136,49 @@ def check_usage(topics, release):
             if head.exists() and (tree.get("branch") in topic_refs | {"refs/heads/main", None}
                                   or not set(head.read_text().splitlines()).isdisjoint(topics.values())):
                 raise ValueError(f"A Git operation still uses a requested branch or commit in {path}")
+    return cache_users, configs
 
 
 def remote_heads():
     return {ref: sha for sha, ref in (row.split("\t") for row in git("ls-remote", "--heads", "origin").splitlines())}
 
 
-def standard_origin_mapping():
-    mapping = [s for s in git("config", "--list").splitlines() if s.startswith("remote.origin.fetch=")]
+def cache_mapping_reason(ref, configs):
     standard = "refs/heads/*:refs/remotes/origin/*"
-    return mapping in (["remote.origin.fetch=" + standard], ["remote.origin.fetch=+" + standard])
+    for settings in configs:
+        origin = [value.lstrip("+") for key, value in settings if key == "remote.origin.fetch"]
+        if origin != [standard]:
+            return "custom origin fetch mapping"
+        for key, value in settings:
+            if key == "remote.origin.fetch":
+                continue
+            _, separator, destination = value.partition(":")
+            if not separator or not destination:
+                continue
+            if destination.startswith(("heads/", "tags/", "remotes/")):
+                destination = "refs/" + destination
+            elif not destination.startswith("refs/"):
+                destination = "refs/heads/" + destination
+            if re.fullmatch(re.escape(destination).replace(r"\*", ".*"), ref):
+                return f"overlapping fetch mapping for {key.removeprefix('remote.').removesuffix('.fetch')}"
+    return None
 
 
-def tracking_refs(topics, target):
+def tracking_refs(topics, target, used, configs):
     refs = {"refs/remotes/origin/" + name for name in topics}
-    used = {}
     cached = {}
-    for row in git("for-each-ref", "--format=%(refname)%09%(objectname)%09%(upstream)%09%(symref)").splitlines():
-        ref, oid, upstream, alias = row.split("\t")
+    for row in git("for-each-ref", "--format=%(refname)%09%(objectname)%09%(symref)", "refs/remotes/origin").splitlines():
+        ref, oid, alias = row.split("\t")
         if ref in refs:
             cached[ref] = oid, alias
-        if ref.removeprefix("refs/heads/") not in topics:
-            for dependency in (upstream, alias):
-                if dependency in refs:
-                    used[dependency] = ref
     if not cached:
         return {}, {}
-    ordinary_mapping = standard_origin_mapping()
     integrated = set(git("for-each-ref", "--merged=" + target, "--format=%(refname)", "refs/remotes/origin").splitlines())
     eligible, kept = {}, {}
     for ref, (oid, alias) in cached.items():
-        if not ordinary_mapping:
-            kept[ref] = "custom origin fetch mapping"
+        reason = cache_mapping_reason(ref, configs)
+        if reason:
+            kept[ref] = reason
         elif alias:
             kept[ref] = f"symbolic reference to {alias}"
         elif ref in used:
@@ -167,6 +195,35 @@ def report_kept(refs):
         print(f"Kept {ref}: {reason}", flush=True)
 
 
+def require_absent(names):
+    for name in names:
+        ref = "refs/heads/" + name
+        # for-each-ref omits symbolic refs with an unborn target.
+        probe = subprocess.run(["git", "show-ref", "--exists", ref], capture_output=True, timeout=45)
+        if probe.returncode == 0:
+            raise ValueError(f"Kept {name}: its name exists or was recreated during cleanup")
+        if probe.returncode != 2:
+            raise ValueError(f"Git could not confirm that {ref} is absent: {probe.stderr.decode(errors='replace').strip()}")
+
+
+def check_retiring_history(refs, release, target):
+    tips = set()
+    for ref in refs:
+        tips.update(git("reflog", "show", "--format=%H", ref).splitlines())
+    if release:
+        tips.update(git("reflog", "show", "--format=%H", "HEAD", cwd=release).splitlines())
+        original = Path(git("rev-parse", "--path-format=absolute", "--git-path", "ORIG_HEAD", cwd=release).strip())
+        if original.is_file():
+            tips.add(git("rev-parse", "--verify", "ORIG_HEAD^{commit}", cwd=release).strip())
+    if tips:
+        # Ref tips we intend to remove are themselves reachable from the verified remote main.
+        history = git("rev-list", "--max-count=1", "--not", "--all", "--stdin",
+                      input="\n".join([*sorted(tips), "^" + target, ""])).strip()
+        if history:
+            raise ValueError(f"Kept local history: commit {history} would lose its recovery reference. "
+                             "Give the commit a lasting branch or tag before retrying.")
+
+
 def clean_retired_config(topics, absent):
     keys = git("config", "--local", "--name-only", "--list").splitlines()
     configured = {key.removeprefix("branch.").rpartition(".")[0] for key in keys if key.startswith("branch.")}
@@ -178,7 +235,7 @@ def clean_retired_config(topics, absent):
 
     # A ref can be recreated between the deletion and config cleanup. Let Git
     # reserve the absent names while editing config so a new branch keeps its settings.
-    with subprocess.Popen(["git", "update-ref", "--stdin"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+    with subprocess.Popen(["git", "update-ref", "--no-deref", "--stdin"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.PIPE) as txn:
         watchdog = threading.Timer(45, txn.kill)
         watchdog.start()
@@ -189,6 +246,7 @@ def clean_retired_config(topics, absent):
             if txn.stdout.readline().strip() != b"start: ok" or txn.stdout.readline().strip() != b"prepare: ok":
                 raise ValueError("Refs retired; kept branch config because the absent names could not be reserved")
             watchdog.cancel()
+            require_absent(retired)
             for name in sorted(retired):
                 git("config", "--local", "--remove-section", "branch." + name)
             _, error = txn.communicate(b"commit\n", timeout=45)
@@ -197,8 +255,11 @@ def clean_retired_config(topics, absent):
         finally:
             watchdog.cancel()
             if txn.poll() is None:
-                txn.kill()
-                txn.wait()
+                try:
+                    txn.communicate(b"abort\n", timeout=45)
+                except (OSError, subprocess.TimeoutExpired, ValueError):
+                    txn.kill()
+                    txn.wait()
 
 
 @contextmanager
@@ -239,6 +300,8 @@ def run():
 def finish(args):
     if git("symbolic-ref", "--short", "HEAD").strip() != "main":
         raise ValueError("Run from the shared main checkout")
+    # This also verifies the Git version can distinguish a missing ref from a dangling symref.
+    git("show-ref", "--exists", "refs/heads/main")
     topics = {}
     for receipt in args.receipts:
         name, sep, sha = receipt.partition("=")
@@ -278,10 +341,13 @@ def finish(args):
         if ref in present and present[ref] != oid:
             raise ValueError(f"Kept {name}: its local tip moved from {oid} to {present[ref]}")
     absent = set(topics) - {ref.removeprefix("refs/heads/") for ref in present}
+    require_absent(absent)
     if release and not release.exists():
         release = None  # A previous run may have released it before retiring the ref.
-    check_usage(topics, release)
-    stale, kept = tracking_refs(topics, target)
+    used, configs = check_usage(topics, release)
+    stale, kept = tracking_refs(topics, target, used, configs)
+    branches = ["refs/heads/" + name for name in topics if name not in absent]
+    check_retiring_history([*branches, *stale], release, target)
     if not args.apply:
         report_kept(kept)
         print(f"{len(topics) - len(absent)} eligible local topics, {len(absent)} already absent, {len(stale)} unused cached origin refs")
@@ -289,12 +355,16 @@ def finish(args):
     if old_main != target:
         if git("symbolic-ref", "HEAD").strip() != main_ref or git("rev-parse", main_ref).strip() != old_main:
             raise ValueError("Shared checkout moved during preflight")
-        git("merge", "--ff-only", "--no-overwrite-ignore", target)
+        git("-c", "branch.main.mergeOptions=", "merge", "--ff-only", "--no-squash", "--no-overwrite-ignore", target)
+        if git("symbolic-ref", "HEAD").strip() != main_ref or git("rev-parse", "HEAD").strip() != target:
+            raise ValueError("Shared checkout did not advance to the verified main commit")
         print(f"Advanced shared main to {target}", flush=True)
     latest_heads = remote_heads()
     if latest_heads.get(main_ref) != target or any("refs/heads/" + name in latest_heads for name in topics):
         raise ValueError("Remote branches changed during preflight. Retry with the same receipts.")
-    check_usage(topics, release)
+    used, configs = check_usage(topics, release)
+    eligible, _ = tracking_refs(topics, target, used, configs)
+    check_retiring_history([*branches, *(eligible.keys() & stale.keys())], release, target)
     if release:
         # The caller owns the released checkout. Check its files again after scanning other consumers.
         check_checkout(release, next(iter(topics.values())))
@@ -302,8 +372,12 @@ def finish(args):
         print(f"Released checkout {release}", flush=True)
     commands = ["start", f"verify {main_ref} {target}"]
     # Keep the usual local view of origin/main current without applying arbitrary fetch mappings.
-    if standard_origin_mapping():
-        tracking_main = "refs/remotes/origin/main"
+    used, configs = check_usage(topics, None)
+    tracking_main = "refs/remotes/origin/main"
+    main_mapping = cache_mapping_reason(tracking_main, configs)
+    if main_mapping:
+        print(f"Left {tracking_main} unchanged: {main_mapping}", flush=True)
+    else:
         for line in git("for-each-ref", "--merged=" + target, "--format=%(refname)%09%(objectname)%09%(symref)", tracking_main).splitlines():
             ref, oid, alias = line.split("\t")
             if ref == tracking_main and not alias and oid != target:
@@ -311,21 +385,18 @@ def finish(args):
     for name, oid in topics.items():
         ref = "refs/heads/" + name
         commands.append(f"verify {ref} {'0' * len(oid)}" if name in absent else f"delete {ref} {oid}")
-    eligible, kept = tracking_refs(topics, target)
+    eligible, kept = tracking_refs(topics, target, used, configs)
     for ref, oid in eligible.items():
         if stale.get(ref) == oid:
             commands.append(f"delete {ref} {oid}")
         else:
             kept[ref] = "reference changed after preflight"
     report_kept(kept)
-    check_usage(topics, None)
+    require_absent(absent)
     git("update-ref", "--no-deref", "--stdin", input="\n".join([*commands, "prepare", "commit", ""]))
     print(f"Verified main {target}, retired {len(topics) - len(absent)} local topics, {len(absent)} already absent", flush=True)
     clean_retired_config(topics, absent)
-    remaining = set(git("for-each-ref", "--format=%(refname)", "refs/heads").splitlines())
-    for name in topics:
-        if "refs/heads/" + name in remaining:
-            raise ValueError(f"{name} was recreated during cleanup; kept the new branch")
+    require_absent(topics)
     if release and release.exists():
         raise ValueError("Released checkout path was recreated during cleanup")
 
