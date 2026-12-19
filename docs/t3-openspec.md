@@ -205,13 +205,7 @@ alone cannot show which comparison informed a decision.
 
 ### Reports and standing project decisions
 
-Send a workflow case through T3 to the destination returned by the installed
-architect skill's `scripts/workflow_support.py route`. Start the message with
-`[workflow case]`. Name the intended outcome, what the worker received,
-the evidence and any local correction or outstanding risk. Leave proposed
-workflow changes out of the report. On another host, use the linked destination
-environment. Keep the message receipt. In the receiving seat, use
-`workflow_support.py cases --open` for the oldest open topics first. Use `cases --case ID` for one report or `cases` for the full history. To close one, supply the
+The receiving host keeps past reports in its private journal. Use `workflow_support.py cases --case ID` for one report or `cases` for the history. To record a finding, supply the
 finding on stdin and run `workflow_support.py close --case MESSAGE_ID` with one of these outcomes.
 
 - `--outcome adopted --trial ARTIFACT RESULT` identifies the original failing case or artifact and records what happened when the method was tried. Add `--hook THREAD SOURCE MARKER` for each affected local hook recipient. Give the exact T3 thread ID, the absolute registered passage path and distinctive literal text from that passage or its linked method entry. The helper checks the active native session’s receipt against the full current hook text before closing the case.

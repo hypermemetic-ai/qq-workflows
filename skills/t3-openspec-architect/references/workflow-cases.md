@@ -1,9 +1,5 @@
 # Workflow cases
 
-A private process report gives Workflows a lead. Reproduce the problem, check what already exists and decide whether a change would earn its cost. Often a local correction is sufficient. A one-off process bug or a known flaw of one model needs no standing rule. When a rule compensates for one model's behaviour, name that model in the rule so it can be dropped once a successor proves not to need it. The installed `scripts/workflow_support.py route` gives the destination for a private T3 message beginning with `[workflow case]`. Keep the source artifact in its project. Discuss changes to what the owner sees, decides or pays for with them before rollout.
-
-In Workflows, take the owner’s message first. At the next break use `cases --open` to group related reports. When authorized, give independent investigations to peers with the original evidence and a clear boundary. Keep a lead responsible for delivery. Link repeat evidence to the verified finding and decide each remaining case on its merits.
-
 QQ Workflows owns how technical methods are preserved, delivered and tested.
 The project architect owns the technical judgment. Investigate a reported
 failure with that architect and the original artifact. Determine what the
@@ -17,12 +13,6 @@ dispositions. Keep project evidence in its private source.
 Weigh the evidence and cost across jobs. A good local catch can be worth preserving without changing any instructions. Attribute owner quotes from the reporting seat.
 
 For instructions or model changes use [workflow-evaluation.md](workflow-evaluation.md). Compare decisions and false alarms by job and role in Promptfoo. QQ Workflows owns delivery. Register a short trigger at the decision and track its methods. Keep the chosen course. Verify the actual leads on each affected host on changed prompt and after compaction, the initial and corrected worker briefs, and an unrelated seat. Check a successor against its own active session. Record delivery and the result on the original failure. Keep any outstanding production outcome open with its owner.
-
-If a finding changes pending work, check what reached the reporting lead.
-If they still need the result, send it directly with a link to the evidence
-as soon as it is usable. Record the handoff or the lead's demonstrated use
-separately from automatic delivery. When a case holds up an owner reply,
-tell the lead as soon as delivery works again.
 
 When shaping a reusable workflow, decide when each instruction first changes
 a decision. Keep discovery to a short trigger and place the procedure at that

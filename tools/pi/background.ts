@@ -389,7 +389,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[],
     if (e.toolName === createPR || (e.toolName === mergePR && !topicRepository && (!seat || !checkout || projectName))) requireReviewed(ctx);
     const ok = e.parentToolCallId !== undefined ? nested.get(e.parentToolCallId) === e.toolName :
       exposed.includes(e.toolName) && (!seat || pi.getActiveTools().includes(e.toolName));
-    if (!ok) return { block: true, reason: projectName ? "Use execute or manage_execution." : "Use execute, report_issue or manage_execution." };
+    if (!ok) return { block: true, reason: "Use execute or manage_execution." };
   });
   async function invoke(
     ctx: ExtensionToolContext,

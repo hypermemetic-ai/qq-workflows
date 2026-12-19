@@ -739,12 +739,6 @@ def render(home, thread=None, session=None, inbox_summary=False, recipient=None,
                     methods.add(f"{path} (SHA-256 {digest})")
             parts.extend(pin for pin in worker_pins(home, db, thread, session)
                          if pin.removeprefix("Applicable workflow: ") not in methods)
-        inbox = config["inbox"]
-        if inbox_summary and thread == inbox["threadId"] and config["environmentId"] == inbox["environmentId"]:
-            pending = open_cases(home, config, db)
-            if pending:
-                parts.append(f"{len(pending)} open workflow case(s), oldest received {pending[0]['received']}. "
-                             "Details via workflow_support.py cases --open or cases --case ID.")
         if strict and sum(map(len, parts)) > CAP:
             raise ValueError(f"workflow disclosure for {bound} is {sum(map(len, parts))} characters, over {CAP}; narrow the registered passages")
         return "\n\n".join(parts)
@@ -982,7 +976,7 @@ def hook_evidence(home, config, db, thread, source_path, marker):
     session = row[0]
     bound = seat(db, thread, config["seats"])
     text = render(home, thread, session, inbox_summary=True)
-    # Check real passages. An inbox count or an unavailable-source notice can also have a receipt.
+    # Check real passages. An unavailable-source notice can also have a receipt.
     matched = False
     sources = actor_sources(home, db, config, bound, thread, session, True)
     for source in sources:
@@ -1047,7 +1041,7 @@ def closure_finding(home, config, db, args, finding):
 def close_case(home, config, db, args, finding):
     with closing(dispositions(home)) as journal, journal:
         # The receiving seat's delivered text includes the count before this closure.
-        # Serialize closures so another close cannot change that count during verification.
+        # Serialize verification and recording of the disposition.
         journal.execute("BEGIN IMMEDIATE")
         record = closure_finding(home, config, db, args, finding)
         journal.execute("CREATE TABLE IF NOT EXISTS dispositions(id TEXT PRIMARY KEY, finding TEXT NOT NULL)")

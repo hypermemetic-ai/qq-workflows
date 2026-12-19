@@ -48,7 +48,6 @@ The scoped guard also admits `git status --short --branch`, `git diff --cached -
 On infer1 the following forms keep control calls separate. The change command accepts an optional `--from` and then an optional `--reconciled` before the single-quoted subject. Run checks from the checkout.
 
 ```sh
-SLOT_LANE=light ~/.local/bin/qq-job -- python3 -I ~/.t3/claude-architect/.claude/skills/t3-openspec-architect/scripts/workflow_support.py cases --open
 SLOT_LANE=light ~/.local/bin/qq-job -- python3 -I -B tools/change_record.py commit -m 'Describe the result'
 SLOT_LANE=light ~/.local/bin/qq-job -- python3 -I -B tools/change_record.py check HEAD
 ```

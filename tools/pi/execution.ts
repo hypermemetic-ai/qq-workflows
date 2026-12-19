@@ -28,7 +28,7 @@ export function currentRules(prompt: string) {
   return prompt.slice(0, at) + prompt.slice(at)
     .replace(/`(\w+)`/g, (_, name) => "`" + currentName(name) + "`")
     .replaceAll("Keep shell, edits and reports exclusive.",
-      "Start `constraints` with a line `investigate` for parallel shell checks with scratch writes. One ordinary writer. Run reports alone.")
+      "Start `constraints` with a line `investigate` for parallel shell checks with scratch writes. One ordinary writer.")
     .replaceAll("Use control_outcome to steer", `Use ${control} to steer`);
 }
 export const ordinary = new Set(["read", "grep", "find", "ls", "edit", "write", "bash"]);
