@@ -1,6 +1,6 @@
 # Claude architect in T3 Code
 
-This page covers the installed profile. For ordinary native Codex work in this repository use [design and execution](execution.md). The commit identifies the discussion and work.
+This page covers the installed Claude architect profile.
 
 New leads, workers and reviewers default to `gpt-6.3-astra` on `codex`. A fresh reviewer starts with independent context. The global instructions set effort and any exceptions.
 
