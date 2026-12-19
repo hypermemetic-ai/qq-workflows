@@ -24,10 +24,26 @@ class GitError(ValueError):
         self.command = command
 
 
+# The installed publisher supplies a startup fence to its Git children. If the
+# Python process exits first, the mutating Git process still holds the fence.
+publisher_fence_fd = None
+
+
+def git_child_options():
+    if publisher_fence_fd is None:
+        return {}
+    if os.name == "nt":
+        import msvcrt
+        info = subprocess.STARTUPINFO()
+        info.lpAttributeList = {"handle_list": [msvcrt.get_osfhandle(publisher_fence_fd)]}
+        return {"startupinfo": info, "close_fds": True}
+    return {"pass_fds": (publisher_fence_fd,)}
+
+
 def git(*args, cwd=None, input=None, refusal=None):
     p = subprocess.run(["git", "--no-optional-locks", "--no-replace-objects", *args], cwd=cwd,
                        input=input.encode("utf-8") if input is not None else None, capture_output=True, timeout=45,
-                       env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+                       env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}, **git_child_options())
     if p.returncode:
         if refusal and p.returncode == 1:
             raise ValueError(refusal)
@@ -292,7 +308,7 @@ def clean_retired_config(topics, absent):
     # A ref can be recreated between the deletion and config cleanup. Let Git
     # reserve the absent names while editing config so a new branch keeps its settings.
     with subprocess.Popen(["git", "update-ref", "--no-deref", "--stdin"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE) as txn:
+                          stderr=subprocess.PIPE, **git_child_options()) as txn:
         watchdog = threading.Timer(45, txn.kill)
         watchdog.start()
         try:

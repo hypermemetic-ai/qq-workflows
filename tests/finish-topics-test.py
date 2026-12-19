@@ -7,6 +7,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/finish-topics.py"
@@ -376,6 +377,10 @@ class PublisherTest(TopicFixture):
         self.enrollment = install / "t3-project.json"
         self.enrollment.write_text(json.dumps(dict(projectId="test", workspaceRoot=str(self.repo),
                                                   t3Home=str(self.t3), repository="hypermemetic-ai/qq-workflows")))
+        self.fence = self.t3 / "userdata/workflows-publisher.lock"
+        self.fence.write_text("fixture-epoch\n")
+        self.fence.chmod(0o600)
+        self.env["T3CODE_WORKFLOWS_EPOCH"] = "fixture-epoch"
         managed = self.t3 / "worktrees/main/checkout"
         managed.parent.mkdir(parents=True)
         self.git(self.repo, "worktree", "move", str(self.topic), str(managed))
@@ -429,6 +434,68 @@ class PublisherTest(TopicFixture):
         self.adapter.with_name(SCRIPT.name).unlink()
         self.publish("kept", "library")
         self.assertTrue(self.topic.is_dir())
+
+    def test_requires_current_server_epoch(self):
+        del self.env["T3CODE_WORKFLOWS_EPOCH"]
+        self.publish("kept", "enrolled T3 server")
+        self.env["T3CODE_WORKFLOWS_EPOCH"] = "retired-server"
+        self.publish("deferred", "epoch changed")
+        self.assertTrue(self.topic.is_dir())
+        self.assertEqual(self.git(self.repo, "rev-parse", "t3/item"), self.sha)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "deployed T3 uses Linux flock")
+    def test_replacement_server_waits_for_orphaned_git_transaction(self):
+        import fcntl
+        ready, resume = self.root / "git-holds-ref", self.root / "allow-git"
+        self.env.update(FIXTURE_READY=str(ready), FIXTURE_RESUME=str(resume))
+        hook = self.repo / ".git/hooks/reference-transaction"
+        hook.write_text("""#!/bin/sh
+test "$1" = prepared || exit 0
+while read -r old new ref; do
+    if test "$ref" = refs/heads/t3/item && test "$new" = 0000000000000000000000000000000000000000 && test "$old" != "$new"; then
+        touch "$FIXTURE_READY"
+        n=0
+        while ! test -e "$FIXTURE_RESUME"; do
+            n=$((n+1))
+            test "$n" -lt 250 || exit 1
+            sleep 0.05
+        done
+    fi
+done
+""")
+        hook.chmod(0o755)
+        with subprocess.Popen([sys.executable, "-IB", str(self.adapter), *self.args], cwd=self.repo,
+                              env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as child:
+            try:
+                deadline = time.monotonic() + 10
+                while not ready.exists() and child.poll() is None and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                self.assertTrue(ready.exists(), "Git never reached the prepared transaction")
+                child.kill()
+                child.wait(timeout=5)
+                with self.fence.open("r+b") as replacement:
+                    with self.assertRaises(BlockingIOError):
+                        fcntl.flock(replacement, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    resume.touch()
+                    deadline = time.monotonic() + 5
+                    while True:
+                        try:
+                            fcntl.flock(replacement, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                            break
+                        except BlockingIOError:
+                            if time.monotonic() >= deadline:
+                                self.fail("Git failed to release the startup fence")
+                            time.sleep(0.02)
+                    replacement.seek(0)
+                    replacement.write(b"replacement-epoch\n")
+                    replacement.truncate()
+            finally:
+                resume.touch()
+                if child.poll() is None:
+                    child.kill()
+        self.publish("deferred", "epoch changed")
+        self.env["T3CODE_WORKFLOWS_EPOCH"] = "replacement-epoch"
+        self.publish("retired")
 
     def test_legacy_owner_and_other_archived_holders(self):
         self.sql("DELETE FROM orchestration_v2_projection_threads")

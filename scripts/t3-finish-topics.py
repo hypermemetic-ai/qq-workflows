@@ -6,11 +6,13 @@ projectId, workspaceRoot, t3Home and repository. T3 runs python3 -IB from shared
 main with T3CODE_HOME set. Only the final stdout line is the JSON receipt.
 """
 import argparse
+from contextlib import contextmanager
 import importlib.util
 import json
 import os
 from pathlib import Path
 import sqlite3
+import stat
 import subprocess
 import sys
 
@@ -38,6 +40,44 @@ try:
 except (ImportError, OSError, SyntaxError):
     report(1, "Cannot load the installed Workflows landing library")
 git = landing.git
+
+
+@contextmanager
+def server_epoch(home):
+    token = os.environ.pop("T3CODE_WORKFLOWS_EPOCH", "")
+    if not token or len(token) > 256:
+        raise ValueError("Publisher requires an invocation from the enrolled T3 server")
+    path = home / "userdata/workflows-publisher.lock"
+    # The server creates a stable inode. Both ends lock it before reading or
+    # changing the epoch. Replacing the file would split the lock.
+    if path.is_symlink():
+        raise ValueError("Publisher fence is a symbolic link")
+    flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+    with os.fdopen(os.open(path, flags), "r+b", buffering=0) as fence:
+        entry = os.fstat(fence.fileno())
+        if not stat.S_ISREG(entry.st_mode):
+            raise ValueError("Publisher fence is not a regular file")
+        if os.name != "nt" and (entry.st_uid != os.geteuid() or entry.st_mode & 0o077):
+            raise ValueError("Publisher fence must be private to the service account")
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(fence.fileno(), msvcrt.LK_NBLCK, 1)
+                os.set_handle_inheritable(msvcrt.get_osfhandle(fence.fileno()), True)
+            else:
+                import fcntl
+                fcntl.flock(fence, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as error:
+            raise landing.Deferred("Another publisher or server startup holds the fence") from error
+        if fence.read(257).strip() != token.encode("utf-8"):
+            raise landing.Deferred("The T3 server epoch changed before publication")
+        landing.publisher_fence_fd = fence.fileno()
+        try:
+            yield
+        finally:
+            landing.publisher_fence_fd = None
+            # Closing our own descriptor lets a surviving Git subprocess finish
+            # before a replacement server can acquire the same lock.
 
 
 class Publisher:
@@ -116,7 +156,9 @@ def publish():
     parser.add_argument("--t3-owner", required=True)
     parser.add_argument("receipts", nargs=1)
     args = parser.parse_args()
-    landing.run(args, Publisher(args))
+    publisher = Publisher(args)
+    with server_epoch(publisher.home):
+        landing.run(args, publisher)
 
 
 def main():
