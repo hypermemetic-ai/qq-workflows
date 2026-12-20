@@ -127,6 +127,16 @@ class Unit(unittest.TestCase):
                     with self.subTest(source=source), self.assertRaises(ValueError):
                         self.call("copy", paths=[str(source)])
 
+    def test_unresolvable_alias_cannot_designate_a_different_project(self):
+        self.alias.unlink()
+        self.alias.symlink_to(self.root / "missing/../project")
+        (self.project / "local.txt").write_text("local")
+        with patch.object(runner, "hold") as hold:
+            self.call("copy", paths=["local.txt"])
+            with self.assertRaises(ValueError):
+                self.call("copy", paths=[str(runner.STUDIES / "ju-test/pose.blend")])
+            hold.assert_not_called()
+
     def test_release_failure_survives_cleanup_and_preserves_other_claims(self):
         self.project, self.owner = self.checkout, owner()
         study = runner.STUDIES / "ju-test" / "pose.blend"
@@ -143,6 +153,9 @@ class Unit(unittest.TestCase):
         with patch.object(runner, "hold", side_effect=[listing, ValueError("busy")]):
             with self.assertRaisesRegex(ValueError, "busy"):
                 self.call("close")
+        with patch.object(runner, "hold") as hold:
+            runner.file_action(journal.parent.parent, dict(action="close", closing="stale"))
+            hold.assert_not_called()
         self.assertEqual(runner.read(journal), record)
         with patch.object(runner, "hold", side_effect=[listing, "released"]) as hold:
             self.call("close")

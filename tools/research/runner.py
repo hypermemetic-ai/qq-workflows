@@ -277,7 +277,11 @@ def input_source(root, checkout, raw):
 
 def copy_inputs(space, root, paths, lock):
     require(isinstance(paths, list) and 0 < len(paths) <= 256, "Expected 1 to 256 paths")
-    checkout = ASSETS.parent.resolve()
+    try:
+        checkout = ASSETS.parent.resolve(strict=True)
+    except FileNotFoundError:
+        require(root != ASSETS.parent, "Missing 3SEN checkout")
+        checkout = ASSETS.parent  # Still reserve the alias for local-only projects.
     if root in (ASSETS.parent, checkout):
         require(checkout.is_dir(), "Missing 3SEN checkout")
     work = space / "work"
