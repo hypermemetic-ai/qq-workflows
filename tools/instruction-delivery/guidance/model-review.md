@@ -1,1 +1,1 @@
-Use “The finished figure” in the Workflows guide docs/modeling/review.md. Compare the visible figure with the selected design at game size. Identify the angle, pose or movement that exposes each concern.
+Use “The finished figure” in Workflows `docs/modeling/review.md#the-finished-figure`. Watch the whole character in play before consulting the private handoff or edit history. Report the version, seat, angle and moment that show each concern.

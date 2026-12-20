@@ -29,6 +29,12 @@ The [example](example.json) is the reusable mapping with synthetic IDs. Copy its
 - Workflows uses the bound domain and phase. Native threads use a thread override, then the project default, then `General`. A native delegate checks its own override first, then its parent's. Native plan mode selects `planning` for a lead. Native workers use `delivery`. The host advertises available work types through `orchestrator_capabilities`. Use the exact value with `delegate_task`. A method needs a matching rule for that role.
 - Roles are `architect`, `implementation`, `research`, `design`, `test`, `review` and `general`. Native T3 defaults an untyped delegation to `general`. [Pi execution](../pi/EXECUTION.md#dispatch-and-delivery) derives defaults from the signed operation. Keep architect and specialist documents separate.
 
+### 3SEN Models
+
+Map `model` to the [character brief](../../docs/modeling/README.md) alone. Share that ID across both architect phases and the two delivery roles below. Keep `models` for the architect’s direction and `model-review` for the reviewer’s first viewing. When updating an existing mapping, replace the old source list and update both the architect and review rules. Leave older lessons and technical references available on demand. Keep character handoffs and evidence out of the bundle.
+
+Before switching, compare the brief and its Humanoit links with the final 3SEN modeling guide and its pinned revision. Coordinate the switch between assignments and retain the previous sources for rollback.
+
 ## Check a rollout
 
 Use synthetic markers before private input. Verify the actual developer instructions on a fresh request, after compaction, on resume and after changing provider or revising the plan. Verify each body occurs once, the old selection disappears, and the approved assignment remains intact. A compiled file alone proves only the input to the host.
@@ -40,8 +46,9 @@ Use synthetic markers before private input. Verify the actual developer instruct
 | Visuals implementation, effects | implement, effects |
 | Visuals review, animation | review, fresh, motion-review |
 | Visuals review, effects | review, fresh, effects-review |
+| Models architect, planning or delivery | models, model |
 | Models implementation, model | implement, model |
-| Models review, model | review, fresh, model-review |
+| Models review, model | review, fresh, model, model-review |
 | Disabled project | none |
 
-The selection checks read compiled output and assert complete coverage of the source guides. [Pi tests and constraints](../pi/RUNTIME.md#assignment-documents) cover the named local provider. T3 owns the other providers and Workflows phase and binding checks.
+The selection checks read compiled output and verify the full animation guides, one character brief and the boundaries between assignments. [Pi tests and constraints](../pi/RUNTIME.md#assignment-documents) cover the named local provider. T3 owns the other providers and Workflows phase and binding checks.

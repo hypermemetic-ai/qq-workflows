@@ -1,26 +1,25 @@
-# Character modeling
+# 3SEN Models character brief
 
-Start from the character. Try fuller cuts first.
+Start new character work in Humanoit. For planning and editing, follow 3SEN’s `docs/development/modeling.md` and the v13 game export contract it links to. Take the approved reference, editable original, fitted control, working player and revealing pose or motion from the private character handoff. Match each owner decision to the version seen and the feature it covers. The owner decides the look.
 
-What should read in play? Which angle, pose or movement would expose a miss? Check design, anatomy and linked parts on an editable game-size rough.
+## Work on a named copy
 
-Mark the owner’s shot. Match landmarks before cuts. Identify chosen features and the scope of each choice. The owner decides the look.
+Use the Humanoit revision pinned by 3SEN. Start with [AGENTS.md] and [fitting], then follow the relevant body, face, hair or other guide. Before assigning, making or reviewing garments, shoes or accessories, read [clothing] and [photographic materials].
 
-For a new look, try a sketch first. If a game inspired it, study what creates that impression in play. Judge silhouette, expression and weight in motion where it matters.
+Before acquiring publisher inputs or opening the full editor, confirm the licensee, terms, seat eligibility and authority for private assisted work with the owner. Use verified inputs. Obtain separate owner approval for covered export terms. Check rights and notices before distribution. Keep unresolved material private.
 
-For a fitted outfit, locate the first loss from cut to drape to worn pose. Keep the chosen silhouette and room to move.
+Follow the [editor], [Companion] and [assistant] guides to verify pairing and project permissions. Bake cloth on the intended machine. Reopen the `.humanoit` copy, make a second reversible edit and inspect the rigged GLB. Record actual steps and gaps in the private handoff. Preserve originals and working procedures for rollback.
 
-Use [The first fitting](review.md#the-first-fitting) for a new or altered cut, [Testing in play](review.md#testing-in-play) for movement and [Showing a choice](review.md#showing-a-choice) for performance and fidelity.
+## Review in the game
 
-Test drape and counterpose. Stop cloth with the body and preserve chosen exceptions.
+Verify the unchanged transfer first. Check the game skeleton, bindings, load and triangle counts against the project contract. Compare the control and candidate in the installed game on the same replay, stage, cameras and lights. Match inputs and state hashes. Check both seats at play size through motion and return. Watch silhouette, expression, fit and skin coverage. Verify a full match at 60 fps on the T480 in each affected light and report the longest streak of late frames.
 
-## At the bench
+Give an independent reviewer the candidate, intent, reference and owner choices. Keep the first viewing blind to the complaint, edit list and handoff notes. Then check disputed details and later edits on the outgoing build. Identify the version, view and movement behind each finding.
 
-- [Likeness, camera and skin](face.md)
-- [Groom and proportions](form.md) · [Garment construction](form.md#before-fitting-a-sewn-garment)
-- [Editable tools and examples](blender-tools.md), including [posed corrections](blender-tools.md#editing-a-fitted-garment-in-motion) and [physical drape](blender-tools.md#settling-sewn-cotton-with-zozo)
-- [Assembly and comparison](review.md) · [The finished figure](review.md#the-finished-figure) for an assigned review
-
-Keep the current character, design, choices, sources and play notes together. Check the player, launch flags, swelling and motion limits. Compare the disputed detail and worst view, including the ankle and both edges in each light. Verify the [installed game result](review.md#checking-a-fighter-before-a-choice), load and count. Identify the stage and fit in each run. At 60 fps, measure the worst late streak. Check for missing fixes or older parts in view.
-
-Compare even unchanged parts with the latest trial of the same action. Identify visible differences and the player that can show this version. For example, both lighting tests may use the same sleeves while a newer elbow adjustment remains separate.
+[AGENTS.md]: https://github.com/azakhary/humanoit/blob/29ef3b4d429ff6211194d36fe369158e784d0e1c/AGENTS.md
+[fitting]: https://github.com/azakhary/humanoit/blob/29ef3b4d429ff6211194d36fe369158e784d0e1c/skills/humanoit-fitting/SKILL.md
+[clothing]: https://github.com/azakhary/humanoit/blob/29ef3b4d429ff6211194d36fe369158e784d0e1c/skills/humanoit-clothing/SKILL.md
+[photographic materials]: https://github.com/azakhary/humanoit/blob/29ef3b4d429ff6211194d36fe369158e784d0e1c/skills/humanoit-clothing/references/materials.md
+[editor]: https://github.com/azakhary/humanoit/blob/29ef3b4d429ff6211194d36fe369158e784d0e1c/docs/editor.md
+[Companion]: https://github.com/azakhary/humanoit/blob/29ef3b4d429ff6211194d36fe369158e784d0e1c/docs/companion.md
+[assistant]: https://github.com/azakhary/humanoit/blob/29ef3b4d429ff6211194d36fe369158e784d0e1c/docs/browser-and-mcp.md

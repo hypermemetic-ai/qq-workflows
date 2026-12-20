@@ -9,7 +9,7 @@ disable-model-invocation: true
 - [Grilling interview](references/grilling.md)
 - [Workflow evaluation](references/workflow-evaluation.md)
 - [Workflow cases](references/workflow-cases.md)
-- [Character modeling](references/character-modeling-architect/SKILL.md)
+- [3SEN Models character work in Humanoit](references/character-modeling-architect/SKILL.md)
 
 The scripts directory retains the command paths used by existing installations.
 Run a command with `--help` for its arguments.

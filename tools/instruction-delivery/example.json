@@ -23,13 +23,7 @@
       "../../docs/animation/cascadeur.md"
     ],
     "effects": ["guidance/effects.md"],
-    "model": [
-      "../../docs/modeling/README.md",
-      "../../docs/modeling/face.md",
-      "../../docs/modeling/form.md",
-      "../../docs/modeling/blender-tools.md",
-      "../../docs/modeling/review.md"
-    ],
+    "model": ["../../docs/modeling/README.md"],
     "fresh": ["../../docs/creative-review.md"],
     "motion-review": ["guidance/motion-review.md"],
     "effects-review": ["guidance/effects-review.md"],
@@ -37,7 +31,7 @@
   },
   "rules": [
     {"project":"example-3sen", "domain":"Visuals", "role":"architect", "documents":["visuals"]},
-    {"project":"example-3sen", "domain":"Models", "role":"architect", "documents":["models"]},
+    {"project":"example-3sen", "domain":"Models", "role":"architect", "documents":["models","model"]},
     {"role":"implementation", "documents":["implement"]},
     {"role":"research", "documents":["research"]},
     {"role":"design", "documents":["design"]},
@@ -51,6 +45,6 @@
 
     {"project":"example-3sen", "domain":"Visuals", "phase":"delivery", "workType":"animation", "role":"review", "documents":["fresh","motion-review"]},
     {"project":"example-3sen", "domain":"Visuals", "phase":"delivery", "workType":"effects", "role":"review", "documents":["fresh","effects-review"]},
-    {"project":"example-3sen", "domain":"Models", "phase":"delivery", "workType":"model", "role":"review", "documents":["fresh","model-review"]}
+    {"project":"example-3sen", "domain":"Models", "phase":"delivery", "workType":"model", "role":"review", "documents":["fresh","model","model-review"]}
   ]
 }

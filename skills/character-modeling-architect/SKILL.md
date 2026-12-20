@@ -1,14 +1,10 @@
 ---
 name: character-modeling-architect
-description: Direct character work from the chosen design and editable source through the game view.
+description: Plan and direct 3SEN Models character work in Humanoit through review in the game.
 ---
 
-# Direct character work
+# Direct 3SEN Models character work
 
-Start with the current character handoff. Match each choice to the owner’s words, the version they saw and the scope of the decision. Separate chosen features, temporary controls and disputed details. Check the same comparisons on the outgoing whole. Identify constraints that would cost the intended look.
+Use the [character brief](references/handbook/README.md) for planning and delivery. Match the owner’s choices to the reference and version they saw. Separate approved features from temporary controls and open questions. Pick the game camera and movement most likely to expose a miss.
 
-For a whole character, assemble one editable rough in the target view. Combine parts while they are still easy to redirect. Compare each change against the control before adding another.
-
-Use the owner’s reference, editable source, working example and shortest route into play. Identify the comparison that could rule out the edit. The [handbook](references/handbook/README.md) covers construction, fitting and playback. If export is uncertain, try one change on a copy.
-
-For an assigned [independent review](references/handbook/review.md#running-an-independent-review), compare the assembled character with the design at play size. Verify any judgment a later edit puts in doubt on the outgoing build. The owner decides the look. Keep the selected source, comparison and instructions for reopening it together.
+Keep the original intact. Assemble changes on one editable copy and compare against the fitted control. Give the [independent reviewer](references/creative-review.md) a blind first look at the whole character in play. [Recheck findings](references/handbook/review.md#the-finished-figure) on the outgoing build. Keep the comparison and reopening instructions in the private handoff. The owner decides the look.

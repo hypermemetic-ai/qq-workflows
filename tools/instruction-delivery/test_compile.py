@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import stat
 import subprocess
 import sys
@@ -10,6 +11,7 @@ import unittest
 
 
 HERE = Path(__file__).resolve().parent
+DOCS = HERE.parents[1] / "docs"
 
 
 def select(bundle, project="example-3sen", *, thread=None, binding=None, phase="delivery",
@@ -105,19 +107,77 @@ class Compiler(unittest.TestCase):
         self.assertEqual(select(bundle), ["implement"])
         self.assertEqual(select(bundle, role="architect", phase="planning", work_type="animation"), ["visuals"])
         self.assertEqual(select(bundle, phase="planning", work_type="animation"), ["implement"])
-        self.assertEqual(select(bundle, thread="example-figure", role="architect"), ["models"])
-        self.assertEqual(select(bundle, thread="example-figure", work_type="model"), ["implement", "model"])
-        for work, domain, review in [("animation", "Visuals", "motion-review"),
-                                     ("effects", "Visuals", "effects-review"), ("model", "Models", "model-review")]:
-            self.assertEqual(select(bundle, thread="example-other", binding=domain, role="review", work_type=work),
+        for work, review in [("animation", "motion-review"), ("effects", "effects-review")]:
+            self.assertEqual(select(bundle, thread="example-other", binding="Visuals", role="review", work_type=work),
                              ["review", "fresh", review])
         self.assertEqual(select(bundle, "disabled", binding="Visuals", work_type="effects"), [])
         self.assertEqual(select(bundle, "example-workflows", binding="Visuals", work_type="effects"), ["implement"])
         for role in ("general", "research", "design", "test"):
             self.assertEqual(len(select(bundle, role=role, work_type="animation")), 1)
-        for folder, key in [("animation", "animation"), ("modeling", "model")]:
-            for path in (HERE.parents[1] / "docs" / folder).glob("*.md"):
-                self.assertIn(path.read_text(encoding="utf-8").strip(), bundle["documents"][key])
+        for path in (DOCS / "animation").glob("*.md"):
+            self.assertIn(path.read_text(encoding="utf-8").strip(), bundle["documents"]["animation"])
+
+    def test_models_brief(self):
+        bundle = self.run_cli(manifest=HERE / "example.json")
+        docs = bundle["documents"]
+        brief = (DOCS / "modeling/README.md").read_text(encoding="utf-8").strip()
+        self.assertEqual(docs["model"], brief)
+        guides = re.findall(r"https://github\.com/azakhary/humanoit/blob/([0-9a-f]{40})/(\S+)", brief)
+        self.assertEqual(len({revision for revision, path in guides}), 1)
+        self.assertLessEqual({
+            "AGENTS.md", "skills/humanoit-fitting/SKILL.md", "skills/humanoit-clothing/SKILL.md",
+            "skills/humanoit-clothing/references/materials.md", "docs/editor.md", "docs/companion.md",
+            "docs/browser-and-mcp.md",
+        }, {path for revision, path in guides})
+        for term in ("Humanoit", "docs/development/modeling.md", "v13", "private character handoff",
+                     "both seats", "60 fps", "blind"):
+            self.assertIn(term, brief)
+
+        for phase, role, work, expected in [
+            ("planning", "architect", None, ["models", "model"]),
+            ("delivery", "architect", None, ["models", "model"]),
+            ("delivery", "architect", "model", ["models", "model"]),
+            ("delivery", "implementation", "model", ["implement", "model"]),
+            ("delivery", "review", "model", ["review", "fresh", "model", "model-review"]),
+        ]:
+            for route in [dict(thread="example-figure"), dict(thread="example-other", binding="Models")]:
+                with self.subTest(phase=phase, role=role, work=work, route=route):
+                    ids = select(bundle, phase=phase, role=role, work_type=work, **route)
+                    self.assertEqual(ids, expected)
+                    body = "\n\n".join(docs[key] for key in ids)
+                    self.assertEqual(body.count(brief), 1)
+                    self.assertNotRegex(body, r"(?i)blender|zozo|garment tool|try fuller cuts|the first fitting")
+
+    def test_models_boundaries(self):
+        bundle = self.run_cli(manifest=HERE / "example.json")
+        for role, generic in [("implementation", "implement"), ("review", "review")]:
+            for work in (None, "Model", "animation", "effects"):
+                self.assertEqual(select(bundle, binding="Models", role=role, work_type=work), [generic])
+            self.assertEqual(select(bundle, binding="Models", phase="planning", role=role, work_type="model"),
+                             [generic])
+            self.assertEqual(select(bundle, thread="example-figure", binding="Visuals", role=role,
+                                    work_type="model"), [generic])
+            self.assertEqual(select(bundle, "example-workflows", binding="Models", role=role, work_type="model"),
+                             [generic])
+            self.assertEqual(select(bundle, "disabled", binding="Models", role=role, work_type="model"), [])
+        for phase in ("planning", "delivery"):
+            self.assertEqual(select(bundle, role="architect", phase=phase, work_type="model"), ["visuals"])
+            self.assertEqual(select(bundle, "example-workflows", binding="Models", role="architect", phase=phase), [])
+        for role in ("general", "research", "design", "test"):
+            self.assertEqual(select(bundle, binding="Models", role=role, work_type="model"),
+                             ["delegate" if role == "general" else role])
+
+    def test_game_review_links(self):
+        bundle = self.run_cli(manifest=HERE / "example.json")
+        review = (DOCS / "modeling/review.md").read_text(encoding="utf-8")
+        self.assertIn("docs/modeling/review.md#the-finished-figure", bundle["documents"]["model-review"])
+        intro = review.split("## Older character sources", 1)[0]
+        self.assertIn("## The finished figure\n", intro)
+        self.assertNotRegex(intro, r"(?i)blender|zozo|garment tool|the first fitting|form\.md")
+        for heading in ("The inexpensive handoff", "Does the garment change size?", "Visible skin in motion"):
+            anchor = heading.lower().rstrip("?").replace(" ", "-")
+            self.assertIn("../modeling/review.md#" + anchor, bundle["documents"]["animation"])
+            self.assertIn("# " + heading + "\n", review)
 
     def test_order_and_restore(self):
         self.data["documents"]["more"] = ["b"]
