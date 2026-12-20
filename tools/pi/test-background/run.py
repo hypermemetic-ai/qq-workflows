@@ -216,6 +216,11 @@ def presentation(parent, child, mode):
         expected = ('Recover qq-relay', 'Compare the earlier messaging system with T3 and identify what to reuse.')
     else:
         expected = (('Use the second source.' if compact else 'Trace how Pi labels corrections'),)*2
+    role, = db.execute("""SELECT json_extract(payload_json,'$.lineage.assignment.role')
+        FROM orchestration_v2_projection_threads WHERE thread_id=?""", (child,)).fetchone()
+    if role and role != 'general':
+        assert role == 'implementation'
+        expected = (expected[0], f'Act as the {role} sub-agent for this task.\n\n' + expected[1])
     assert title == task_title and (title,prompt) == (card_title,card_prompt) == expected
     assert messages[0]['text'] == prompt and messages[0]['inputIntent'] == 'turn_start'
     for m in messages:

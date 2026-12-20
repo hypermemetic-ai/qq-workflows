@@ -82,7 +82,7 @@ async function parallel(messages, signal, tools, last, value) {
   const dispatch = (id, constraints = "read-only") => call("execute", {task:`Inspect ${id}`,constraints});
   const jobs = messages.filter(m => m.role === "toolResult" && m.details?.status === "dispatched");
   const manage = (id, action) => call("manage_execution", {
-    request:jobs.find(m => m.details.prompt === `Inspect ${id}`).details.request,action,
+    request:jobs.find(m => m.details.prompt.split("\n\n").at(-1) === `Inspect ${id}`).details.request,action,
     instruction:action === "steer" ? "Check A again." : `Reviewed ${id}`});
   if (value.endsWith("BEGIN-CANARY:parallel")) return [
     ...[..."ABCDE"].map(id => dispatch(id)),dispatch("excess"),dispatch("F", "review"),dispatch("extra", "review")];
@@ -95,7 +95,7 @@ async function parallel(messages, signal, tools, last, value) {
   }
   if (value === "SIDE") return text("Owner answered");
   if (value === "LATER") return dispatch("G");
-  if (last.details?.prompt === "Inspect G") return text("Staggered");
+  if (last.details?.prompt?.split("\n\n").at(-1) === "Inspect G") return text("Staggered");
   if (value.includes("without a verified receipt")) return manage("G", "cancel");
   if (last.details?.status === "cancelled" && jobs.length === 7) return text("Reconciled");
   if (value === "CONTROL") return [manage("A","steer"), manage("C","cancel")];
@@ -140,7 +140,7 @@ async function investigate(messages, signal, tools, last, value, writerFirst) {
   const jobs = messages.filter(m => m.role === "toolResult" && m.details?.status === "dispatched");
   const start = id => call("execute", {task:"Probe " + id, ...(id === "W" ? {} : {constraints:"investigate"})});
   const manage = (id, action) => call("manage_execution", {
-    request:jobs.findLast(m => m.details.prompt === "Probe " + id).details.request, action,
+    request:jobs.findLast(m => m.details.prompt.split("\n\n").at(-1) === "Probe " + id).details.request, action,
     instruction:action === "steer" ? "Check A again." : "Reviewed " + id});
   if (value.includes("BEGIN-CANARY:investigate-")) return writerFirst ? start("W") : [start("A"),start("B")];
   if (value === "OVERLAP") return [...(writerFirst ? [start("A"), start("B")] : [start("W")]), start("W")];
@@ -406,7 +406,7 @@ async function answer(messages, signal) {
   }
   if (value.includes("BEGIN-CANARY:")) {
     const schema = getCurrentTools(messages).find(t => t.name === "execute").parameters;
-    check(Object.keys(schema.properties).sort().join() === "constraints,continues,task" && schema.required.join() === "task");
+    check(Object.keys(schema.properties).sort().join() === "constraints,continues,role,task,workType" && schema.required.join() === "task");
     if (mode === "legacy-parent" || compact === "legacy") return call("execute", legacy);
     if (mode === "repeat") return call("execute", {task:longTask});
     if (mode === "bad-copy") return call("execute", { task: "Don't display this", constraints: "Don't display this" });

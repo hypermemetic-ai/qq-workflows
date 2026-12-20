@@ -182,3 +182,21 @@ Only the lead receives [Pi controls](CONTROLS.md) followed by either
 [Workflows controls](PROFILE.md) or [project controls](PROJECT.md).
 Reopening a session replaces older instruction sections on the request copy.
 It leaves the original journal and existing signed worker snapshots intact.
+
+## Assignment documents
+
+The existing `pi-architect` route supports full-access native T3 sessions on infer1, using the pinned Pi 1.10.0 Astra Responses route. This includes Workflows, dedicated seats and eligible shared project seats. Windows supports discovery probes only. A Pi Workflows provider selection is distinct from a Workflows pilot binding. T3 controls pilot eligibility and delivery. Restricted inspections outside the signed execution route and private issue reports do not participate.
+
+The [extension](instructions.ts) reads [the same private bundle](../instruction-delivery/README.md) from the local T3 home for each foreground request. It checks the active Pi journal, project, role and native domain. A worker also needs its claimed, signed grant. Only the matching role sees the selected documents. Leads see available method names. The extension suppresses exact bodies already present in developer messages. It ignores quoted user text and tool results for that check.
+
+Pi applies forced prompts after its normal context hooks. The extension therefore edits only the outgoing developer message before the audio and shared-prefix hooks. The request copy gets current documents again after a cut or reopen. Document bodies remain outside task openings, journals, shared prefixes, worker snapshots and summary inputs. A model can still quote what it saw. The private bundle must be a regular file owned by the user with no group or other access, symbolic links or additional hard links. Investigation shells mask the file. Full-access tools retain the user's filesystem access.
+
+Enrollment replaces the older registered project passages on the request, including when no rule matches. Include required decisions and safeguards in the private mapping before activation. The launcher still validates and pins the original project registration, source anchors, methods and shared controls. Reconcile changed pins before a switch. Missing or unusable local input leaves the existing profile in place. Do not remove the registered sources while those consumers remain. After landing, let existing Pi processes drain and reopen the same journals to load the extension. Recompiling the mapping takes effect on subsequent requests.
+
+Run these offline checks from the repository root. They use the installed SDK with disposable homes and scripted responses.
+
+```sh
+~/.local/bin/qq-job -- bash tools/pi/test-execution.sh offline
+~/.local/bin/qq-job -- bash tools/pi/test-execution.sh programme
+~/.local/bin/qq-job -- python3 -IB tools/pi/test-worktree.py
+```

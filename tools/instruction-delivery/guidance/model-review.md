@@ -1,0 +1,1 @@
+Use “The finished figure” in the Workflows guide docs/modeling/review.md. Compare the visible figure with the selected design at game size. Identify the angle, pose or movement that exposes each concern.

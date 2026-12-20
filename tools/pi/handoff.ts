@@ -51,7 +51,9 @@ export const topicRepository = sharedSeat && projectName && process.env.QQ_PI_PR
 type ProjectBase = { base: string; authorization: string; topic?: {repository:string; from:string; untracked:string} };
 export type Snapshot = Pick<ReturnType<typeof project>, "history"> &
   ReturnType<typeof route> & {
-    refs: ReturnType<typeof project>["refs"] & { continues?: string; projectPin?: string };
+    refs: ReturnType<typeof project>["refs"] & {
+      continues?: string; projectPin?: string; role?: string; workType?: string;
+    };
     thread: string;
     request: string;
     inbox?: Inbox;
@@ -380,6 +382,8 @@ export function projection(grant: Grant, notification?: string) {
         task.providerInstanceId === instance &&
         task.model === model &&
         task.prompt === grant.prompt &&
+        (!grant.role || [task.assignment, child.lineage.assignment].every(a =>
+          a?.role === grant.role && a.workType === grant.workType)) &&
         child.lineage?.parentThreadId === grant.thread &&
         child.lineage.relationshipToParent === "subagent" &&
         child.forkedFrom?.nodeId === task.id &&

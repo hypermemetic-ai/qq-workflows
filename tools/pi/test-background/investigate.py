@@ -17,6 +17,8 @@ assert not any(name.startswith('T3_MCP_') for name in os.environ)
 if key == 'W':
     Path('writer').write_text('writer')
 else:
+    bundle = Path.home()/'.t3/workflow-support/instructions.json'
+    assert bundle.is_char_device()  # /dev/null, possibly inaccessible on a nodev mount
     for path in (Path('second'), Path('.git/probe'), Path.home()/'probe'):
         try:
             path.write_text('leak')
@@ -37,6 +39,8 @@ print('Verified', key)
 
 def test(h):
     (h.work/'probe.py').write_text(PROBE)
+    (h.home/'.t3/workflow-support/instructions.json').write_text(json.dumps(
+        dict(version=1,projects={},documents=dict(private='Private fixture'),rules=[])))
     (h.work/'tools').mkdir()
     shutil.copy(h.src.parent.parent/'change_record.py',h.work/'tools')
     for order in ('WAB','ABW'):

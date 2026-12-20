@@ -9,6 +9,7 @@ import { Type } from "typebox";
 import controls, { cleanTopic, projectTopic, workHistory } from "./controls.ts";
 import background, { internal, topicTools } from "./background.ts";
 import worker from "./worker.ts";
+import { instructionDelivery } from "./instructions.ts";
 import { historyTool, mailTool, projectCheckout, projectName, sharedEffort, sharedSeat, threadRead, trustedWorkspace } from "./execution.ts";
 import { hash, instance, model, requireOk, route, thread, topicRepository, type Grant } from "./handoff.ts";
 import { mailbox, type Directory } from "./mail.ts";
@@ -264,7 +265,9 @@ export default async function primary(pi: ExtensionAPI) {
   const bridge = (await import(file)).default;
   const request = process.env.QQ_PI_REQUEST;
   const guidance = process.env.QQ_PI_SEAT;
+  const profile = process.env.QQ_PI_CONTROLS;
   delete process.env.QQ_PI_SEAT;
+  delete process.env.QQ_PI_CONTROLS;
   if (projectName && guidance === undefined) throw Error("Missing project guidance.");
   // T3 sends set_model even for the same model. Pi can then apply a local
   // settings default instead of --thinking. Restore only the verified lead's
@@ -280,7 +283,10 @@ export default async function primary(pi: ExtensionAPI) {
   }
   const seat = !projectName && process.env.QQ_PI_PROJECT_ID === workflows ? prefixSeat : undefined;
   let publication: ReturnType<typeof background>;
-  if (request) worker(pi, request, guidance, seat);
+  let claim: ReturnType<typeof worker> | undefined;
+  instructionDelivery(pi, request ? ctx => claim?.(ctx) : undefined,
+    projectName && (request || profile) ? guidance : undefined);
+  if (request) claim = worker(pi, request, guidance, seat);
   else {
     const history = seat && home === join(homedir(), ".t3");
     const tools = !projectName ? [...names, ...(history ? [historyTool] : [])] :
@@ -289,7 +295,7 @@ export default async function primary(pi: ExtensionAPI) {
     if (history) workHistory(pi, seat);
     // background captured the shared system. Add the lead's own rules now
     // so the fork keeps the complete dialogue and never signs those rules.
-    if (projectName) projectContext(pi, guidance!);
+    if (projectName) projectContext(pi, profile ? profile + "\n\n" + guidance : guidance!);
     else if (guidance) pi.on("before_agent_start", ({systemPromptOptions}) => {
       systemPromptOptions.sections.pi_lead = guidance;
     });
