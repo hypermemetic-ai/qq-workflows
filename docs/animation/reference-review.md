@@ -4,7 +4,7 @@
 
 Start with the agreed action, fixed choices and the exchange that could overturn the plan. [Trace the drawing](#which-drawing-is-this). For each comparison check that the relevant start, action and result are actually visible. If a cut hides the push off, the landing can still guide a pose. Leave support and timing across the cut open. For a question about different defenders, [vary the defender and keep the blow](#establish-the-motion).
 
-Settle [Rule 6](rules.md) with Logic. [Run `card.py first-play`](#where-does-the-reach-come-from). Check clear miss travel against the ruling. [Match weight and footwork](#check-the-return) on the same hip and foot marks. For a new move or redraw follow [Pose to pose](#pose-to-pose).
+Check the outcome timings against [Rule 6](rules.md). [Run `card.py first-play`](#where-does-the-reach-come-from). Check clear miss travel against the ruling. [Match weight and footwork](#check-the-return) on the same hip and foot marks. For a new move or redraw follow [Pose to pose](#pose-to-pose).
 
 ## Replay
 
@@ -22,7 +22,7 @@ At 1× check [effect before trail](#what-registers-at-contact) and audio. [Map c
 
 ## The finished exchange
 
-Give the exact take [one fresh look](../creative-review.md) against the intent, reference and chosen poses. Watch both fighters together at play size first. Does the action read at speed, including who takes the load and who can move next? Compare hit and guard from approach. Follow both fighters’ footing, posture and clothing through links and recovery. Point to what, if anything, merits changing. Name the viewing method. [Frames alone](#frames-only) leave pace open.
+In an assigned [independent review](../creative-review.md), compare the exact take with the intent, reference and chosen poses. Watch both fighters together at play size first. Does the action read at speed, including who takes the load and who can move next? Compare hit and guard from approach. Follow both fighters’ footing, posture and clothing through links and recovery. Point to what, if anything, merits changing. Name the viewing method. [Frames alone](#frames-only) leave pace open.
 
 ## Which drawing is this?
 
@@ -32,7 +32,7 @@ When a move comes up in the owner’s order, identify the take that supplies the
 
 For an inherited pre-6.3 drawing, start again from the chosen reference. Keep the approved decisions, test inputs and old take for comparison. If the owner wants to choose between references, show those performances together before drawing. Label any old take used to diagnose a problem.
 
-Separate the gameplay decision from what the drawing can do. For example, keep the agreed first free tick. On the new motion, measure where the foot is on that tick, follow it through the plant and try the first reply in both seats. A previous clearance measurement belongs to the take that produced it. If the new motion conflicts with the rule, show Logic the replay and the cost of changing either.
+Separate the gameplay decision from what the drawing can do. For example, keep the agreed first free tick. On the new motion, measure where the foot is on that tick, follow it through the plant and try the first reply in both seats. A previous clearance measurement belongs to the take that produced it. If the new motion conflicts with the rule, use the replay to show the cost of changing either.
 
 ## Reaction windows
 
@@ -44,31 +44,31 @@ Keep the gross comparison. Model delay only with matching endpoints, such as but
 
 ## Pose to pose
 
-For a new move or redraw, narrow the decisions at each pass while keeping the whole exchange in view. Visuals keeps one artist on both fighters from entry through the next playable action. Run independent, authorized moves in parallel. Keep the owner’s order for decisions. Keep a shared approach together until an input, contact or other event can change it.
+For a new move or redraw, narrow the decisions at each pass while keeping the whole exchange in view. One artist poses both fighters from entry through the next playable action. Keep the owner’s order for decisions. Keep a shared approach together until an input, contact or other event can change it.
 
 ### 1. Set the timed keys with the owner
 
-Logic and Visuals agree what the player should see, what beats what and why. Logic marks the fixed and provisional numbers on the same clock. Include starting range, travel, reach, contact, each fighter’s first free input and the exchanges that would disprove the idea. Use the existing beat sheet and move notes.
+Describe what the player should see, what beats what and why. Mark fixed and provisional numbers on the same clock. Include starting range, travel, reach, contact, each fighter’s first free input and the exchanges that would disprove the idea. Use the existing beat sheet and move notes.
 
-Visuals poses both fighters from the actual entry. Pick the moments that describe the action, including changes of support, load, release and readiness. Show the owner a stepped sequence at game timing and readable stills in the play camera. Show requested alternatives together, keeping other choices fixed. Ask about the consequential choice with a recommendation and its cost. Wait for the owner’s choice on these keys before developing the connections. Approval settles the intended poses. The owner still judges the finished move in play.
+Pose both fighters from the actual entry. Pick the moments that describe the action, including changes of support, load, release and readiness. Show the owner a stepped sequence at game timing and readable stills in the play camera. Show requested alternatives together, keeping other choices fixed. Use the owner's chosen keys for the breakdowns. This choice settles the intended poses. The owner still judges the finished move in play.
 
 ### 2. Work out the connections
 
-Turn the keys into one rough performance. Draw the breakdowns that explain the path between poses. Which foot carries the weight? What drives, resists, follows and stops? Space the poses to show the acceleration and release. Play both fighters together at 1× from each side. Can you see the intended force, rhythm and balance through recovery? Check the first legal interruptions, stops and continuations with Logic. Try the original counterexample again on the changed movement.
+Turn the keys into one rough performance. Draw the breakdowns that explain the path between poses. Which foot carries the weight? What drives, resists, follows and stops? Space the poses to show the acceleration and release. Play both fighters together at 1× from each side. Can you see the intended force, rhythm and balance through recovery? Check the first legal interruptions, stops and continuations against the rules. Try the original counterexample again on the changed movement.
 
 For example, a palm touching a sleeve could be a tap or a sustained push. Show the approach, where the forearm takes the load, how the receiver yields and when the striker can let go. What carries each body into its next action? Compare a stop after the first blow with the continuation from the same start. The next input can’t explain an earlier movement.
 
-Fix weak connections here. If a connection would break a chosen pose or rule, show the affected passage and the cost of each remedy to the lead. Reopen only the conflicting decision with its maker. Keep independent work moving. A stepped sequence alone leaves pace open. Use the [frames-only procedure](#frames-only) if necessary and say what still needs judging at speed.
+Fix weak connections here. If a connection would break a chosen pose or rule, isolate the affected passage and compare the cost of each remedy. A stepped sequence alone leaves pace open. Use the [frames-only procedure](#frames-only) if necessary and say what still needs judging at speed.
 
 ### 3. Finish and verify
 
-Preserve the working rough. Refine arcs, anatomy, spacing, weight, clothing and contact. Watch both bodies through each handoff. Compare the played result with the keys and rough, then check the full move under the [animation rules](rules.md) and give one fresh reviewer the finished take. A preview settles only the question shown.
+Preserve the working rough. Refine arcs, anatomy, spacing, weight, clothing and contact. Watch both bodies through each handoff. Compare the played result with the keys and rough, then check the full move under the [animation rules](rules.md).
 
-**On resuming or correcting work**, carry the chosen keys, current rough or take, exact input and next unresolved test in the move notes and brief. Reuse the same artist when available. A replacement continues from those artifacts. A local repair starts at the affected pass. Keep accepted work and recheck what depends on the edit. A measurement, reference request or unchanged replay can proceed directly.
+Keep the chosen keys, rough or take, exact input and unresolved tests in the move notes. A local repair starts at the affected pass. Keep accepted work and recheck what depends on the edit.
 
 ## Establish the motion
 
-What should the comparison settle? If the owner wants to see it, share the matched plays before choosing a pose. Give the reviewer the same comparison. Keep any cases still missing in the brief.
+What should the comparison settle? If the owner wants to see it, share the matched plays before choosing a pose. For an assigned review, use the same comparison and identify missing cases.
 
 For example, two views of one defender can reveal which wrist crosses. To see whether other fighters cross their wrists, line up different defenders taking the same blow. Show the starting guards, contact and recovery together. Which movements recur despite the different starts? Check each requested height separately. A mid alone leaves the high and low open.
 
@@ -78,7 +78,7 @@ For Ju’s blocks, finish reaching into cover by first touch. The force can move
 
 At each height and from both sides, put the outgoing exchange beside both native defenders. Step from the last open pose through touch and each of the next four displayed pictures, then through the hold and gradual release. Follow the wrists and elbows relative to the face and trunk, or the leg on a low. Where do they finish finding cover? Try the opposite side and effects off for an obscured catch. Overlapping sleeves alone cannot establish a wrist crossing. Return to 1× with the usual effects to judge the snap and weight.
 
-When setting the goal, distinguish a request to study guards from a request to apply the findings. For the latter, carry every requested height into the playable comparison. If the first revision tackles only mid, keep high and low open. For each, say what changed in play or why the original already works. With only ordered pictures, report the sequence and leave the impression at speed open.
+Compare each requested guard height in play. A successful mid guard leaves high and low untested. With only ordered pictures, report the sequence and leave the impression at speed open.
 
 Use the actual performance, including the entry and the return. Match the recorded side and identify both actors through turns and overlaps. Check facing with the project’s beat sheet and played rows. A reverse angle of a different action cannot resolve an obscured limb. A floor mark can distinguish a tracking camera from a sliding foot.
 
@@ -129,9 +129,9 @@ At the first playable strike, run `card.py first-play MOVE --action ACTION --hit
 
 The command flags a [Rule 6](rules.md) timing mismatch with exit 3. Hit and block should release the attacker together. A miss can add up to ten ticks. Exit 2 means the comparison is incomplete. Exit 0 covers only that timing estimate. The full diagnostic card still reports whether it collected usable evidence.
 
-Try fresh inputs on the last locked and first free ticks and watch the immediate follow-up. A private trial can isolate a conflict. Keep a confirmed conflict out of review until fixed or the owner grants a specific exception. Equal durations alone cannot tell you whether the drawing or the transition works.
+Try fresh inputs on the last locked and first free ticks and watch the immediate follow-up. A private trial can isolate a conflict. A confirmed conflict needs a fix or a specific exception from the owner. Equal durations alone cannot tell you whether the drawing or the transition works.
 
-Before drawing, match the dated decision to the fighter and outcome it covers. A ruling on whether the defender can step clear says nothing about where the attacker finishes a miss. Compare the loaded rule and what the test expects with the played positions in both seats. If they disagree, send Logic the ruling, test and replay. Keep the conflict in the move notes until they agree. Preserve the original failure and check any other behaviour the test protected.
+Before drawing, match the dated decision to the fighter and outcome it covers. A ruling on whether the defender can step clear says nothing about where the attacker finishes a miss. Compare the loaded rule and what the test expects with the played positions in both seats. When they disagree, keep the ruling, test and replay together in the move notes until they agree. Preserve the original failure and check any other behaviour the test protected.
 
 How much ground should this blow cover? Check which values are provisional in the rules the player loads. An eased step makes up the distance between the strike’s standing reach against guard and its declared reach. A drawn step supplies its own travel.
 
@@ -144,7 +144,7 @@ Compare neighbouring moves with the matching simulation’s `rules_json` reader.
    ((.value.travel | add // 0) / 10), (.value.travel | length), .value.first_active] | @tsv'
 ```
 
-Check actual ground travel in play. In a string, stop after the preceding blow, then continue from the same opening. Measure what the next blow adds on an unobstructed miss in both seats. If the step changes the character of the move, show Logic where the tradeoff starts. Vary only the disputed rule and try spacings on either side of the last contact. Which follow-ups still reach?
+Check actual ground travel in play. In a string, stop after the preceding blow, then continue from the same opening. Measure what the next blow adds on an unobstructed miss in both seats. If the step changes the character of the move, locate where the tradeoff starts. Vary only the disputed rule and try spacings on either side of the last contact. Which follow-ups still reach?
 
 Two punches can put the fist in the same place on the same beat. Scrub both seats from the step through withdrawal. At the widest step, how do the knee and hips take the weight? At delivery, how much comes from the body travelling, the shoulder coming round and the arm opening?
 
@@ -154,7 +154,7 @@ For a single jab, the replay card locates the widest step and the largest later 
 
 ### Where does the blow land?
 
-On each side, vary only the spacing to find the farthest connection and nearest miss. Confirm the outcomes in play. With effects off, follow both through separation. Does the miss clear the body and clothing? Does the same swing still reach on contact? Take a conflict to Logic with both replays before changing the drawing to suit the ruling.
+On each side, vary only the spacing to find the farthest connection and nearest miss. Confirm the outcomes in play. With effects off, follow both through separation. Does the miss clear the body and clothing? Does the same swing still reach on contact? Use both replays to check a conflict with the ruling before changing the drawing.
 
 Check the surface the player draws. Record the fit, active material and face indices with the result. Reject a mismatched selection before measuring. The same mesh file can contain retired toes. Follow the draw indices to the vertices instead of taking the first vertices in the file. Check exposed skin and clothing separately.
 
@@ -170,7 +170,7 @@ To isolate a correction, replay the same drawing, inputs and spacing with it off
 
 ### Between blows
 
-When reach or timing changes, run the affected design tests unchanged on the simulation and rules used for the take. If a clock check stops a test early, keep the failure and replay the promised response separately. For example, try stepping back and backdashing on the first free tick after the second blow hits or is blocked. Confirm each action actually started on that tick and check the outcome on both seats. Resolve conflicts with Logic before review.
+When reach or timing changes, run the affected design tests unchanged on the simulation and rules used for the take. If a clock check stops a test early, keep the failure and replay the promised response separately. For example, try stepping back and backdashing on the first free tick after the second blow hits or is blocked. Confirm each action actually started on that tick and check the outcome on both seats. Check conflicts against the dated ruling.
 
 Compare stopping with continuing. A detour through guard can make the next blow feel late despite identical contact times. When the opening changes, which blow can score first? Pair the promised continuation with the nearest case that rules it out. Check both seats actually ran.
 
@@ -206,7 +206,7 @@ Watch the flagged moment in play. Does the planted foot hold until it gives up t
 
 ### What registers at contact?
 
-For a hit, counter or block effect, play each choice in the outgoing match view at normal size and speed. Before pointing out the cue or asking for a preference, ask what caught the eye and when. Could the viewer pick out the contact itself, only the trail, or neither? Can they still follow the fighters?
+For a hit, counter or block effect, play each choice in the outgoing match view at normal size and speed. In a blind comparison, ask what caught the eye and when before pointing out the cue. Could the viewer pick out the contact itself, only the trail, or neither? Can they still follow the fighters?
 
 If visibility is uncertain, step through every displayed picture around contact beside a similar reference. Mark how long the defining flash, stroke or spray stands out in each, separately from its fading debris. Count holds in elapsed time and skip ticks the player never shows. A sampled grid can land on the brightest instant or miss the entire flash.
 
@@ -226,7 +226,7 @@ Would the regression test catch the original fault in that outcome without rulin
 
 ### Changing model or stance
 
-Before capture, pin the current [handoff](../modeling/review.md#the-inexpensive-handoff) for this action. A newer direct handoff can precede the shared link. Check that it includes the motion corrections in use. Keep the working pair intact while Models resolves a missing correction. Record the version and any deliberate override with the replay.
+Before capture, pin the current [handoff](../modeling/review.md#the-inexpensive-handoff) for this action. A newer direct handoff can precede the shared link. Check that it includes the motion corrections in use. Keep the working pair intact when a correction is missing. Record the version and any deliberate override with the replay.
 
 For a v13 moving kit, run [preview_source.py](../../tools/preview_source.py) with the actual player, `--dev` directory and current integrated `gold_hud.wgsl`. Supply the exact mesh directory, land file and movement substitution planned for the capture. Before sharing, check the latest applicable handoff again and compare the raw clips used in the outgoing cut with the saved plan.
 
@@ -235,7 +235,7 @@ python3 -I tools/preview_source.py "$kit" "$player" "$dev" "$hud" --light day --
 python3 -I tools/preview_source.py "$kit" "$player" "$dev" "$hud" --light day --clip "$raw"
 ```
 
-Keep both outputs. The second command reads the sibling player log. It needs absolute paths and the original files unchanged. Exit 2 means missing or ambiguous evidence. Exit 3 identifies differences. A shoulder trial can change only the substitution. Trace differences before reusing a take. Refresh outdated inputs for a current view and label older controls. Send Models any remaining fit fault with the exact pair and unmasked frame.
+Keep both outputs. The second command reads the sibling player log. It needs absolute paths and the original files unchanged. Exit 2 means missing or ambiguous evidence. Exit 3 identifies differences. A shoulder trial can change only the substitution. Trace differences before reusing a take. Refresh outdated inputs for a current view and label older controls. Isolate any remaining fit fault with the exact pair and unmasked frame.
 
 When reproducing an approved reaction, add `--match "$chosen"` to the clip check. Use the original capture’s `.command` file for the same replay and seat. A matching outfit can still play an older block. Keep the new recording’s `.command` beside its movie and log. Each receipt needs the actual argument list (`cmd`), effective `JU_` and `THREE_SEN_` settings (`env`) and SHA-256 digests by absolute path (`sha`) for player, replay, guard, rules, mesh, light and motion. Capture these at launch. Omitted switches on both sides are invisible to the check.
 
@@ -243,7 +243,7 @@ Exit 0 establishes agreement on the checked files and the presence of the HUD sh
 
 Using a separate movement probe? Check the player build, switches and mesh each process actually loaded. Match actor and tick in the recorded pose and probe rows. Compare the affected joints through the move in both seats. If they disagree, fix the pairing before judging the move. A probe using the default body once put the knee 45 mm from its recorded position.
 
-If a fitted garment changes shape, follow the [same cloth through the action and back](../modeling/review.md#does-the-garment-change-size). Visuals checks when the movement correction engages and releases. Models checks the cut, binding and clearance. Compare the same poses with the correction isolated before assigning the repair. Keep both checks on the combined take.
+If a fitted garment changes shape, follow the [same cloth through the action and back](../modeling/review.md#does-the-garment-change-size). Visuals checks when the movement correction engages and releases. Models checks the cut, binding and clearance. Compare the same poses with the correction isolated. Keep both checks on the combined take.
 
 Which parts of the old stance did the move borrow? Compare the two guards and find where the changed joints still follow the old keys. Include both fighters and shared reactions. Check the landing and the fold. The final key can be right while a hand folds to the old guard and reaches out again.
 
@@ -321,12 +321,12 @@ Hold on to the owner’s words and compare the disputed passage in context. A ha
 
 For a suspected jolt, use the played rows to locate the instant. Separate travel over the floor from motion relative to the pelvis. Compare direction and distance at the same scale and elapsed time against readable footage. Both a strike and its reaction can be genuinely abrupt. A speed flag alone cannot distinguish either from a pop.
 
-When a clothing report points to a joint, [compare its travel against its parent](../modeling/review.md#visible-skin-in-motion) on the original and fitted fighters. Use the same replay through the whole move, including throws. Return the paired ticks to Models.
+When a clothing report points to a joint, [compare its travel against its parent](../modeling/review.md#visible-skin-in-motion) on the original and fitted fighters. Use the same replay through the whole move, including throws. Keep the paired ticks with the fit comparison.
 
 For a snap into guard, follow the uninterrupted replay into idle. Compare when each fighter looks ready, when control returns and when the drawing changes. A cut on the first legal input answers the separate question of interruptibility. The [rule card](rules.md#the-rule-card) can locate these frames.
 
 ## Decide what to show
 
-Give the reviewer the whole exchange. An unchanged part can still break it. Ask what the next player will see before explaining the change. The lead checks the original complaint again on the outgoing cut.
+For an assigned review, show the whole exchange and ask what the next player will see before explaining the change. An unchanged part can still break it. Check the original complaint again on the outgoing cut.
 
-Use [one fresh look](../creative-review.md) on finished work. Keep the playable comparison on the owner’s page. Give each take room to finish and label anything borrowed, unfinished or missing. For restricted assets use an approved local view or a permitted stand-in checked for the same motion, timing and framing. Keep project release checks tied to the actual build and replay. A requested existing clip needs only its identity and known state.
+Give each take room to finish and label anything borrowed, unfinished or missing. For restricted assets use an approved local view or a permitted stand-in checked for the same motion, timing and framing. Keep project release checks tied to the actual build and replay.
