@@ -1,22 +1,8 @@
 # Review in the game
 
-## The first fitting
-
-Start with the character, chosen parts and pose that tests the design. [Draft for the wearer](form.md#before-fitting-a-sewn-garment) and [tailor](form.md#fitting-at-the-baste). Match cut, [raw drape](blender-tools.md#what-shapes-the-fold) and worn pose. Trace edits, folds, [both edges](#judging-the-assembled-outfit), [chosen parts, belt and seams](#chosen-parts-belt-and-seams). Check limbs in cuffs. Fix the first loss. Check whether to change the pose, refit or reattach.
-
-## Testing in play
-
-[Pin fit and motion](#the-inexpensive-handoff). Match player and flags. Scan both bodies. Tag inner cloth. [Trace skin by bone and motion](#visible-skin-in-motion). [Track cloth and skin through return](#does-the-garment-change-size). [Compare poses](#comparing-a-fitting) to the last shown and reviewed. Stiff? Check breath and return.
-
-## Showing a choice
-
-Reuse packs. Verify shaders. [Batch finished trials](blender-tools.md#saving-finished-trial-packs). Show [layers](#flat-cloth) close and as sent, losses, limits, [time and pixels](#checking-a-rendering-change).
-
-For a fighter choice [run `fit_check.py game`](#checking-a-fighter-before-a-choice). Test T480 at 60 fps for a full match. Check stage and fit on screen.
-
 ## The finished figure
 
-For an assigned [independent review](../creative-review.md), see the dressed figure at play size before looking closely. Compare the exact version to the intended character, chosen parts and reference. Does it keep its proportions, weight and freedom to move from both seats? Point to what, if anything, merits changing. Name the view and how you watched. [Check disputed details and later edits](#running-an-independent-review) against that version.
+Use the [3SEN Models character brief](README.md#review-in-the-game). For an assigned [independent review](../creative-review.md), watch the whole dressed figure at play size and speed before reading the diagnosis or edit history. Compare the exact version to the intended character, chosen parts and reference. Does it keep its proportions, weight and freedom to move from both seats? Point to what, if anything, merits changing. Name the view and how you watched. [Check disputed details and later edits](#running-an-independent-review) against that version.
 
 ## Seeing the delivered character
 
@@ -76,6 +62,24 @@ Keep the framing and light fixed. If the pose changes, compare the underlying fi
 Carry a known miss into the final comparison with the strongest earlier version and the design. After a knee repair, follow both edges of each leg from hip to hem and the opening between them in the requested lights. Where does the cloth still bow out? An improved fold elsewhere can leave the disputed feature unchanged. Use measurements to locate the difference and judge it on the dressed figure.
 
 The review covers the version seen. For edits that could change a finding, compare the two versions with the design and the earlier finding. Start with the outgoing whole at match size, then the affected detail. After a sleeve recut, can you still read the hand from the far side? Record which build the reader saw, what held up against earlier work and what still falls short.
+
+## Older character sources
+
+For existing sources, keep the original method available alongside the editable file. See [face and materials](face.md), [groom, body and clothing](form.md) and [tools and examples](blender-tools.md).
+
+### The first fitting
+
+Start with the character, chosen parts and pose that tests the design. [Draft for the wearer](form.md#before-fitting-a-sewn-garment) and [tailor](form.md#fitting-at-the-baste). Match cut, [raw drape](blender-tools.md#what-shapes-the-fold) and worn pose. Trace edits, folds, [both edges](#judging-the-assembled-outfit), [chosen parts, belt and seams](#chosen-parts-belt-and-seams). Check limbs in cuffs. Fix the first loss. Check whether to change the pose, refit or reattach.
+
+### Testing in play
+
+[Pin fit and motion](#the-inexpensive-handoff). Match player and flags. Scan both bodies. Tag inner cloth. [Trace skin by bone and motion](#visible-skin-in-motion). [Track cloth and skin through return](#does-the-garment-change-size). [Compare poses](#comparing-a-fitting) to the last shown and reviewed. Stiff? Check breath and return.
+
+### Showing a choice
+
+Reuse packs. Verify shaders. [Batch finished trials](blender-tools.md#saving-finished-trial-packs). Show [layers](#flat-cloth) close and as sent, losses, limits, [time and pixels](#checking-a-rendering-change).
+
+For a fighter choice [run `fit_check.py game`](#checking-a-fighter-before-a-choice). Test T480 at 60 fps for a full match. Check stage and fit on screen.
 
 ## Chosen parts, belt and seams
 

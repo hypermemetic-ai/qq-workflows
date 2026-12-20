@@ -8,8 +8,9 @@ Shared working methods and the tools that support them.
 | Test a workflow change or inspect an older recorded commit | [Design and execution](docs/execution.md) |
 | Draw, compare or revise a movement in the game | [Animation](docs/animation/README.md) |
 | Extract a foreground, vectorize an image, stitch photos or audition generated sound | [Media toolkit](tools/local-ai/README.md) |
-| Direct a 3D character modeling round as the parent architect | [Character modeling architect skill](skills/character-modeling-architect/SKILL.md) |
-| Build or review a character, garment or material | [Character modeling](docs/modeling/README.md) |
+| Plan or direct a 3SEN Models assignment | [Character modeling architect skill](skills/character-modeling-architect/SKILL.md) |
+| Build or review a 3SEN character in Humanoit | [Character brief](docs/modeling/README.md) |
+| Maintain an older character source | [Tools and fitting lessons](docs/modeling/review.md#older-character-sources) |
 | Migrate an existing Claude profile or maintain standalone hooks | [T3 migration and helpers](docs/t3-openspec.md) |
 | Inspect a large batch of evidence inside Codex | [Temporary inspection](docs/inspection.md) |
 | Evaluate an instruction change or a model transition | [Workflow evaluation](skills/t3-openspec-architect/references/workflow-evaluation.md) |

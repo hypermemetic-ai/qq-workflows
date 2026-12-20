@@ -1,1 +1,1 @@
-Judge the character in the game camera, from both seats and in motion. Preserve the selected shape, expression and fit through the poses that put the design under pressure.
+Plan the comparison before assigning the edit. Separate the owner’s decisions from temporary controls. Name the game view and movement that would expose a miss, and arrange an independent blind first viewing.
