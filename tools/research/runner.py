@@ -42,6 +42,10 @@ LIMIT = 2048 << 20
 MAX_FILES = 50000
 MAX_KEPT = 256
 KEPT_LIMIT = 2048 << 20
+PACKAGE_LIMIT = 16 << 30
+PACKAGE_FILES = 100000
+# Include filesystem block rounding, directories and inode overhead.
+PACKAGE_MIB = (PACKAGE_LIMIT >> 20) + 1024
 TAIL = 32768
 ACTIVE = ("queued", "running")
 DATA = set("""blend blend1 glb gltf bin fbx obj mtl stl ply dae usd usdz usda usdc
@@ -352,7 +356,8 @@ def keep_file(space, fd, name, size):
 def access_file(space, request):
     keep = request["action"] == "keep"
     raw = request["path"]
-    mount = "downloads" if not keep and Path(raw).is_relative_to("/downloads") else "work"
+    mount = next((name for name in ("downloads", "packages")
+                  if not keep and Path(raw).is_relative_to("/" + name)), "work")
     path = relative(raw, "/" + mount, hidden=True)
     with opened(space / mount, path) as fd:
         s = os.fstat(fd)
@@ -442,12 +447,17 @@ def gpu_grant():
     return live
 
 
-def sandbox(space, gpu, filter_fd):
+def sandbox(space, gpu, filter_fd, archive_fd=None):
     args = ["/usr/bin/bwrap", "--unshare-user", "--unshare-all", "--disable-userns",
             "--new-session", "--die-with-parent", "--cap-drop", "ALL", "--clearenv",
             "--hostname", "research", "--seccomp", str(filter_fd), "--proc", "/proc",
             "--dev", "/dev", "--size", str(LIMIT), "--tmpfs", "/work",
-            "--ro-bind", str(space / "downloads"), "/downloads", "--symlink", "work", "/tmp"]
+            "--symlink", "work", "/tmp"]
+    if archive_fd is None:
+        for name in ("downloads", "packages"):
+            args.extend(["--ro-bind", str(space / name), "/" + name])
+    else:
+        args.extend(["--ro-bind-fd", str(archive_fd), "/archive"])
     env = {"HOME": "/work", "PATH": "/usr/bin:/bin", "LANG": "C.UTF-8",
            "TMPDIR": "/work", "PIP_NO_INDEX": "1",
            "CARGO_BUILD_JOBS": str(len(os.sched_getaffinity(0)))}
@@ -488,10 +498,10 @@ def sandbox(space, gpu, filter_fd):
     for key, value in env.items():
         args.extend(["--setenv", key, value])
     return args + ["--remount-ro", "/", "--chdir", "/work", "--",
-                   "/usr/bin/python3", "-ISB", "-c", BOOTSTRAP]
+                   "/usr/bin/python3", "-ISB", "-c", BOOTSTRAP if archive_fd is None else DECODER]
 
 
-def allocation(managed):
+def allocation(managed, *, unpack=False):
     scope = Path("/sys/fs/cgroup" + Path("/proc/self/cgroup").read_text().strip().removeprefix("0::"))
     job = os.getenv("QQ_JOB_ID", "")
     require(JOB.fullmatch(job) and os.getenv("QQ_JOB_TMP") == f"/scratch/qq-job-1000/{job}"
@@ -499,6 +509,10 @@ def allocation(managed):
             re.fullmatch(r"slot-(?:slot|light)\d+-\d+-\d+\.scope|qq-job-[a-f0-9]{32}\.scope", scope.name)
             and (scope / "memory.max").read_text().strip().isdecimal(),
             "Missing protected job allocation")
+    if unpack:
+        record = read(HOME / ".local/state/qq-job-storage/active" / (job + ".json"))
+        require(record["unit"] == scope.name and record["status"] == "running"
+                and record["home_mib"] >= PACKAGE_MIB, "Missing package storage reservation")
     tasks = scope / "pids.max"
     cap = tasks.read_text().strip()
     if not managed and (cap == "max" or int(cap) > 256):
@@ -506,8 +520,207 @@ def allocation(managed):
         cap = tasks.read_text().strip()
     require(cap.isdecimal() and int(cap) <= 512, "Missing task limit")
     for key, value in ((resource.RLIMIT_CORE, 0), (resource.RLIMIT_NOFILE, 1024),
-                       (resource.RLIMIT_FSIZE, LIMIT)):
+                       (resource.RLIMIT_FSIZE, PACKAGE_LIMIT if unpack else LIMIT)):
         resource.setrlimit(key, (value, value))
+
+
+# Only the isolated interpreter imports archive codecs. It sees one read-only
+# file, no project, other downloads, packages, job controls or writable disk.
+DECODER = r"""
+import json, resource, shutil, stat, sys, tarfile, zipfile
+
+resource.setrlimit(resource.RLIMIT_AS, (512 << 20, 512 << 20))
+out = sys.stdout.buffer
+
+
+def emit(name, kind, size=0, source=None):
+    out.write(json.dumps([name, kind, size], ensure_ascii=False).encode() + b"\n")
+    if source is not None:
+        with source:
+            shutil.copyfileobj(source, out, 256 << 10)
+
+
+class StrictHeader(tarfile.TarInfo):
+    @classmethod
+    def fromtarfile(cls, archive):
+        # By default tarfile accepts a bad header after a good member as EOF.
+        try:
+            return super().fromtarfile(archive)
+        except tarfile.EOFHeaderError:
+            raise
+        except tarfile.HeaderError:
+            raise ValueError
+
+
+if zipfile.is_zipfile("/archive"):
+    with zipfile.ZipFile("/archive") as archive:
+        for entry in archive.infolist():
+            mode = entry.external_attr >> 16
+            kind = stat.S_IFMT(mode)
+            if entry.orig_filename != entry.filename or entry.flag_bits & 1:
+                raise ValueError
+            if entry.is_dir() and kind in (0, stat.S_IFDIR) and not entry.file_size:
+                emit(entry.filename, "dir")
+            elif not entry.is_dir() and kind in (0, stat.S_IFREG, stat.S_IFLNK):
+                tag = "link" if kind == stat.S_IFLNK else "exec" if mode & 0o111 else "file"
+                emit(entry.filename, tag, entry.file_size, archive.open(entry))
+            else:
+                raise ValueError
+else:
+    with tarfile.open("/archive", "r:*", stream=True, tarinfo=StrictHeader) as archive:
+        for entry in archive:
+            if entry.isdir() and not entry.size:
+                emit(entry.name, "dir")
+            elif entry.issym() and not entry.size:
+                target = entry.linkname.encode()
+                emit(entry.name, "link", len(target))
+                out.write(target)
+            elif entry.type in (tarfile.REGTYPE, tarfile.AREGTYPE) and entry.sparse is None:
+                emit(entry.name, "exec" if entry.mode & 0o111 else "file",
+                     entry.size, archive.extractfile(entry))
+            else:
+                raise ValueError
+        # Consume bounded end padding and check the compression trailer.
+        padding = archive.fileobj.read((1 << 20) + 1)
+        if len(padding) > 1 << 20 or any(padding):
+            raise ValueError
+out.write(b"done\n")
+"""
+
+
+def package_usage(root):
+    size = count = 0
+    with os.scandir(root) as entries:
+        for entry in entries:
+            count += 1
+            if entry.is_dir(follow_symlinks=False):
+                child_size, children = package_usage(entry.path)
+                size += child_size
+                count += children
+            else:
+                size += entry.stat(follow_symlinks=False).st_size
+    return size, count
+
+
+def receive_package(stream, stage, remaining, slots):
+    """Treat even a compromised decoder as an untrusted stream of bytes."""
+    files = set()
+    links = {}
+    size, count = 0, 1  # include the package directory
+    for _ in range(PACKAGE_FILES + 1):
+        header = stream.readline(8193)
+        if header == b"done\n":
+            break
+        require(header.endswith(b"\n") and len(header) <= 8192, "Invalid archive stream")
+        record = json.loads(header)
+        require(isinstance(record, list) and len(record) == 3, "Invalid package header")
+        name, kind, length = record
+        require(isinstance(name, str) and 0 < len(name.encode()) <= 2048 and "\\" not in name
+                and not name.startswith("/") and not re.match(r"^[A-Za-z]:", name)
+                and kind in ("dir", "file", "exec", "link")
+                and type(length) is int and 0 <= length <= remaining - size,
+                "Unsafe package entry or package size limit exceeded")
+        path = relative(name, None, hidden=True)
+        if not path.parts and kind == "dir" and length == 0:
+            continue
+        require(path.parts and path not in links, "Invalid package path")
+        parent = stage
+        for part in path.parts if kind == "dir" else path.parts[:-1]:
+            parent /= part
+            if not parent.is_dir():
+                count += 1
+                require(count <= slots, "Too many package entries")
+                parent.mkdir()
+        if kind == "dir":
+            require(length == 0, "Invalid package directory")
+            continue
+        count += 1
+        require(count <= slots, "Too many package entries")
+        if kind == "link":
+            require(0 < length <= 2048, "Invalid package link")
+            raw = stream.read(length)
+            require(len(raw) == length, "Truncated package link")
+            target = raw.decode()
+            require(target.isprintable() and not target.startswith("/") and "\\" not in target,
+                    "Unsafe package link")
+            # Only leading ../ segments can traverse parents. Never resolve a
+            # path via a host symlink, even when the archive declares a chain.
+            base = path.parent
+            while target.startswith("../"):
+                require(base.parts, "Package link escapes package")
+                base = base.parent
+                target = target[3:]
+            links[path] = base / relative(target, None, hidden=True)
+            continue
+        size += length
+        dest = stage / path
+        with dest.open("xb") as out:
+            while length:
+                chunk = stream.read(min(length, 256 << 10))
+                require(chunk, "Truncated package file")
+                out.write(chunk)
+                length -= len(chunk)
+        if kind == "exec":
+            dest.chmod(0o700)
+        files.add(path)
+    else:
+        raise ValueError("Too many archive members")
+    require(files and not stream.read(1), "Empty or malformed archive")
+    # Create links last, flattened to regular files in this package. Nothing
+    # is ever written through them. Refuse cycles, directory links and devices.
+    for path, target in links.items():
+        for _ in range(40):
+            if target not in links:
+                break
+            target = links[target]
+        require(target in files, "Invalid package link target")
+        link = os.path.relpath(target, path.parent)
+        size += len(link.encode())
+        require(size <= remaining, "Package size limit exceeded")
+        (stage / path).symlink_to(link)
+    return dict(entries=count, bytes=size)
+
+
+def unpack_package(space, job, spec):
+    allocation(spec["managed"], unpack=True)
+    name = spec["unpack"]
+    packages = space / "packages"
+    stage = job.parent / "unpacking"
+    if stage.exists():
+        shutil.rmtree(stage)
+    used, count = package_usage(packages)
+    end = time.monotonic() + 900
+
+    def check_stop(*_):
+        require(not (job / "stop").exists(), "Unpack cancelled")
+        require(time.monotonic() < end, "Unpack timed out")
+
+    with opened(space / "downloads", Path(name)) as fd, contextlib.ExitStack() as stack:
+        info = os.fstat(fd)
+        require(stat.S_ISREG(info.st_mode) and 0 < info.st_size <= 8 << 30, "Invalid archive")
+        bpf = os.memfd_create("filter")
+        stack.callback(os.close, bpf)
+        seccomp(bpf)
+        private(stage)
+        stack.callback(shutil.rmtree, stage, True)
+        args = sandbox(space, False, bpf, fd)
+        with subprocess.Popen(args, cwd="/", env={}, pass_fds=(bpf, fd), stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
+            signal.signal(signal.SIGALRM, check_stop)
+            signal.setitimer(signal.ITIMER_REAL, 1, 1)
+            try:
+                (job / "running").touch()
+                check_stop()
+                result = receive_package(proc.stdout, stage, PACKAGE_LIMIT - used, PACKAGE_FILES - count)
+                require(proc.wait() == 0, "Archive decoder failed")
+            finally:
+                signal.setitimer(signal.ITIMER_REAL, 0)
+                if proc.poll() is None:
+                    proc.kill()
+        check_stop()
+        publish(job / "package", dict(result, path="/packages/" + name))
+        stage.rename(packages / name)
+    return 0
 
 
 def run_in_workspace(space, job, spec):
@@ -585,6 +798,8 @@ def watch(job):
     spec = read(job / "request")
     args = [*RUNNER, "--execute", str(job)]
     args, env = (args, os.environ) if spec["managed"] else scheduled(args, spec["gpu"])
+    if "unpack" in spec and not spec["managed"]:
+        env["QQ_JOB_HOME_MIB"] = str(PACKAGE_MIB)
     logs = {"stdout": b"", "stderr": b""}
     state = "queued"
     with selectors.DefaultSelector() as streams, subprocess.Popen(
@@ -598,7 +813,8 @@ def watch(job):
         while streams.get_map() or proc.poll() is None:
             if (job / "stop").exists() and not cancelled:
                 cancelled = True
-                proc.terminate()
+                if "unpack" not in spec or not (job / "running").exists():
+                    proc.terminate()
             for key, _ in streams.select(0.1):
                 chunk = os.read(key.fd, 65536)
                 if chunk:
@@ -630,7 +846,10 @@ def worker(job, execute):
             if (job / "stop").exists():
                 return 125
             try:
-                return run_in_workspace(job.parent.parent, job, read(job / "request"))
+                spec = read(job / "request")
+                if "unpack" in spec:
+                    return unpack_package(job.parent.parent, job, spec)
+                return run_in_workspace(job.parent.parent, job, spec)
             except Exception as exc:
                 print(f"Research unavailable: {str(exc)[:1024]}", file=sys.stderr)
                 return 125
@@ -674,6 +893,11 @@ def stop_job(job):
 
 
 def launch(control, request):
+    if request["action"] == "unpack":
+        match = re.fullmatch(r"/downloads/([a-zA-Z0-9][a-zA-Z0-9._+-]{0,199})", request["path"])
+        require(match and not match[1].endswith("."), "Expected /downloads/NAME")
+        require(not (control.parent / "packages" / match[1]).exists(), "Package already installed")
+        return start_job(control, dict(unpack=match[1], gpu=False, managed=managed()))
     command = request["command"]
     gpu = request.get("gpu", False)
     timeout = request.get("timeoutSeconds", 240 if gpu else 600)
@@ -681,8 +905,12 @@ def launch(control, request):
             and "\0" not in command, "Expected a shell command under 128 KiB")
     require(type(gpu) is bool and type(timeout) in (float, int) and
             1 <= timeout <= (270 if gpu else 1800), "Invalid GPU flag or timeout")
-    job = private(control / secrets.token_hex(16))
     spec = dict(command=command, gpu=gpu, timeoutSeconds=timeout, managed=managed())
+    return start_job(control, spec)
+
+
+def start_job(control, spec):
+    job = private(control / secrets.token_hex(16))
     publish(job / "request", spec)
     save_status(job, "queued", {"stdout": b"", "stderr": b""}, None)
     publish(control / "active", job.name)
@@ -799,6 +1027,19 @@ def files(space, request):
 
 
 def dispatch(request):
+    result = submit(request)
+    if request["action"] != "unpack":
+        return result
+    # Keep the synchronous file API while allowing close to cancel the
+    # scheduled job without waiting for a long decode under the space lock.
+    job = BASE / request["owner"] / "control" / result["job"]
+    while (current := status(job))["state"] in ACTIVE:
+        time.sleep(0.2)
+    require(current["state"] == "succeeded", current["stderr"] or "Unpack failed or cancelled")
+    return read(job / "package")
+
+
+def submit(request):
     owner = request["owner"]
     root = Path(request["root"])
     action = request["action"]
@@ -820,7 +1061,7 @@ def dispatch(request):
         else:
             require(root.is_dir(), "Unknown project")
             publish(binding, str(root))
-        for name in ("work", "downloads"):
+        for name in ("work", "downloads", "packages"):
             private(space / name)
         if action == "init":
             generation = control / "generation"
@@ -840,7 +1081,7 @@ def dispatch(request):
                 stop_job(job)
             else:
                 require(status(job)["state"] not in ACTIVE, "A job is still active")
-        if action == "run":
+        if action in ("run", "unpack"):
             return launch(control, request)
         if action == "inspect":
             return access_file(space, request)
