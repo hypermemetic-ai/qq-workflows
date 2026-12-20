@@ -130,6 +130,37 @@ class Unit(unittest.TestCase):
                     with self.subTest(source=source), self.assertRaises(ValueError):
                         self.call("copy", paths=[str(source)])
 
+    def test_copy_character_export_and_editable_inputs(self):
+        self.project, self.owner = self.checkout, owner()
+        runtime = ("body.mesh.z", "a.tex.z", "b.tex.z", "mask.bin", "pose.cast",
+                   "a.dat", "b.dat", "manifest.sha256")
+        editable = ("base.obj.gz", "shape.target.gz", "skin.json.gz", "skeleton.rig")
+        study = runner.STUDIES / "character-test" / "moves"
+        moves = ("step.motion.gz", "turn.json.zst")
+        groups = {runner.ASSETS / "runtime": runtime, runner.ASSETS / "editable": editable, study: moves}
+        for directory, names in groups.items():
+            directory.mkdir(parents=True)
+            for name in names:
+                (directory / name).write_text(name)
+        with patch.object(runner, "hold", return_value="hold-id owner") as hold:
+            copied = self.call("copy", paths=list(map(str, groups)))["paths"]
+            self.assertEqual([call.args[1] for call in hold.call_args_list], ["add", "release"])
+        for path, names in zip(copied, groups.values(), strict=True):
+            for name in names:
+                self.assertEqual(self.call("inspect", path=f"{path}/{name}")["text"], name)
+
+    def test_character_inputs_reject_other_archives_and_sensitive_files(self):
+        self.project, self.owner = self.alias, owner()
+        for name in ("bundle.tar.gz", "data.gz", "image.z", "file.zst", "data.zip",
+                     "body.mesh.gz", "obj.gz", "model.obj.gz.z", "shape.target.gz.exe"):
+            (runner.ASSETS / name).touch()
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "Unsupported"):
+                self.call("copy", paths=[f"assets/{name}"])
+        for name in ("auth.json.gz", "auth.json.zst", "credentials.dat", "secret.mesh.z"):
+            (runner.ASSETS / name).touch()
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "Sensitive"):
+                self.call("copy", paths=[f"assets/{name}"])
+
     def test_unresolvable_alias_cannot_designate_a_different_project(self):
         self.alias.unlink()
         self.alias.symlink_to(self.root / "missing/../project")
@@ -183,7 +214,7 @@ class Unit(unittest.TestCase):
             self.assertFalse(journal.parent.parent.exists())
 
     def test_companion_files_and_sensitive_names(self):
-        paths = ["model.gltf", "model.bin", "images/color.png", "tokenizer.json"]
+        paths = ["model.gltf", "model.bin", "images/color.png", "tokenizer.json", "tokenizer_config.json"]
         (self.project / "images").mkdir()
         for path in paths:
             (self.project / path).write_text(path)
@@ -191,6 +222,7 @@ class Unit(unittest.TestCase):
         parent = Path(copied[0]).parent
         self.assertEqual(copied, [str(parent / path) for path in paths])
         for path in ("token.json", "api_token.txt", "tokenizer.json.key", "secret-tokenizer.json",
+                     "tokenizer_config.json.bak", "my_tokenizer_config.json",
                      "auth.json", "id_rsa", "credentials/config.json", "password.txt"):
             target = self.project / path
             target.parent.mkdir(exist_ok=True)
