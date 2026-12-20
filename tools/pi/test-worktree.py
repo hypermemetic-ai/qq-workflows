@@ -244,8 +244,10 @@ exec "{node}" --permission {allow} --allow-fs-read="$HOME" --allow-fs-read="{mod
               globalThis.fetch = async (url,init) => {
                 const body = JSON.parse(typeof init.body==='string'?init.body:zstdDecompressSync(init.body));
                 const prompt=body.input.filter(m=>m.role==='developer').map(m=>m.content).join('\n');
+                const mapped=process.env.MAPPED==='yes';
+                if(mapped && /Canonical policy|Lead-only guidance/.test(prompt)) throw Error('Legacy passages replayed');
                 for (const marker of ['Global fixture','# The architect','Shared tail','# Pi controls','## Project controls',
-                      'Canonical policy','Lead-only guidance','For PR delivery'])
+                      ...(mapped?['Routed decisions']:['Canonical policy','Lead-only guidance']),'For PR delivery'])
                   if(prompt.split(marker).length!==2) throw Error('Wrong policy count for '+marker);
                 if(/NATIVE-ONLY|QQ_NATIVE_T3|Workflows controls|# Pi lead|Project architect on Pi|Untrusted policy|For direct main delivery/.test(prompt))
                   throw Error('Wrong policy scope');
@@ -277,6 +279,10 @@ exec "{node}" --permission {allow} --allow-fs-read="$HOME" --allow-fs-read="{mod
                     (dict(modelThinkingLevels={shared_default['model']:'high'}),'high',None),
                     *(({},'xhigh',case) for case in drift)]):
                 settings.write_text(json.dumps(local))
+                if idx == 1:
+                    (t3/'workflow-support/instructions.json').write_text(json.dumps(dict(
+                        version=1, projects={pid:{}}, documents=dict(lead='Routed decisions'),
+                        rules=[dict(role='architect',documents=['lead'])])))
                 if idx:
                     db.execute(f"UPDATE {table}runs SET status='completed' WHERE status='running'")
                     start['userMessageId']='opener'+str(idx)
@@ -285,7 +291,7 @@ exec "{node}" --permission {allow} --allow-fs-read="$HOME" --allow-fs-read="{mod
                            (tid,'run'+(str(idx) if idx else ''),start['userMessageId'],
                             json.dumps(dict(createdBy='user',creationSource='mobile'))))
                 command = [tools/'pi-architect','--mode','rpc',*(['--session',journal] if journal else []),'--extension',bridge]
-                with subprocess.Popen(command,env=dict(launch_env,**origin,DRIFT=failure or ''),cwd=root,text=True,
+                with subprocess.Popen(command,env=dict(launch_env,**origin,DRIFT=failure or '',MAPPED='yes' if idx else 'no'),cwd=root,text=True,
                                       stdin=subprocess.PIPE,stdout=subprocess.PIPE) as child:
                     def rpc(action, **extra):
                         print(json.dumps(dict(type=action,**extra)),file=child.stdin,flush=True)
@@ -337,6 +343,7 @@ exec "{node}" --permission {allow} --allow-fs-read="$HOME" --allow-fs-read="{mod
                 if failure in ('withdrawn','retry'): save()
                 if failure in ('weak','displaced'): bind(native)
                 assert json.loads(settings.read_text())==local
+                assert 'Routed decisions' not in Path(journal).read_text()
                 entries = [json.loads(line) for line in Path(journal).read_text().splitlines()]
                 owners = [e['message'] for e in entries if e.get('message',{}).get('role')=='user']
                 assert len(owners)==idx+1 and bool(owners[-1].get('qqOwnerHold'))==(failure in ('displaced','inactive'))
@@ -402,7 +409,7 @@ exec "{node}" --permission {allow} --allow-fs-read="$HOME" --allow-fs-read="{mod
 
     def launch(cwd=linked, journal=None):
         os.chdir(cwd)
-        for key in ['QQ_PI_REVIEW','QQ_PI_MAIN','QQ_PI_SEAT']:
+        for key in ['QQ_PI_REVIEW','QQ_PI_MAIN','QQ_PI_SEAT','QQ_PI_CONTROLS']:
             env.pop(key,None)
         command = ['--mode','rpc',*(['--session',journal] if journal else []),'--extension',str(bridge)]
         builder = build
@@ -417,8 +424,8 @@ exec "{node}" --permission {allow} --allow-fs-read="$HOME" --allow-fs-read="{mod
         args = builder(command)
         assert 'Canonical policy' in env['QQ_PI_SEAT'] and 'Untrusted policy' not in env['QQ_PI_SEAT']
         assert ('Lead-only guidance' in env['QQ_PI_SEAT']) == (not env.get('QQ_PI_REQUEST'))
-        assert ('# Pi controls' in env['QQ_PI_SEAT']) == (not env.get('QQ_PI_REQUEST'))
-        assert ('## Project controls' in env['QQ_PI_SEAT']) == (not env.get('QQ_PI_REQUEST'))
+        assert ('# Pi controls' in env.get('QQ_PI_CONTROLS', '')) == (not env.get('QQ_PI_REQUEST'))
+        assert ('## Project controls' in env.get('QQ_PI_CONTROLS', '')) == (not env.get('QQ_PI_REQUEST'))
         assert args.count('--append-system-prompt')==1 and args[args.index('--append-system-prompt')+1]==str(standing)
         assert '--no-context-files' in args and '--no-builtin-tools' in args
         if not env.get('QQ_PI_REQUEST'):

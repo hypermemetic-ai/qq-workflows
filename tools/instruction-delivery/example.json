@@ -1,0 +1,56 @@
+{
+  "version": 1,
+  "projects": {
+    "example-3sen": {
+      "domain": "Visuals",
+      "threads": {"example-figure": "Models", "example-other": "General"}
+    },
+    "example-workflows": {}
+  },
+  "documents": {
+    "models": ["guidance/models.md"],
+    "visuals": ["guidance/visuals.md"],
+    "implement": ["guidance/implementation.md"],
+    "research": ["guidance/research.md"],
+    "design": ["guidance/design.md"],
+    "test": ["guidance/test.md"],
+    "review": ["guidance/review.md"],
+    "delegate": ["guidance/general.md"],
+    "animation": [
+      "../../docs/animation/README.md",
+      "../../docs/animation/rules.md",
+      "../../docs/animation/reference-review.md",
+      "../../docs/animation/cascadeur.md"
+    ],
+    "effects": ["guidance/effects.md"],
+    "model": [
+      "../../docs/modeling/README.md",
+      "../../docs/modeling/face.md",
+      "../../docs/modeling/form.md",
+      "../../docs/modeling/blender-tools.md",
+      "../../docs/modeling/review.md"
+    ],
+    "fresh": ["../../docs/creative-review.md"],
+    "motion-review": ["guidance/motion-review.md"],
+    "effects-review": ["guidance/effects-review.md"],
+    "model-review": ["guidance/model-review.md"]
+  },
+  "rules": [
+    {"project":"example-3sen", "domain":"Visuals", "role":"architect", "documents":["visuals"]},
+    {"project":"example-3sen", "domain":"Models", "role":"architect", "documents":["models"]},
+    {"role":"implementation", "documents":["implement"]},
+    {"role":"research", "documents":["research"]},
+    {"role":"design", "documents":["design"]},
+    {"role":"test", "documents":["test"]},
+    {"role":"review", "documents":["review"]},
+    {"role":"general", "documents":["delegate"]},
+
+    {"project":"example-3sen", "domain":"Visuals", "phase":"delivery", "workType":"animation", "role":"implementation", "documents":["animation"]},
+    {"project":"example-3sen", "domain":"Visuals", "phase":"delivery", "workType":"effects", "role":"implementation", "documents":["effects"]},
+    {"project":"example-3sen", "domain":"Models", "phase":"delivery", "workType":"model", "role":"implementation", "documents":["model"]},
+
+    {"project":"example-3sen", "domain":"Visuals", "phase":"delivery", "workType":"animation", "role":"review", "documents":["fresh","motion-review"]},
+    {"project":"example-3sen", "domain":"Visuals", "phase":"delivery", "workType":"effects", "role":"review", "documents":["fresh","effects-review"]},
+    {"project":"example-3sen", "domain":"Models", "phase":"delivery", "workType":"model", "role":"review", "documents":["fresh","model-review"]}
+  ]
+}

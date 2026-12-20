@@ -520,6 +520,8 @@ for path in "$HOME/.local/share/qq-workflows/pi"/{agent,requests,projects,routed
             "\${T3CODE_HOME:-$HOME/.t3}/userdata" /var/lib/qq-t3/userdata; do
   if [[ -d "$path" ]]; then mask+=(--tmpfs "$path" --remount-ro "$path"); fi
 done
+bundle="\${T3CODE_HOME:-$HOME/.t3}/workflow-support/instructions.json"
+if [[ -f "$bundle" ]]; then mask+=(--ro-bind /dev/null "$bundle"); fi
 exec ${wrapper}/usr/bin/bwrap --unshare-user --disable-userns --unshare-pid --unshare-ipc \\
   --new-session --die-with-parent --ro-bind / / --proc /proc --dev /dev --remount-ro /dev \\
   --tmpfs /run/user --remount-ro /run/user "\${mask[@]}" --bind "$d" "$d" --chdir "$PWD" \\

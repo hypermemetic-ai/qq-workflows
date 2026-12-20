@@ -496,10 +496,10 @@ def build(args):
             profiles = [HERE / 'CONTROLS.md', HERE / ('PROJECT.md' if NAME else 'PROFILE.md')]
             require(all(path.is_file() for path in profiles), "missing lead instructions.")
             parts = [path.read_text().strip() for path in profiles]
-            if NAME:
-                parts.append(env["QQ_PI_SEAT"])
-            env["QQ_PI_SEAT"] = "\n\n".join(parts)
-        for name in ("controls.ts", "t3-controls.ts", "mail.ts", "worker.ts", "audio.ts", "report.ts", "background.ts", "handoff.ts", "checkpoint.ts", "fork.ts"):
+            # Keep controls separate so a mapped seat can retire its old
+            # passages without removing any verified delivery controls.
+            env["QQ_PI_CONTROLS" if NAME else "QQ_PI_SEAT"] = "\n\n".join(parts)
+        for name in ("controls.ts", "t3-controls.ts", "instructions.ts", "mail.ts", "worker.ts", "audio.ts", "report.ts", "background.ts", "handoff.ts", "checkpoint.ts", "fork.ts"):
             require((HERE / name).is_file(), "incomplete extension installation.")
         # Load T3 through the primary's registration filter, never alongside it.
         return [*common, "--no-builtin-tools", "--extension", str(HERE / "t3-controls.ts"), *args[:-2]]
@@ -518,6 +518,7 @@ if __name__ == "__main__":
     os.environ.pop("QQ_PI_PRIORITY", None)
     os.environ["PI_OFFLINE"] = "1"  # Prevent startup updates, not inference.
     os.environ.pop('QQ_PI_SEAT', None)
+    os.environ.pop('QQ_PI_CONTROLS', None)
     os.environ.pop('QQ_PI_REVIEW', None)
     os.environ.pop('QQ_PI_MAIN', None)
     os.environ.pop('QQ_PI_PR', None)

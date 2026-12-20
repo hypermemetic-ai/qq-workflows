@@ -40,6 +40,8 @@ const isDispatch = (name: string) => currentName(name) === operation || name ===
 const isExecutionControl = (name: string) => isDispatch(name) || currentName(name) === control;
 const text = (text: string) => ({ type: "text" as const, text });
 const reply = (body: string, details: unknown) => ({ content: [text(body)], details });
+const roles = ["implementation", "review", "research", "design", "test", "general"] as const;
+type Execution = Task & { continues?: string; role?: typeof roles[number]; workType?: string };
 
 // RPC omits authorship. While running, the host knows the opener but not
 // yet its native turn ID. For an input already on disk at startup (including
@@ -366,6 +368,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[],
   const nested = new Map<string, string>();
   let discovered = false,
     launching = false;
+  let methods: string[] | undefined;
   filterRetired(pi);
   let priorOwner: string | undefined;
   pi.on("session_start", (_, ctx) => {
@@ -539,6 +542,11 @@ export default function background(pi: ExtensionAPI, primary: readonly string[],
       "Background task. Run independent tasks together. First line of constraints: investigate for shell with scratch writes, read-only or review for checkout reads. One shared writer. Results arrive automatically.",
     ...executeInput,
     parameters: Type.Object({ ...executeInput.parameters.properties,
+      role: Type.Optional(Type.Union(roles.map(role => Type.Literal(role)), {
+        description: "Defaults to implementation, research for inspections, review for review. Review is read-only.",
+      })),
+      workType: Type.Optional(Type.String({ minLength: 1,
+        description: "Exact configured method for specialist work. Omit for ordinary work." })),
       continues: Type.Optional(Type.String({ pattern: "^[a-f0-9-]{8,36}$",
         description: "Only when continuing earlier work, give that attempt's ID or unique prefix." })),
     }, { additionalProperties: false }),
@@ -557,14 +565,19 @@ export default function background(pi: ExtensionAPI, primary: readonly string[],
       return dispatch(call, { issue }, signal, ctx);
     },
   });
-  async function dispatch(call: string, input: (Task & { continues?: string }) | { issue: string },
+  async function dispatch(call: string, input: Execution | { issue: string },
                           signal: AbortSignal | undefined, ctx: ExtensionToolContext) {
     const selected = stable(ctx, signal);
     const reporting = "issue" in input;
     requireOk(!reporting || !projectName);
     const first = !reporting && input.constraints?.split("\n", 1)[0].trim();
     requireOk(!projectName || first !== "investigate", "Parallel shell requires Workflows.");
-    const inspection = first === "read-only" || first === "review" || first === "investigate" ? first : undefined;
+    const requested = !reporting ? input.role : undefined;
+    const workType = !reporting ? input.workType : undefined;
+    requireOk(!(first === "review" && requested && requested !== "review") &&
+      !(requested === "review" && first === "investigate"), "Conflicting review scope.");
+    const inspection = requested === "review" ? "review" :
+      first === "read-only" || first === "review" || first === "investigate" ? first : undefined;
     const jobs = new Map([...pending(ctx), ...started]);
     // Old grants without an inspection scope reserve the writer too.
     const compatible = [...jobs.values()].every(job => !reporting && !job.inbox &&
@@ -584,7 +597,7 @@ export default function background(pi: ExtensionAPI, primary: readonly string[],
       const prior = projectedInputs(ctx, priorOwner);
       requireOk(prior.length === 1 && prior[0].owner, "Unverified prior input. Reconcile in a fresh turn.");
     }
-    const { title, prompt, outcome } = reporting
+    const { title, prompt: taskText, outcome } = reporting
       ? { title: "Report a workflow issue", prompt: "Check the evidence and file one private workflow report if supported.", outcome: input.issue }
       : assignment(input, raw);
     const purpose = reporting ? { inbox: destination(selected.project) } : {};
@@ -611,8 +624,25 @@ export default function background(pi: ExtensionAPI, primary: readonly string[],
             ),
           "Selected Pi route unavailable for delegation.",
         );
+        // Older bridges don't persist assignment metadata or advertise methods.
+        // Keep their exact public task, signed grant and journal format.
+        const delegate = pi.getAllTools?.().find(t => t.name === prefix + "delegate_task");
+        const schema = delegate?.parameters as {properties?: Record<string, unknown>} | undefined;
+        methods = Array.isArray(cap.workTypes) && cap.workTypes.every((x: unknown) => typeof x === "string")
+          ? cap.workTypes : schema?.properties?.workType ? [] : undefined;
         discovered = true;
       }
+      requireOk(!requested || methods, "T3 assignment roles unavailable on this host.");
+      requireOk(workType === undefined || methods?.includes(workType),
+        methods?.length ? "Choose a configured workType: " + methods.join(", ") : "No workTypes available.");
+      const role = methods && !reporting ? requested ?? (inspection === "review" ? "review" :
+        inspection ? "research" : "implementation") : undefined;
+      if (role) refs.role = role;
+      if (workType) refs.workType = workType;
+      // T3's taskPrompt renders the role in both the projected task and RPC
+      // opener. Sign the selectors, verify the exact rendered text, and keep
+      // the private assignment (outcome) independent of that presentation.
+      const prompt = role && role !== "general" ? `Act as the ${role} sub-agent for this task.\n\n${taskText}` : taskText;
       requireOk(!signal?.aborted && isDeepStrictEqual(route(ctx), selected));
       const request = store.id;
       const system = sharedSystem;
@@ -639,7 +669,9 @@ export default function background(pi: ExtensionAPI, primary: readonly string[],
         call,
         "delegate_task",
         {
-          task: prompt,
+          task: taskText,
+          ...(role ? {role} : {}),
+          ...(workType ? {workType} : {}),
           clientRequestId: taskKey(request, snapshotHash),
           title,
           mode: "async",

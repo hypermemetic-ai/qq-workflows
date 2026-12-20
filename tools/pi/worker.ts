@@ -424,4 +424,9 @@ export default function worker(pi: ExtensionAPI, request: string, projectGuidanc
     }
     return { message: { ...m, content: [{ type: "text", text: result }] } };
   });
+  return (ctx: ExtensionContext) => {
+    if (!trace || denied || grant.inbox) return;
+    authorized(ctx);
+    return grant;
+  };
 }

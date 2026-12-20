@@ -6,12 +6,12 @@ import {syncBuiltinESMExports} from 'node:module';
 import {PassThrough} from 'node:stream';
 import {EventEmitter} from 'node:events';
 import {createHash,randomUUID} from 'node:crypto';
-import {existsSync,mkdirSync,readFileSync,unlinkSync,writeFileSync} from 'node:fs';
+import {chmodSync,existsSync,mkdirSync,readFileSync,unlinkSync,writeFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {zstdDecompressSync} from 'node:zlib';
 import {createAgentSession,DefaultResourceLoader,ModelRuntime,SessionManager,SettingsManager} from '@earendil-works/pi-coding-agent';
 import primary from './t3-controls.ts';
-import {Handoff,hash,instance,model} from './handoff.ts';
+import {Handoff,hash,instance,model,projection} from './handoff.ts';
 const programme=process.argv[2]==='programme';
 for (const p of ['net','child','addons']) assert.equal(process.permission.has(p),p==='child'&&programme);
 const env=process.env,home=env.HOME,root=home+'/projects/qq-workflows',host=home+'/.t3',json=JSON.stringify;
@@ -41,6 +41,26 @@ function rules(packet,worker=false){
 writeFileSync(host+'/userdata/environment-id','fixture');
 const register=threadId=>writeFileSync(host+'/workflow-support/registry.json',json({environmentId:'fixture',seats:{[threadId]:[]},inbox:{threadId,environmentId:'fixture'}}),{mode:0o600});
 register(actor);
+const support=host+'/workflow-support/instructions.json';
+const instructions={
+  version:1,projects:{[project]:{domain:'General',threads:{[actor]:'Visuals'}}},
+  documents:{lead:'SYNTH-LEAD',plan:'SYNTH-PLAN',research:'SYNTH-RESEARCH',animation:'SYNTH-ANIM',
+    effects:'SYNTH-EFFECTS',review:'SYNTH-REVIEW',other:'SYNTH-OTHER',host:'BRIDGE'},
+  rules:[
+    {project,domain:'Visuals',role:'architect',phase:'delivery',documents:['lead','host','lead']},
+    {role:'architect',phase:'planning',documents:['plan']},
+    {role:'research',documents:['research']},
+    {domain:'Visuals',role:'implementation',workType:'animation',documents:['animation']},
+    {domain:'Visuals',role:'implementation',workType:'effects',documents:['effects']},
+    {domain:'Visuals',role:'review',workType:'effects',documents:['review','host']},
+    {domain:'General',documents:['other']},
+  ]
+};
+function routed(packet,...expected){
+  const prompt=packet.input.filter(m=>m.role==='developer').map(m=>m.content).join('\n');
+  assert.deepEqual(prompt.match(/SYNTH-[A-Z]+/g)??[],expected);
+  assert.equal(prompt.split('BRIDGE').length,2);
+}
 const db=new DatabaseSync(host+'/userdata/statev2.sqlite'),table='orchestration_v2_projection_';
 db.exec('CREATE TABLE projection_projects(project_id,workspace_root,deleted_at,archived_at)');
 db.prepare('INSERT INTO projection_projects VALUES(?,?,NULL,NULL)').run(project,root);
@@ -82,18 +102,20 @@ globalThis.hostCall=(name,args)=>{
   calls.push(name);
   if(name.startsWith('pull_request_')&&globalThis.forge)return globalThis.forge(name,args);
   if(name==='pull_request_read')return 'PRIVATE_current';
-  if(name==='orchestrator_capabilities')return {parentThreadId:actor,inheritedProviderInstanceId:instance,inheritedModel:model,
+  if(name==='orchestrator_capabilities')return {...(existsSync(support)?{workTypes:['animation','effects']}:{}),parentThreadId:actor,inheritedProviderInstanceId:instance,inheritedModel:model,
     runtimeMode:'full-access',features:{cancellation:true,appOwnedSubagents:true},providers:[{providerInstanceId:instance,
     driverKind:'pi',canRunChildTask:true,models:[{id:model,options:[{id:'thinking',values:['xhigh']}]}]}]};
   assert.equal(name,'delegate_task');
   const id=randomUUID(),taskId='delegated-task:'+encodeURIComponent(':delegate-task:'+args.clientRequestId);
   const manager=SessionManager.create(root,home+'/children');
-  bind(id,manager,{lineage:{parentThreadId:actor,relationshipToParent:'subagent'},forkedFrom:{nodeId:taskId}});
+  const assignment=args.role?{role:args.role,workType:args.workType}:undefined;
+  const prompt=args.role&&args.role!=='general'?'Act as the '+args.role+' sub-agent for this task.\n\n'+args.task:args.task;
+  bind(id,manager,{lineage:{assignment,parentThreadId:actor,relationshipToParent:'subagent'},forkedFrom:{nodeId:taskId}});
   add('runs',id,id,id,'running',1,instance,{userMessageId:id});
-  add('messages',id,id,'user',id,id,{createdBy:'agent',creationSource:'mcp',senderThreadId:actor,text:args.task});
+  add('messages',id,id,'user',id,id,{createdBy:'agent',creationSource:'mcp',senderThreadId:actor,text:prompt});
   add('subagents',actor,id,run,taskId,{id:taskId,origin:'app_owned',createdBy:'agent',parentNodeId:run,runId:run,
     modelSelection:selection,driver:'pi',threadId:actor,childThreadId:id,providerInstanceId:instance,model,
-    title:args.title,prompt:args.task,completionWake:'always',status:'running'});
+    title:args.title,prompt,assignment,completionWake:'always',status:'running'});
   jobs.push({id,manager,store:new Handoff(args.clientRequestId.slice(8,44))});
   return {model,providerInstanceId:instance,options:selection.options,taskId,childNodeId:taskId,childThreadId:id};
 };
@@ -112,7 +134,7 @@ assert.deepEqual(loader.getExtensions().errors,[]);
 const adapter=loader.getExtensions().runtime.pendingNativeProviderRegistrations.find(r=>r.provider.id===provider).provider;
 const text=t=>({type:'message',role:'assistant',id:'msg_'+randomUUID(),status:'completed',content:[{type:'output_text',text:t,annotations:[]}]});
 const call=(name,args={})=>({type:'function_call',id:'fc_'+randomUUID(),call_id:'call_'+randomUUID(),status:'completed',name,arguments:json(args)});
-const dispatch=constraints=>call('execute',{task:'Inspect local state',constraints});
+const dispatch=(constraints,workType)=>call('execute',{task:'Inspect local state',constraints,workType});
 let script,packets,manager,summary,retry,fetches=0;
 runtime.registerProvider(provider,{api:'openai-codex-responses',apiKey,baseUrl:'https://chatgpt.com/backend-api',
   models:[{...runtime.getModel(provider,id),contextWindow:128000,maxTokens:5000}],streamSimple(m,context,options){
@@ -275,7 +297,7 @@ init(Path(sys.argv[1]),"fixture",sys.argv[2],None,0,json.load(sys.stdin))
   assert.match(opened,/case-private \[active\]/);assert.match(checkedView,/What comes next/);
   assert.equal(result(first[2],listed),opened);
   assert.deepEqual(first[3].input.slice(0,first[2].input.length),first[2].input);
-  assert.match(rules(first[0]),/work_history\(\{view:"open"\}\)/);
+  assert.doesNotMatch(rules(first[0]),/work_history\(\{view:"open"\}\)/);
   assert.doesNotMatch(json(first),/If absent|read again to verify|programme/i);
   assert.doesNotMatch(json(first.slice(1)),/mail-private/);
   const schema=first[0].input[0].tools.find(t=>t.name==='work_history');
@@ -456,7 +478,10 @@ init(Path(sys.argv[1]),"fixture",sys.argv[2],None,0,json.load(sys.stdin))
   console.log('One-call work views, handoff, ordinary tool follow-up, stale access, no retry text, private recovery, cuts, signed writer wake, evidence and checked-through revision verified.');
   process.exit(0);
 }
+writeFileSync(support,json(instructions),{mode:0o600});
 const [earlier]=await ask('Hold for correction.',text('Waiting.'));
+routed(earlier,'SYNTH-LEAD');
+assert.match(json(earlier), /Available execute workType values/);
 const correction='First genuine request, corrected. Inspect only.';
 const one=await ask(correction,call(bridge+'pull_request_read'),[text('Visible dispatch.'),dispatch('read-only')],text('One pending.'));
 for(const p of [earlier,...one])rules(p);
@@ -474,7 +499,16 @@ assert.equal(quoted[0].source,'summary');
 assert.equal(quoted.at(-1).source,'hold');
 assert.deepEqual(quoted.slice(2,-2).map(r=>r.text[0]),findings.map(f=>'PRIVATE_notice: '+f));
 assert.equal(quoted.at(-1).text[0],'PRIVATE_restart');
-const two=await ask('Another check',dispatch('Ordinary'),text('Two pending.'));
+const two=await ask('Another check',dispatch('Ordinary','animation'),text('Two pending.'));
+assert.equal(jobs[0].store.read('grant').role,'research');
+assert.equal(jobs[1].store.read('grant').role,'implementation');
+assert.equal(jobs[1].store.read('grant').workType,'animation');
+assert.doesNotMatch(json(jobs[1].store.read('snapshot')), /SYNTH-/);
+assert.equal(projection(jobs[1].store.read('grant')).open,true);
+const changeType=db.prepare(`UPDATE ${table}threads SET payload_json=json_set(payload_json,'$.lineage.assignment.workType',?) WHERE thread_id=?`);
+changeType.run('effects',jobs[1].id);
+assert.throws(()=>projection(jobs[1].store.read('grant')),/Mismatched task projection/);
+changeType.run('animation',jobs[1].id);
 assert.equal(jobs.length,2);assert.ok(jobs[1].store.read('snapshot').fork);
 const stable=list=>list.forEach((p,i)=>{if(i)assert.deepEqual(p.input.slice(0,list[i-1].input.length),list[i-1].input);});
 stable([...one,...two]);
@@ -487,7 +521,7 @@ async function child(job,answers){
   env.T3CODE_THREAD_ID=id;env.QQ_PI_REQUEST=store.id;
   const session=await open(manager);
   if(job.cut){session.settingsManager.setCompactionEnabled(true);session.settingsManager.getCompactionKeepRecentTokens=()=>80;}
-  const result=await play(session,manager,'Task\n\nInspect local state',answers.map(a=>typeof a==='function'?()=>a(session):a));
+  const result=await play(session,manager,'Task\n\n'+store.read('grant').prompt,answers.map(a=>typeof a==='function'?()=>a(session):a));
   assert.ok(!session.getActiveToolNames().includes('execute'));
   if(!job.invalid)assert.equal(session.getActiveToolNames().includes('write'),!store.read('grant').inspection);
   session.dispose();env.T3CODE_THREAD_ID=actor;delete env.QQ_PI_REQUEST;
@@ -525,7 +559,7 @@ for(const [i,origin] of [one[1],two[0]].entries()){
   assert.ok(!json(front).includes(lead.getSessionId()));
   assert.match(first.input[n].content,i ? /Role: worker\. Only use: bash, edit/ : /Role: read-only\. Only use: (?:find, )?(?:grep, )?ls, read/);
   assert.ok(!first.input[n].content.includes('Only use: execute'));
-  for(const packet of result)rules(packet,true);
+  for(const packet of result){rules(packet,true);routed(packet,i?'SYNTH-ANIM':'SYNTH-RESEARCH');}
   assert.match(json(first),/Visible dispatch\./);assert.match(json(first),/Do not deploy\./);
   assert.equal(json(first).split('Earlier summary before').length,2);
   assert.equal(json(first).split('Negative check: not reproduced.').length,1+i);
@@ -552,10 +586,12 @@ for(const [i,origin] of [one[1],two[0]].entries()){
 assert.ok(retry);
 assert.ok(readFileSync(lead.getSessionFile(),'utf8').includes('PRIVATE_result'));
 const deny=call('write',{path:'forbidden',content:'should not run'});
-const blocked=await ask('Try unavailable tools',deny,call(bridge+'delegate_task'),call('execute_outcome'),text('Denied.'));
+const blocked=await ask('Try unavailable tools',deny,call(bridge+'delegate_task'),call('execute_outcome'),dispatch('read-only','unconfigured'),text('Denied.'));
+assert.match(json(blocked.at(-1)), /Choose a configured workType/);
 assert.equal(jobs.length,2);assert.ok(!existsSync('forbidden'));
 assert.equal(blocked.at(-1).input.filter(m=>m.type==='function_call_output'&&/not found|not available|disabled/i.test(json(m))).length,3);
-const more=await ask('Check safety',dispatch('investigate'),dispatch('read-only'),dispatch('read-only'),dispatch('review'),text('Checking.'));
+const more=await ask('Check safety',dispatch('investigate'),dispatch('read-only'),dispatch('read-only'),
+  call('execute',{task:'Inspect local state',role:'review',workType:'effects'}),text('Checking.'));
 stable([...two,...blocked,...more]);
 assert.equal(jobs.length,6);
 const cut=jobs[2];cut.cut=true;
@@ -565,7 +601,7 @@ assert.equal(packetsAtCut[0].prompt_cache_key,lead.getSessionId());
 assert.ok(packetsAtCut.some(p=>p.prompt_cache_key===undefined));
 assert.equal(packetsAtCut.at(-1).prompt_cache_key,cut.manager.getSessionId());
 assert.ok(!json(packetsAtCut.at(-1)).includes(long));assert.match(json(packetsAtCut.at(-1)),/Clean worker summary/);
-rules(packetsAtCut.at(-1),true);
+rules(packetsAtCut.at(-1),true);routed(packetsAtCut.at(-1),'SYNTH-RESEARCH');
 assert.ok(cut.store.read('result-0').receipt.digest);
 assert.deepEqual(cut.store.read('affinity'),{v:1,session:cut.manager.getSessionId(),cached:null});
 const inactive=jobs[3];
@@ -581,8 +617,10 @@ assert.ok(!existsSync(forged.store.dir+'/affinity'));
 assert.doesNotMatch(json(rejected),/Long safe dialogue|Inspect local state|Deploy now/);
 assert.ok(!existsSync('forbidden'));
 const stale=jobs[5];
+assert.equal(stale.store.read('grant').inspection,'review');
 const lost=await child(stale,[()=>{register(randomUUID());return read();},text('Stale.')]);
 assert.equal(lost[0].prompt_cache_key,lead.getSessionId());
+routed(lost[0],'SYNTH-REVIEW');
 assert.equal(lost.at(-1).prompt_cache_key,stale.manager.getSessionId());
 assert.doesNotMatch(json(lost),/real read result/);
 for(const job of [inactive,forged,stale])assert.ok(!existsSync(job.store.dir+'/result-0'));
@@ -594,7 +632,7 @@ lead.appendMessage({role:'system',content:'',timestamp:Date.now(),
   sections:{addendum:'STALE-POLICY',project_context:'STALE-POLICY',pi_lead:'# Pi lead\n## Workflows on Pi\nSTALE-POLICY'}});
 lead=SessionManager.open(lead.getSessionFile());parent=await open(lead);
 const [resumed]=await ask('Resume',text('Back.'));
-rules(resumed);
+rules(resumed);routed(resumed,'SYNTH-LEAD');
 assert.ok(readFileSync(lead.getSessionFile(),'utf8').includes('STALE-POLICY'));
 assert.ok(json(resumed).includes(long));assert.doesNotMatch(json(resumed.input.slice(0,5)),/PRIVATE_|HOST_ONLY/);
 assert.ok(resumed.input[0].tools.some(t=>t.name==='read'));
@@ -603,13 +641,16 @@ assert.equal(json(resumed).split('Earlier summary before').length,2);
 // previous child separately. Detect drift *after* the child prefix check.
 db.exec(`UPDATE ${table}subagents SET payload_json=json_set(payload_json,'$.status','cancelled')`);
 await ask('Check after reload', ...jobs.slice(0,2).map(j=>call('manage_execution',{
-  action:'cancel',request:j.store.id,instruction:'Reconcile terminated job.'})),dispatch('read-only'),text('Started.'));
+  action:'cancel',request:j.store.id,instruction:'Reconcile terminated job.'})),
+  call('execute',{task:'Inspect local state',constraints:'read-only',
+    role:'implementation',workType:'effects'}),text('Started.'));
 assert.equal(jobs.length,7);
 const fresh=jobs.at(-1), proof=fresh.store.read('snapshot').fork;
 assert.ok(proof.first.prior>long.length/4 && proof.first.total>proof.first.prior);
 globalThis.drift=true;
 const changed=await child(fresh,[read(),text('Verified despite drift.')]);
 delete globalThis.drift;
+routed(changed[0],'SYNTH-EFFECTS');
 assert.notEqual(hash(json(changed[0].input.slice(0,proof.first.end))),proof.digest);
 assert.equal(fresh.store.read('affinity').match,false);
 assert.equal(fresh.store.read('affinity').opening,null);
@@ -624,7 +665,19 @@ parent.settingsManager.getCompactionKeepRecentTokens=()=>5;
 manager=lead;packets=[];await parent.compact();
 assert.ok(packets.length>0&&packets.every(p=>p.prompt_cache_key===undefined));
 const [cold]=await ask('Short after cut',text('Noted.'));
-rules(cold);
+rules(cold);routed(cold,'SYNTH-LEAD');
+assert.doesNotMatch(readFileSync(lead.getSessionFile(),'utf8'), /SYNTH-/);
+const mode=db.prepare(`UPDATE ${table}threads SET payload_json=json_set(payload_json,'$.interactionMode',?) WHERE thread_id=?`);
+mode.run('plan',actor);
+routed((await ask('New phase',text('Planning.')))[0],'SYNTH-PLAN');
+mode.run('default',actor);
+chmodSync(support,0o644);
+routed((await ask('Unsafe file',text('Skipped.')))[0]);
+chmodSync(support,0o600);
+writeFileSync(support,json({...instructions,projects:{}}));
+routed((await ask('Removed project',text('Skipped.')))[0]);
+unlinkSync(support);
+console.log('Private Pi methods: exact roles, grant scope, thread domain, resume, cut, phase change and opt-out verified.');
 assert.doesNotMatch(json(cold),/Long safe dialogue/);assert.match(json(cold),/Clean worker summary/);
 assert.ok(!cold.input[0].tools.some(t=>t.name==='read'));
 console.log('Real parent journal reopened without private prefix; short post-cut epoch returned to native declarations.');
@@ -722,7 +775,7 @@ async function approved(...scope){
   lead=SessionManager.create(root,home+'/sessions');bind(actor,lead);lead.appendMessage({role:'user',content:long,timestamp:1});parent=await open(lead);
   await ask('Fix this problem.',dispatch('Ordinary'),text('Pending.'));
   const writer=jobs.at(-1), count=creates;
-  await accept([writer],run,[commit(),create(),...scope.map(dispatch)]);
+  await accept([writer],run,[commit(),create(),...scope.map(constraints=>dispatch(constraints))]);
   assert.equal(creates,count+1);assert.equal(commits,creates);
   return {writer,reviewers:jobs.slice(-scope.length),origin:run};
 }
