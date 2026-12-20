@@ -17,10 +17,13 @@ import pwd
 import re
 import resource
 import secrets
+import select
 import selectors
 import shutil
+import signal
 import socket
 import stat
+import struct
 import subprocess
 import sys
 import time
@@ -58,14 +61,19 @@ def private(path):
 
 
 @contextlib.contextmanager
-def locked(path, mode=fcntl.LOCK_EX):
-    fd = os.open(path, os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        fcntl.flock(fd, mode)
-        require(os.path.samestat(os.fstat(fd), path.lstat()), "Workspace changed")
-        yield
-    finally:
-        os.close(fd)
+def locked(path, mode=fcntl.LOCK_EX, *, missing_ok=False):
+    with contextlib.ExitStack() as stack:
+        try:
+            fd = os.open(path, os.O_DIRECTORY | os.O_NOFOLLOW)
+            stack.callback(os.close, fd)
+            fcntl.flock(fd, mode)
+            current = os.path.samestat(os.fstat(fd), path.lstat())
+        except FileNotFoundError:
+            if not missing_ok:
+                raise
+            current = False
+        require(current or missing_ok, "Workspace changed")
+        yield current
 
 
 def publish(path, data):
@@ -591,6 +599,61 @@ def launch(control, request):
     return {"job": job.name}
 
 
+def generation_token(fd):
+    info = os.fstat(fd)
+    require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid() and info.st_size == 34,
+            "Unsafe workspace generation")
+    token = json.loads(os.read(fd, info.st_size))
+    require(isinstance(token, str) and JOB.fullmatch(token), "Invalid workspace generation")
+    return token
+
+
+def fetch_reader(fd):
+    # Linux struct flock (64-bit off_t). Ask the kernel which reader
+    # conflicts with a whole-file write lock, without taking that lock.
+    layout = struct.Struct("@hhqqi0q")
+    query = layout.pack(fcntl.F_WRLCK, os.SEEK_SET, 0, 0, 0)
+    kind, _, start, length, pid = layout.unpack(fcntl.fcntl(fd, fcntl.F_GETLK, query))
+    if kind == fcntl.F_UNLCK:
+        return None
+    require(kind == fcntl.F_RDLCK and length == 1 and start == pid > 1, "Unknown download lock")
+    return pid
+
+
+def stop_reader(fd, pid):
+    handle = os.pidfd_open(pid)
+    try:
+        # The reader could have exited and its PID been recycled before
+        # pidfd_open. Verify ownership again after pinning.
+        if fetch_reader(fd) != pid:
+            return
+        poll = select.poll()
+        poll.register(handle, select.POLLIN)
+        signal.pidfd_send_signal(handle, signal.SIGTERM)
+        if not poll.poll(1000):
+            signal.pidfd_send_signal(handle, signal.SIGKILL)
+            require(poll.poll(2000), "Download cancellation pending")
+    finally:
+        os.close(handle)
+
+
+def stop_fetches(control):
+    generation = control / "generation"
+    closing = control / "closing"
+    if generation.exists():
+        generation.rename(closing)
+    elif not closing.exists():  # A workspace created without init.
+        publish(closing, secrets.token_hex(16))
+    end = time.monotonic() + 12
+    with opened(control, Path("closing")) as fd:
+        token = generation_token(fd)
+        while (pid := fetch_reader(fd)) is not None:
+            require(time.monotonic() < end, "Download cancellation pending")
+            with contextlib.suppress(ProcessLookupError):
+                stop_reader(fd, pid)
+    return token
+
+
 def file_action(space, request):
     action = request["action"]
     if action == "copy":
@@ -598,8 +661,28 @@ def file_action(space, request):
     if action == "keep":
         return access_file(space, request)
     require(action == "close", "Unknown file action")
-    shutil.rmtree(space)
+    # A queued removal can outlive the controller that requested it.
+    with locked(space, missing_ok=True) as current:
+        closing = space / "control/closing"
+        if current and closing.exists():
+            with opened(closing.parent, Path("closing")) as fd:
+                if generation_token(fd) == request["closing"]:
+                    shutil.rmtree(space)
     return {}
+
+
+def files(space, request):
+    if managed():
+        return file_action(space, request)
+    args, env = scheduled([*RUNNER, "--files"])
+    if request["action"] == "close":
+        del env["QQ_JOB_HOME_MIB"]
+    result = subprocess.run(args, cwd=BASE, env=env, capture_output=True,
+                            input=json.dumps(request).encode())
+    require(result.stdout, "Scheduled file operation failed")
+    data = json.loads(result.stdout)
+    require(result.returncode == 0 and data.pop("ok"), data.get("error", "File operation failed"))
+    return data
 
 
 def dispatch(request):
@@ -609,13 +692,15 @@ def dispatch(request):
     require(OWNER.fullmatch(owner) and root.is_absolute() and root != Path("/") and
             ".." not in root.parts, "Invalid conversation or project")
     space = private(BASE) / owner
-    if not space.exists():
-        if action == "close":
+    if action in ("init", "copy", "run", "inspect") and not space.exists():
+        private(space)
+    with locked(space, missing_ok=True) as current:
+        if not current:
+            require(action == "close", "Unknown workspace")
             return {}
-        require(action in ("init", "copy", "run", "inspect"), "Unknown workspace")
-    private(space)
-    with locked(space):
+        private(space)
         control = private(space / "control")
+        require(action == "close" or not (control / "closing").exists(), "Workspace closing")
         binding = control / "root"
         if binding.exists():
             require(read(binding) == str(root), "Conversation belongs to another project")
@@ -625,7 +710,13 @@ def dispatch(request):
         for name in ("work", "downloads"):
             private(space / name)
         if action == "init":
-            return {"work": "/work", "downloads": "/downloads"}
+            generation = control / "generation"
+            if not generation.exists():
+                publish(generation, secrets.token_hex(16))
+            with opened(control, Path("generation")) as fd:
+                return {"work": "/work", "downloads": "/downloads", "generation": generation_token(fd)}
+        if action == "close":
+            request = dict(request, closing=stop_fetches(control))
         if action in ("status", "cancel"):
             require(JOB.fullmatch(request["job"]), "Invalid job")
             job = control / request["job"]
@@ -640,18 +731,10 @@ def dispatch(request):
             return launch(control, request)
         if action == "inspect":
             return access_file(space, request)
-        require(action in ("copy", "keep", "close"), "Unknown action")
-        if managed():
-            return file_action(space, request)
-        args, env = scheduled([*RUNNER, "--files"])
-        if action == "close":
-            del env["QQ_JOB_HOME_MIB"]
-        result = subprocess.run(args, cwd=BASE, env=env, capture_output=True,
-                                input=json.dumps(request).encode())
-        require(result.stdout, "Scheduled file operation failed")
-        data = json.loads(result.stdout)
-        require(result.returncode == 0 and data.pop("ok"), data.get("error", "File operation failed"))
-        return data
+        if action != "close":
+            require(action in ("copy", "keep"), "Unknown action")
+            return files(space, request)
+    return files(space, request)
 
 
 def main():

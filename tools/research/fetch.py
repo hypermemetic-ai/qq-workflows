@@ -2,6 +2,7 @@
 
 import codecs
 import errno
+import fcntl
 import hashlib
 import http.client
 import ipaddress
@@ -13,8 +14,9 @@ import re
 import signal
 import socket
 import ssl
+import stat
 import sys
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from urllib.parse import parse_qsl, urljoin, urlsplit
 
 HOME = Path(pwd.getpwuid(os.geteuid()).pw_dir)
@@ -49,9 +51,10 @@ def parse_url(url):
 
 
 def request_fields(data):
-    if (not isinstance(data, dict) or not {"url", "owner"} <= data.keys()
-            or data.keys() - {"url", "owner", "name", "sha256"}
+    if (not isinstance(data, dict) or not {"url", "owner", "generation"} <= data.keys()
+            or data.keys() - {"url", "owner", "generation", "name", "sha256"}
             or not all(isinstance(value, str) for value in data.values())
+            or not re.fullmatch("[0-9a-f]{32}", data["generation"])
             or not OWNER.fullmatch(data["owner"])):
         raise Refused("Invalid download request or owner.")
     expected = data.get("sha256")
@@ -173,26 +176,42 @@ def download(url):
 
 
 @contextmanager
-def downloads_dir(owner):
+def downloads_dir(owner, generation):
     flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
-    fd = os.open("/", flags)
-    try:
+    with ExitStack() as stack:
+        def directory(parent, name, mask=None):
+            child = os.open(name, flags, dir_fd=parent)
+            stack.callback(os.close, child)
+            if mask is not None:
+                info = os.fstat(child)
+                if info.st_uid != os.geteuid() or info.st_dev != device or info.st_mode & mask:
+                    raise Refused("Unsafe workspace directory.")
+            return child
+
+        fd = directory(None, "/")
         for part in HOME.parts[1:]:
-            child = os.open(part, flags, dir_fd=fd)
-            os.close(fd)
-            fd = child
+            fd = directory(fd, part)
         device = os.fstat(fd).st_dev
-        for part in ("tmp", "workflows-research", owner, "downloads"):
-            child = os.open(part, flags, dir_fd=fd)
-            os.close(fd)
-            fd = child
-            info = os.fstat(fd)
-            mask = 0o077 if part in (owner, "downloads") else 0o022
-            if info.st_uid != os.geteuid() or info.st_dev != device or info.st_mode & mask:
-                raise Refused("Unsafe workspace directory.")
-        yield fd
-    finally:
-        os.close(fd)
+        for part in ("tmp", "workflows-research"):
+            fd = directory(fd, part, 0o022)
+        space = directory(fd, owner, 0o077)
+        control = directory(space, "control", 0o077)
+        lease = os.open("generation", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=control)
+        stack.callback(os.close, lease)
+        info = os.fstat(lease)
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                or info.st_dev != device or info.st_nlink != 1):
+            raise Refused("Unsafe workspace generation.")
+        # Close renames this inode before looking for readers. Register
+        # first, then verify we didn't open it just before revocation.
+        # Lock a byte at our PID so an ordinary file lock can't be mistaken
+        # for a download. Record locks can extend beyond EOF.
+        fcntl.lockf(lease, fcntl.LOCK_SH | fcntl.LOCK_NB, 1, os.getpid())
+        current = os.stat("generation", dir_fd=control, follow_symlinks=False)
+        expected = json.dumps(generation).encode()
+        if not os.path.samestat(info, current) or os.read(lease, len(expected) + 1) != expected:
+            raise Refused("Workspace generation changed.")
+        yield directory(space, "downloads", 0o077)
 
 
 def check_space(directory, needed):
@@ -254,7 +273,7 @@ def store(response, directory, name, expected):
 
 def fetch(data):
     owner, url, name, expected = request_fields(data)
-    with downloads_dir(owner) as directory:
+    with downloads_dir(owner, data["generation"]) as directory:
         try:
             os.stat(name, dir_fd=directory, follow_symlinks=False)
         except FileNotFoundError:
