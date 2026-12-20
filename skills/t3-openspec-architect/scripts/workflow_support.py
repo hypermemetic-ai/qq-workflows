@@ -59,6 +59,41 @@ def resolve_thread(db, thread, session):
     return thread
 
 
+def host_supplies_context(home, thread, session=None, recipient=None):
+    """The host owns the entire project, including threads without a work type.
+
+    Before the first projection arrives, do not guess from cwd, a registry
+    seat, or an old delivery receipt. A standalone install has no manifest.
+    """
+    try:
+        raw = (home / "workflow-support/instructions.json").read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
+        return False
+    except (OSError, UnicodeError):
+        return True
+    try:
+        manifest = json.loads(raw)
+        if (not isinstance(manifest, dict) or manifest.get("version") != 1
+                or not isinstance(manifest.get("projects"), dict)):
+            return True
+        projects = manifest["projects"]
+        if not projects:
+            return False
+        with database(home) as db:
+            actor = resolve_thread(db, thread, session)
+            for target in ([actor, recipient] if recipient else [actor]):
+                row = db.execute("""
+                    SELECT project_id FROM orchestration_v2_projection_threads
+                    WHERE thread_id=? AND deleted_at IS NULL
+                """, (target,)).fetchone()
+                if not row or not row[0] or row[0] in projects:
+                    return True
+        return False
+    except (OSError, ValueError, sqlite3.Error):
+        # Unreadable routing data cannot establish a legacy recipient.
+        return True
+
+
 def seat(db, thread, seats):
     seen = set()
     while thread and thread not in seen:
@@ -463,14 +498,14 @@ def architect_binding(home, db, thread, session, profile):
             selected = arg.split("=", 1)[1]
     if not selected or Path(selected).resolve() != Path(profile["path"]).resolve():
         return None, []
-    # An older registry can still point to the removed reply instructions.
-    passages = [p for p in project_sources(profile["passages"])
-                if (p.get("start"), p.get("end")) != ("Wait for the running helper", "with the same helper.")]
-    return "writer", passages  # Existing binding name for a Claude parent.
+    # An old launch argument can identify a legacy reader, but its profile
+    # text and delegation guidance no longer belong in any hook.
+    return "writer", []
 
 
 def architect_passages(home, db, thread, session, profile):
-    return architect_binding(home, db, thread, session, profile)[1]
+    """Older copies of the notes and watch commands still call this reader."""
+    return []
 
 
 def codex_global(db, thread, session):
@@ -495,20 +530,13 @@ def codex_global(db, thread, session):
 
 def actor_sources(home, db, config, bound, thread, session, lifecycle, *, strict=False):
     registered = project_sources(config["seats"].get(bound, []))
-    extra = []
-    if lifecycle and config.get("architectProfile"):
-        profile = config["architectProfile"]
-        extra.extend(architect_passages(home, db, thread, session, profile))
-        # An ordinary lead also delegates. Keep this independent of the Claude profile.
-        if profile.get("delegation") and active_parent(db, thread, session, profile):
-            extra.append(profile["delegation"])
     visible = [source for source in registered
-               if not source.get("seatOnly") or (lifecycle and thread == bound)] + extra
+               if not source.get("seatOnly") or (lifecycle and thread == bound)]
     if lifecycle and visible and (global_file := codex_global(db, thread, session)):
         visible = [s for s in visible if Path(s["path"]).expanduser().resolve() != global_file]
     if strict and lifecycle and thread == bound:
-        # Check hidden seat and profile sources without disclosing their text.
-        for source in registered + extra:
+        # Check hidden seat sources without disclosing their text.
+        for source in registered:
             if source not in visible:
                 passage(source)
     return visible
@@ -712,6 +740,12 @@ def brief_source(db, parent, child, session, terms):
 
 def render(home, thread=None, session=None, inbox_summary=False, recipient=None, strict=False):
     """The seat's disclosure. Past CAP characters it is still delivered; only an inspection (strict) refuses it."""
+    if host_supplies_context(home, thread, session, recipient):
+        return ""
+    return _legacy_render(home, thread, session, inbox_summary, recipient, strict)
+
+
+def _legacy_render(home, thread, session, inbox_summary, recipient=None, strict=False):
     config = registry(home)
     if not config or not (thread or session):
         return ""
@@ -747,10 +781,15 @@ def render(home, thread=None, session=None, inbox_summary=False, recipient=None,
         return "\n\n".join(parts)
 
 
-
 def hook_context(home, thread, event):
+    if host_supplies_context(home, thread, event.get("session_id")):
+        return ""
+    return _legacy_context(home, thread, event)
+
+
+def _legacy_context(home, thread, event):
     session = event["session_id"]
-    text = render(home, thread, session, inbox_summary=True)
+    text = _legacy_render(home, thread, session, inbox_summary=True)
     if not session:
         return text
     cache = home / "workflow-support/delivered.sqlite"
@@ -811,51 +850,6 @@ def stamp_guard(event, now=None):
             f"Not sent: the instruction gives {', '.join(dict.fromkeys(held))}, but it is {now:%H:%M:%S}Z. "
             "Take the time from `date -u` or leave the stamp out (T3 records when it was sent), "
             "write a plan as one (\"by\", \"due\", \"will\"), then send it again.")}}
-
-
-def delegate_targets(home, thread, session):
-    """Return the model and provider pairs for the active parent in this environment."""
-    astra = ("gpt-6.3-astra", "codex")
-    fable = ("claude-fable-5-2", "claudeAgent")
-    default = (astra,)
-    if not home or not isinstance(session, str) or not session:
-        return default
-    try:
-        profile = registry(home).get("architectProfile", {})
-        grants = profile.get("routedFableDelegates", {})
-        if not grants:
-            return default
-        with database(home) as db:
-            bound = native_thread(db, session)
-            if not bound or (thread and thread != bound):
-                return default
-            project = grants.get(bound)
-            if project_excluded(profile, project):
-                return default
-            row = active_parent(db, bound, session, profile)
-            if not row or row[2] != project or row[3] != session or (row[4], row[0]) != fable:
-                return default
-            if bound in profile.get("routedFableOnly", []):
-                return (fable,)
-            return astra, fable
-    except (OSError, sqlite3.Error, ValueError, KeyError, TypeError, AttributeError):
-        return default
-
-
-def delegate_guard(event, home=None, thread=None):
-    """Require an explicit allowed target, even when the parent uses that model."""
-    if event.get("tool_name") != "mcp__t3-code__delegate_task":
-        return None
-    target = (event.get("tool_input") or {}).get("target") or {}
-    allowed = delegate_targets(home, thread, event.get("session_id"))
-    for model, provider in allowed:
-        if (target.get("model") == model and target.get("providerInstanceId") == provider
-                and target.get("driverKind", provider) == provider):
-            return None
-    choices = " or ".join(f"target.model {m} and target.providerInstanceId {p}" for m, p in allowed)
-    return {"hookSpecificOutput": {
-        "hookEventName": "PreToolUse", "permissionDecision": "deny",
-        "permissionDecisionReason": f"Use {choices} for workers and reviewers. If unavailable, report it and wait."}}
 
 
 def decision_evidence(cards, question, preceding="", *, budget=1400):
@@ -955,7 +949,9 @@ def programme_context(home, thread, event):
 
 def hook_output(home, thread, event, now=None):
     """The passages when they are due, then the time. The time is last so the text before it stays cacheable."""
-    standing = hook_context(home, thread, event)
+    if host_supplies_context(home, thread, event.get("session_id")):
+        return ""
+    standing = _legacy_context(home, thread, event)
     stamp = clock(home, thread, event["session_id"], now)
     evidence = prompt_evidence(home, thread, event, CAP - len(standing) - len(stamp) - 4)
     return "\n\n".join(filter(None, [standing, evidence, programme_context(home, thread, event), stamp]))
@@ -977,8 +973,10 @@ def hook_evidence(home, config, db, thread, source_path, marker):
     if not row or not row[0] or native_thread(db, row[0]) != thread:
         raise pending("no unique active native session")
     session = row[0]
+    if host_supplies_context(home, thread, session):
+        raise ValueError("host-managed project has no current hook receipt")
     bound = seat(db, thread, config["seats"])
-    text = render(home, thread, session, inbox_summary=True)
+    text = _legacy_render(home, thread, session, inbox_summary=True)
     # Check real passages. An unavailable-source notice can also have a receipt.
     matched = False
     sources = actor_sources(home, db, config, bound, thread, session, True)
@@ -1076,7 +1074,9 @@ def main():
     if args.operation == "hook":
         event = json.load(sys.stdin.buffer)
         if event.get("hook_event_name") == "PreToolUse":
-            decision = delegate_guard(event, home, args.thread) or stamp_guard(event)
+            if host_supplies_context(home, args.thread, event.get("session_id")):
+                return
+            decision = stamp_guard(event)
             if decision:
                 print(json.dumps(decision))
             return
@@ -1090,7 +1090,8 @@ def main():
             print(json.dumps(steer_receipts(db, args.thread, args.recipient, args.request)))
     elif args.operation == "context":
         text = render(home, args.thread, recipient=args.recipient, inbox_summary=args.lifecycle)
-        print(text)
+        if text:
+            print(text)
         if args.lifecycle:
             render(home, args.thread, inbox_summary=True, strict=True)
     else:

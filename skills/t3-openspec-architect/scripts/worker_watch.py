@@ -167,15 +167,15 @@ def cmd_hook(args, home):
     if name not in ("SessionStart", "UserPromptSubmit"):
         return
     module = support()
+    if module.host_supplies_context(home, args.thread, event.get("session_id")):
+        return
     config = module.registry(home)
     with module.database(home) as db:
         thread = module.resolve_thread(db, args.thread, event.get("session_id"))
         if not thread:
             return
-        # Only a registered seat or an architect hears about its workers.
+        # Only a registered seat hears about its workers.
         known = thread in config.get("seats", {})
-        if not known and config.get("architectProfile"):
-            known = bool(module.architect_passages(home, db, thread, None, config["architectProfile"]))
         if not known:
             return
         text = notices(db, thread, datetime.now(timezone.utc))

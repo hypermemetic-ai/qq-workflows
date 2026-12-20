@@ -96,6 +96,20 @@ class WorkerWatch(unittest.TestCase):
         self.db.commit()
         self.assertIn("Worker jab", self.hook())
 
+    def test_enrolled_project_keeps_list_but_no_worker_notices(self):
+        self.worker("jab", "completed", [("failed", ago(hours=1), ago(hours=1))])
+        self.db.execute("ALTER TABLE orchestration_v2_projection_threads ADD COLUMN project_id")
+        self.db.execute("INSERT INTO orchestration_v2_projection_threads(thread_id,project_id) VALUES ('seat','art')")
+        self.db.commit()
+        route = self.home / "workflow-support/instructions.json"
+        route.write_text(json.dumps(dict(version=1, projects={"art":{}}, rules=[], documents={})))
+        self.assertEqual(self.hook("SessionStart", thread=None, session="native-1"), "")
+        self.assertEqual(self.hook(), "")
+        self.assertFalse((route.parent / "worker-watch.sqlite").exists())
+        self.assertIn("Worker jab", self.run_cli("list"))
+        route.unlink()
+        self.assertIn("Worker jab", self.hook())
+
     def test_other_stalls_and_what_is_left_alone(self):
         self.worker("queued", "idle", [("failed", ago(days=2), ago(days=2)), ("queued", ago(hours=5), None)])
         # A run left queued in the record for days, whatever was done about its task since.

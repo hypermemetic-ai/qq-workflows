@@ -1,6 +1,8 @@
-"""Add workflow disclosure hooks to this user's Claude and Codex settings, the owner-notes
-reminder after a Claude compaction, the notice that a worker has stopped, and Claude's check
-that a worker instruction gives no time the clock has not reached."""
+"""Inspect or explicitly maintain the legacy Claude and Codex passage hooks.
+
+T3 supplies project instructions itself. The default invocation changes nothing.
+Existing standalone consumers can still install and check the registry reader.
+"""
 import argparse
 import asyncio
 import json
@@ -12,7 +14,6 @@ import sys
 import tempfile
 
 
-SEND_TOOLS = "^mcp__t3-code__(t3_thread_send|delegate_task)$"
 SESSION_MATCHER = "^(startup|resume|compact|fork|clear)$"
 
 
@@ -105,37 +106,21 @@ def check_access(home, script):
     print("Verified workflow route, registered context and cache directory access.")
 
 
-def install(path, command, check, notes_command=None, watch_command=None, stamp_guard=False):
+def install(path, command, check):
     path = path.resolve()  # Account-specific Codex homes may share a hooks.json symlink.
     old = path.read_bytes() if path.exists() else None
     config = json.loads(old.decode("utf-8-sig")) if old is not None else {}
     changed = False
-    wanted = []
+    script = "workflow_support.py"
     for event in ("SessionStart", "UserPromptSubmit"):
         group = {"hooks": [{"type": "command", "command": command, "timeout": 5}]}
         if event == "SessionStart":
             group["matcher"] = SESSION_MATCHER
-        wanted.append((event, group, "workflow_support.py"))
-    if notes_command:
-        # Its own entry, so its output after compaction stays separate from the passages.
-        wanted.append(("SessionStart", {"matcher": "^compact$", "hooks": [
-            {"type": "command", "command": notes_command, "timeout": 5}]}, "owner_notes.py"))
-    if watch_command:
-        # Its own entries too: it speaks only when a worker has stopped, whatever the passages hold.
-        for event in ("SessionStart", "UserPromptSubmit"):
-            group = {"hooks": [{"type": "command", "command": watch_command, "timeout": 5}]}
-            if event == "SessionStart":
-                group["matcher"] = SESSION_MATCHER
-            wanted.append((event, group, "worker_watch.py"))
-    if stamp_guard:
-        # Claude only: refuse a worker instruction that gives a time the clock has not reached.
-        wanted.append(("PreToolUse", {"matcher": SEND_TOOLS, "hooks": [
-            {"type": "command", "command": command, "timeout": 5}]}, "workflow_support.py"))
-    for event, group, script in wanted:
         groups = config.setdefault("hooks", {}).setdefault(event, [])
-        if group in groups:
+        matches = [h for g in groups for h in g["hooks"] if script in h.get("command", "")]
+        if group in groups and len(matches) == 1:
             continue
-        if any(script in h.get("command", "") for g in groups for h in g["hooks"]):
+        if matches:
             raise ValueError(f"review the existing {event} {script} hook in {path}")
         changed = True
         groups.append(group)
@@ -161,30 +146,29 @@ def install(path, command, check, notes_command=None, watch_command=None, stamp_
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--legacy", action="store_true", help="install only the standalone passage reader")
     mode.add_argument("--check", action="store_true", help="verify settings and Codex hook trust, including T3's active home")
     mode.add_argument("--check-access", action="store_true", help="verify the installed registry from the session user's shell")
     parser.add_argument("--codex-home", type=Path, action="append")
     args = parser.parse_args()
+    if not (args.legacy or args.check or args.check_access):
+        print("No hooks installed. Only standalone registry consumers need --legacy.")
+        sys.exit(0)
     home = Path(os.getenv("T3CODE_HOME") or Path.home() / ".t3")
     script = home / "claude-architect/.claude/skills/t3-openspec-architect/scripts/workflow_support.py"
     if not script.is_file():
-        parser.error(f"install the architect skill first: {script}")
+        parser.error(f"missing legacy helper: {script}")
     def hook_command(target):
         words = [Path(sys.executable).as_posix(), "-I", target.as_posix(), "hook"]
         return subprocess.list2cmdline(words) if os.name == "nt" else shlex.join(words)
     command = hook_command(script)
-    notes = script.with_name("owner_notes.py")
-    watch = script.with_name("worker_watch.py")
     try:
+        if "def host_supplies_context(" not in script.read_text(encoding="utf-8-sig"):
+            raise ValueError("update the installed workflow helper before using legacy hooks")
         if args.check_access:
             check_access(home, script)
             sys.exit(0)
-        for needed in (notes, watch):
-            if not needed.is_file():
-                raise ValueError(f"install the current architect skill first: {needed}")
-        # The owner-notes reminder follows a Claude compaction; Codex gets the passages only.
-        install(Path(os.getenv("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "settings.json", command,
-                args.check, hook_command(notes), hook_command(watch), stamp_guard=True)
+        install(Path(os.getenv("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "settings.json", command, args.check)
         folders = args.codex_home or [Path(os.getenv("CODEX_HOME") or Path.home() / ".codex")]
         if args.check:
             asyncio.run(check_codex(home, folders, command))

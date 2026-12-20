@@ -40,7 +40,7 @@ class InstallerTests(unittest.TestCase):
         custom.mkdir(parents=True)
         (custom / "SKILL.md").write_text("# Architect\n")
         (self.checkout / "docs").mkdir()
-        (self.checkout / "docs/t3-architect-instructions.md").write_text("# T3\nParent plans; assigned workers implement.\n")
+        (self.checkout / "docs/t3-architect-instructions.md").write_text("")
 
     def argv(self):
         return ["--source-checkout", str(self.checkout), "--t3-home", str(self.t3),
@@ -86,7 +86,7 @@ class InstallerTests(unittest.TestCase):
                                             "enabled": True, "config": dict(owned)}}})
         return codex
 
-    def test_new_threads_default_to_astra_and_reuse_the_builtin_codex_provider(self):
+    def test_fresh_install_links_helpers_without_creating_provider_settings(self):
         home_before = self.snapshot(self.home)
         checkout_before = self.snapshot(self.checkout)
         code, output, error = self.invoke()
@@ -99,25 +99,15 @@ class InstallerTests(unittest.TestCase):
                          (self.checkout / "skills" / installer.CUSTOM_SKILL).resolve())
         self.assertEqual(os.readlink(self.profile / "instructions.md"),
                          str(self.checkout / "docs/t3-architect-instructions.md"))
-        self.assertIn("Parent plans; assigned workers implement.", (self.profile / "instructions.md").read_text())
+        self.assertEqual((self.profile / "instructions.md").read_bytes(), b"")
         self.assertFalse((self.t3 / "codex").exists())
-        settings = self.settings()
-        self.assertEqual(settings["defaultRuntimeMode"], "full-access")
-        self.assertEqual(settings["defaultThreadEnvMode"], "worktree")
-        self.assertEqual(settings["defaultModelSelection"], {"instanceId": "codex", "model": "gpt-6.3-astra",
-                                                              "options": [{"id": "reasoningEffort", "value": "xhigh"}]})
-        self.assertEqual(settings["textGenerationModelSelection"],
-                         {"instanceId": "codex", "model": "gpt-6.3-astra",
-                          "options": [{"id": "reasoningEffort", "value": "low"}]})
-        claude = settings["providerInstances"]["claudeAgent"]
-        self.assertEqual((claude["driver"], claude["enabled"], claude["displayName"]),
-                         ("claudeAgent", True, "Claude Architect"))
-        self.assertEqual(claude["config"], {"binaryPath": str(self.binary), "autoCompactWindow": "300000",
-                                            "launchArgs": self.owned_args()})
-        self.assertNotIn("homePath", claude["config"])
-        self.assertNotIn("codex", settings["providerInstances"])
-        self.assertNotIn("providers", settings)
-        self.assertEqual(settings["storageCleanup"], {"worktreeOnMerge": True})
+        self.assertFalse(self.settings_path().exists())
+
+    def test_profile_sources_cannot_reinstall_instructions(self):
+        root = Path(__file__).resolve().parents[1]
+        self.assertEqual((root / "docs/t3-architect-instructions.md").read_bytes(), b"")
+        skill = (root / "skills" / installer.CUSTOM_SKILL / "SKILL.md").read_text()
+        self.assertIn("disable-model-invocation: true", skill)
 
     def test_leaves_existing_extra_skill_links_alone_even_when_their_targets_retire(self):
         extra = self.profile / ".claude/skills/openspec-explore"
@@ -136,36 +126,29 @@ class InstallerTests(unittest.TestCase):
                 self.assertEqual(self.settings()["providerInstances"]["claudeAgent"]["displayName"], name)
                 self.assertEqual(self.invoke("--check")[0], 0)
 
-    def test_verifier_requires_only_the_architect_skill(self):
-        self.assertEqual(self.invoke()[0], 0)
+    def test_verifier_rejects_stale_flags_and_requires_no_specific_skill_or_model(self):
         verifier = Path(__file__).resolve().parents[1] / "scripts/verify-t3-openspec.mjs"
-        for name, expected in ((installer.CUSTOM_SKILL, 0), ("unrelated", 1)):
-            with self.subTest(name=name):
-                reply = {"type": "control_response", "response": {"request_id": "verify-init",
-                         "subtype": "success", "response": {"account": {}, "commands": [{"name": name}],
-                         "current_permission_mode": "bypassPermissions"}}}
-                self.binary.write_text("#!/bin/sh\nread -r request\necho '" + json.dumps(reply) + "'\n")
-                result = subprocess.run(["node", verifier, "--t3-home", self.t3, self.checkout],
-                                        text=True, capture_output=True, timeout=5)
-                self.assertEqual(result.returncode, expected, result.stderr)
-                if expected:
-                    self.assertIn("missing skill " + installer.CUSTOM_SKILL, result.stderr)
-
-    def test_migrates_codex_install_removing_only_owned_codex_settings(self):
-        codex = self.install_legacy_codex()
-        settings = self.settings()
-        settings["providerInstances"]["codex"]["config"]["launchArgs"] = "--keep-me"
-        settings["providers"]["codex"]["env"] = {"KEEP": "yes"}
-        self.write_settings(settings)
-        legacy_before = self.snapshot(codex)
+        self.write_settings({"providerInstances": {"claudeAgent": {"config": {
+            "binaryPath": str(self.binary), "launchArgs": self.owned_args()}}}})
+        cmd = ["node", verifier, "--t3-home", self.t3, self.checkout]
+        reply = {"type": "control_response", "response": {"request_id": "verify-init",
+                 "subtype": "success", "response": {"account": {}, "commands": []}}}
+        self.binary.write_text("#!/bin/sh\ncase \"$*\" in *--model*|*--add-dir*|*--append*) exit 1;; esac\n"
+                               "read -r request\necho '" + json.dumps(reply) + "'\n")
+        result = subprocess.run(cmd, text=True, capture_output=True, timeout=5)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("launch arguments", result.stderr)
         self.assertEqual(self.invoke()[0], 0)
-        after = self.settings()
-        self.assertEqual(after["providerInstances"]["codex"],
-                         {"driver": "codex", "enabled": True, "config": {"launchArgs": "--keep-me"}})
-        self.assertEqual(after["providers"], {"codex": {"env": {"KEEP": "yes"}}})
-        self.assertEqual(after["providerInstances"]["claudeAgent"]["displayName"], "Claude Architect")
-        # Old Codex conversations stay on disk.
-        self.assertEqual(self.snapshot(codex), legacy_before)
+        result = subprocess.run(cmd, text=True, capture_output=True, timeout=5)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_preserves_existing_codex_profile_and_history(self):
+        codex = self.install_legacy_codex()
+        settings = self.settings_path().read_bytes()
+        before = self.snapshot(codex)
+        self.assertEqual(self.invoke()[0], 0)
+        self.assertEqual(self.settings_path().read_bytes(), settings)
+        self.assertEqual(self.snapshot(codex), before)
 
     def test_codex_stays_enabled_or_disabled_as_found(self):
         for enabled in (True, False):
@@ -176,18 +159,12 @@ class InstallerTests(unittest.TestCase):
                 self.assertEqual(self.invoke()[0], 0)
                 self.assertEqual(self.settings()["providerInstances"]["codex"], codex)
 
-    def test_migration_drops_empty_legacy_codex_settings(self):
-        self.install_legacy_codex()
-        self.assertEqual(self.invoke()[0], 0)
-        after = self.settings()
-        self.assertNotIn("providers", after)
-        self.assertEqual(after["providerInstances"]["codex"], {"driver": "codex", "enabled": True})
-
     def test_preserves_unrelated_settings_and_codex_configuration_outside_the_legacy_home(self):
         existing = {"theme": "dark", "projects": [{"path": "/keep/project"}],
                     "providers": {"codex": {"homePath": "/user/codex"}, "cursor": {"x": 1}},
                     "providerInstances": {"codex": {"driver": "codex", "config": {"homePath": "/user/codex"}},
                                           "other": {"driver": "cursor", "enabled": True, "config": {"custom": 2}}}}
+        existing["providerInstances"]["claudeAgent"] = {"config": {"launchArgs": self.owned_args()}}
         self.write_settings(existing)
         self.assertEqual(self.invoke()[0], 0)
         after = self.settings()
@@ -204,33 +181,52 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(stat.S_IMODE(manifests[0].parent.stat().st_mode), 0o700)
         self.assertEqual(stat.S_IMODE((manifests[0].parent / backup_name).stat().st_mode), 0o600)
 
-    def test_launch_arguments_keep_unrelated_flags_and_refuse_conflicts(self):
-        self.write_settings({"providerInstances": {"claudeAgent": {"driver": "claudeAgent", "config": {
-            "launchArgs": "--chrome --autocompact 300000", "homePath": "/custom/claude"}}}})
+    def test_migration_removes_owned_args_only_including_project_overrides(self):
+        other = "--add-dir /elsewhere --append-system-prompt-file=/custom --name 'two words'"
+        config = {"launchArgs": other + " " + self.owned_args(), "homePath": "/custom/claude"}
+        existing = {
+            "defaultModelSelection": {"model": "selected"},
+            "textGenerationModelSelection": {"model": "selected-text"},
+            "defaultRuntimeMode": "approval-required",
+            "storageCleanup": {"worktreeOnMerge": False},
+            "providers": {"claudeAgent": {"launchArgs": self.owned_args()}},
+            "providerInstances": {"east": {"driver": "claudeAgent", "enabled": False, "config": config},
+                                  "codex": {"config": {"launchArgs": self.owned_args()}}},
+            "projectSettingsOverrides": {"art": {"providerInstances": {
+                "east": {"config": {"launchArgs": self.owned_args()}},
+                "claudeAgent": {"config": {"launchArgs": "--chrome " + self.owned_args()}}}}}}
+        self.write_settings(existing)
+        self.assertEqual(self.invoke("--check")[0], 1)
+        self.assertEqual(self.settings(), existing)
         self.assertEqual(self.invoke()[0], 0)
-        config = self.settings()["providerInstances"]["claudeAgent"]["config"]
-        self.assertEqual(config["launchArgs"], "--chrome --autocompact 300000 " + self.owned_args())
-        self.assertEqual(config["homePath"], "/custom/claude")
+        config["launchArgs"] = other
+        existing["providers"]["claudeAgent"] = {}
+        overrides = existing["projectSettingsOverrides"]["art"]["providerInstances"]
+        overrides["east"]["config"] = {}
+        overrides["claudeAgent"]["config"] = {"launchArgs": "--chrome"}
+        self.assertEqual(self.settings(), existing)
         self.assertEqual(self.invoke("--check")[0], 0)
+        self.assertEqual(self.invoke()[0], 0)
+        self.assertEqual(self.settings(), existing)
 
-        settings = self.settings()
-        settings["providerInstances"]["claudeAgent"]["config"]["launchArgs"] = "--add-dir /elsewhere"
-        self.write_settings(settings)
+    def test_malformed_launch_args_leave_settings_and_links_untouched(self):
+        self.write_settings({"providerInstances": {"claudeAgent": {"config": {
+            "launchArgs": '--note "unclosed ' + self.owned_args()}}}})
         before = self.snapshot(self.root)
-        code, _, errors = self.invoke()
-        self.assertEqual(code, 2)
-        self.assertIn("conflicting Claude launch argument --add-dir", errors)
+        self.assertEqual(self.invoke()[0], 2)
         self.assertEqual(self.snapshot(self.root), before)
 
-    def test_leaves_the_default_to_an_all_projects_astra_planner(self):
-        astra = {"instanceId": "codex", "model": "gpt-6.2-astra"}
-        (self.t3 / "astra-planner").mkdir(parents=True)
-        (self.t3 / "astra-planner/install.json").write_text(json.dumps({"all": {"excluded": ["hatch"]}}))
-        (self.t3 / "userdata").mkdir(parents=True, exist_ok=True)
-        (self.t3 / "userdata/settings.json").write_text(json.dumps({"defaultModelSelection": astra}))
-        self.assertEqual(self.invoke()[0], 0)
-        self.assertEqual(self.settings()["defaultModelSelection"], astra)
-        self.assertEqual(self.invoke("--check")[0], 0)
+    def test_settings_only_migrates_copied_install_without_replacing_files(self):
+        self.profile.mkdir(parents=True)
+        (self.profile / "instructions.md").write_text("old copy")
+        (self.profile / ".claude/skills" / installer.CUSTOM_SKILL).mkdir(parents=True)
+        before = self.snapshot(self.profile)
+        self.write_settings({"providerInstances":{"claudeAgent":{"config":{"launchArgs":self.owned_args()}}}})
+        self.assertEqual(self.invoke("--settings-only", "--check")[0], 1)
+        self.assertEqual(self.invoke("--settings-only")[0], 0)
+        self.assertEqual(self.settings()["providerInstances"]["claudeAgent"]["config"], {})
+        self.assertEqual(self.invoke("--settings-only", "--check")[0], 0)
+        self.assertEqual(self.snapshot(self.profile), before)
 
     def test_idempotent_install_and_read_only_check(self):
         before = self.snapshot(self.root)
@@ -275,28 +271,6 @@ class InstallerTests(unittest.TestCase):
         self.assertIn("refusing conflicting link", errors)
         self.assertEqual(self.snapshot(self.root), before)
 
-    def test_server_normalized_runtime_default_and_formatting_remain_idempotent(self):
-        self.assertEqual(self.invoke()[0], 0)
-        normalized = self.settings()
-        normalized.pop("defaultRuntimeMode")
-        # Mimic T3's omission of defaults and its independent JSON formatting.
-        self.settings_path().write_text(json.dumps(normalized, sort_keys=True, separators=(",", ":")))
-        before = self.snapshot(self.root)
-        mtime = self.settings_path().stat().st_mtime_ns
-        self.assertEqual(self.invoke("--check")[0], 0)
-        self.assertEqual(self.invoke()[0], 0)
-        self.assertEqual(self.snapshot(self.root), before)
-        self.assertEqual(self.settings_path().stat().st_mtime_ns, mtime)
-
-        normalized["textGenerationModelSelection"] = {"instanceId": "claudeAgent", "model": "claude-opus-5-5"}
-        self.settings_path().write_text(json.dumps(normalized))
-        reverted = self.settings_path().read_bytes()
-        self.assertEqual(self.invoke("--check")[0], 1)
-        self.assertEqual(self.settings_path().read_bytes(), reverted)
-        self.assertEqual(self.invoke()[0], 0)
-        self.assertEqual(self.settings()["textGenerationModelSelection"]["instanceId"], "codex")
-        self.assertEqual(self.invoke("--check")[0], 0)
-
     def test_refuses_conflicting_links_and_skill_directories_without_mutation(self):
         for kind in ("symlink", "directory", "file"):
             with self.subTest(kind=kind):
@@ -335,7 +309,6 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(self.invoke("--t3-home", str(self.checkout / "state"))[0], 2)
         self.assertEqual(self.invoke("--profile", str(self.checkout / "profile"))[0], 2)
         self.assertEqual(self.invoke("--profile", str(self.home / ".claude/architect"))[0], 2)
-        self.assertEqual(self.invoke("--profile", str(self.root / "profile with space"))[0], 2)
         self.assertEqual(self.snapshot(self.root), before)
 
     def test_refuses_unowned_profile_files_and_markers_without_mutation(self):
@@ -364,22 +337,18 @@ class InstallerTests(unittest.TestCase):
 
 class LaunchArgsTests(unittest.TestCase):
     owned = {"add-dir": "/p", "append-system-prompt-file": "/p/instructions.md"}
-    result = "--add-dir /p --append-system-prompt-file /p/instructions.md"
-
-    def test_appends_owned_flags_and_accepts_existing_owned_values(self):
-        for existing in ("", self.result, "--add-dir=/p", "--append-system-prompt-file /p/instructions.md --add-dir /p"):
+    def test_removes_duplicate_and_inline_owned_arguments_only(self):
+        for existing in ("", "--add-dir /p", "--add-dir=/p --add-dir /p",
+                         "--append-system-prompt-file '/p/instructions.md' --add-dir /p",
+                         '--append-system-prompt-file="/p/instructions.md"'):
             with self.subTest(existing=existing):
-                self.assertEqual(installer.launch_args(existing, self.owned), self.result)
+                self.assertEqual(installer.launch_args(existing, self.owned), "")
 
-    def test_preserves_quoted_unrelated_arguments(self):
-        self.assertEqual(installer.launch_args("--name 'two words' --chrome", self.owned),
-                         "--name 'two words' --chrome " + self.result)
-
-    def test_refuses_conflicting_or_valueless_owned_flags(self):
-        for existing in ("--add-dir /other", "--append-system-prompt-file=/x.md", "--add-dir --chrome"):
-            with self.subTest(existing=existing):
-                with self.assertRaises(installer.InstallError):
-                    installer.launch_args(existing, self.owned)
+    def test_preserves_unrelated_quoted_arguments_and_windows_paths(self):
+        args = r'--name "two words" --add-dir D:\elsewhere --note "--add-dir /p"'
+        self.assertEqual(installer.launch_args(args + " --add-dir /p", self.owned), args)
+        owned = {"add-dir": r"C:\User Files\profile"}
+        self.assertEqual(installer.launch_args(args + r' --add-dir "C:\User Files\profile"', owned), args)
 
 
 if __name__ == "__main__":

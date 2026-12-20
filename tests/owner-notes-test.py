@@ -1,4 +1,5 @@
 """The owner's words come back whole, and open notes are stored only as slices of them."""
+from contextlib import closing
 import hashlib
 import importlib.util
 import json
@@ -262,6 +263,18 @@ class OwnerNotes(unittest.TestCase):
         # A thread that is no registered seat and keeps no notes hears nothing.
         self.assertEqual(self.hook("compact", thread="other"), "")
         self.assertEqual(self.hook("compact", thread="worker-without-owner"), "")
+
+    def test_enrolled_project_silences_hook_but_keeps_notes(self):
+        self.add_collar()
+        with closing(sqlite3.connect(self.home / "userdata/statev2.sqlite")) as db, db:
+            db.execute("CREATE TABLE orchestration_v2_projection_threads(thread_id, project_id, deleted_at)")
+            db.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('parent','art',NULL)")
+        route = self.home / "workflow-support/instructions.json"
+        route.write_text(json.dumps(dict(version=1, projects={"art":{}}, rules=[], documents={})))
+        self.assertEqual(self.hook("compact", thread=None, session="native-1"), "")
+        self.assertIn("collar high", self.run_cli("list").stdout)
+        route.unlink()
+        self.assertIn("collar high", self.hook("compact"))
 
     def test_hook_caps_its_list(self):
         notes = [{"id": i, "part": "collar", "thread": "parent", "message": "m1",

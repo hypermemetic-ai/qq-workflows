@@ -1,14 +1,9 @@
 #!/usr/bin/env python3
-"""Install the architect profile for T3 Code's existing Claude sessions.
+"""Refresh compatibility links and retire the old Claude launch flags.
 
-The private profile links the architect skill and instructions. Claude keeps
-its normal login and configuration. The Codex provider stays enabled or
-disabled as found. Only settings owned by the retired installer are removed.
-T3 removes a thread's worktree once its pull request is merged.
-
-Source checkouts, Claude homes and project repositories are never written. Run
---check to verify without changing files. Replaced files are backed up under
-the private T3 home, outside the source checkout.
+--settings-only also works on hosts with copied helpers. Keep the selected
+providers, models, runtime and unrelated flags. Replaced files are backed up
+under the private T3 home. Run --check to inspect without writing.
 """
 from __future__ import annotations
 
@@ -18,8 +13,7 @@ import datetime
 import json
 import os
 from pathlib import Path
-import shlex
-import shutil
+import re
 import sys
 import tempfile
 import uuid
@@ -28,17 +22,8 @@ import uuid
 # Keep installed paths, ownership markers and provider settings compatible.
 CUSTOM_SKILL = "t3-openspec-architect"
 OWNER = "t3-openspec-architect"
-MARKER_VERSION = 2
+MARKER_VERSION = 3
 INSTANCE = "claudeAgent"
-LEGACY_CODEX_NAME = "OpenSpec Architect"
-MODEL = "gpt-6.3-astra"
-# Commit messages, branch names and titles are short one-shot writes.
-TEXT_GENERATION_OPTIONS = [{"id": "reasoningEffort", "value": "low"}]
-AUTO_COMPACT_WINDOW = "300000"
-# Flags T3 forwards to the Claude Agent SDK as extraArgs, one value per flag.
-OWNED_FLAGS = ("add-dir", "append-system-prompt-file")
-# Codex settings written by the retired Codex profile installer.
-LEGACY_CODEX_KEYS = ("homePath", "setupMode", "binaryPath")
 
 
 class InstallError(Exception):
@@ -67,17 +52,10 @@ def require_link(path, target):
 
 
 def json_object(path):
-    value = json.loads(path.read_text()) if path.exists() else {}
+    value = json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else {}
     if not isinstance(value, dict):
         raise InstallError(f"expected JSON object: {path}")
     return value
-
-
-def object_field(value, name):
-    child = value.setdefault(name, {})
-    if not isinstance(child, dict):
-        raise InstallError(f"expected settings object: {name}")
-    return child
 
 
 def absolute(path):
@@ -96,85 +74,51 @@ def atomic_write(path, data):
 
 
 def launch_args(existing, owned):
-    """Replace owned flags in T3's launch argument string, keeping the rest.
-
-    T3 parses the string into a flag map, so a second value for an owned flag
-    would silently replace the profile. Values pointing elsewhere are refused.
-    """
+    """Strip exact profile paths. Preserve quoted arguments and Windows separators."""
     if not isinstance(existing, str):
         raise InstallError("Claude launchArgs must be a string")
-    tokens = shlex.split(existing)
+    # Keep other tokens verbatim, including flags inside a quoted prompt.
+    tokens = re.findall(r"""(?:[^\s'"]+|"(?:\\.|[^"\\])*"|'[^']*')+|\S""", existing)
+    if any(token in ("'", '"') for token in tokens):
+        raise InstallError("unbalanced quotes in Claude launchArgs")
     kept = []
     index = 0
     while index < len(tokens):
         token = tokens[index]
-        name, _, inline = token[2:].partition("=") if token.startswith("--") else ("", "", "")
-        if name in OWNED_FLAGS:
-            if inline:
-                value = inline
-            elif index + 1 < len(tokens) and not tokens[index + 1].startswith("--"):
+        flag, equals, value = token.partition("=")
+        if flag.startswith("--") and flag[2:] in owned:
+            if not equals and index + 1 < len(tokens):
                 value = tokens[index + 1]
-                index += 1
-            else:
-                value = ""
-            if value != owned[name]:
-                raise InstallError(f"refusing conflicting Claude launch argument --{name}: {value}")
-        else:
-            kept.append(token)
+            value = value.strip("'\"")
+            path = Path(value)
+            if value.startswith(("~/", "~\\")):
+                path = path.expanduser()
+            if value and path == Path(owned[flag[2:]]):
+                index += 1 if equals else 2
+                continue
+        kept.append(token)
         index += 1
-    for name in OWNED_FLAGS:
-        kept += [f"--{name}", owned[name]]
-    return shlex.join(kept)
+    return existing if len(tokens) == len(kept) else " ".join(kept)
 
 
-def retire_codex(settings, legacy_home):
-    """Remove only the settings the Codex profile installer owned.
-
-    Preserve the existing Codex provider’s enabled state.
-    """
-    def drop_owned(config):
-        if legacy_home is not None and config.get("homePath") == str(legacy_home):
-            for key in LEGACY_CODEX_KEYS:
-                config.pop(key, None)
-
-    providers = settings.get("providers")
-    if isinstance(providers, dict) and isinstance(providers.get("codex"), dict):
-        drop_owned(providers["codex"])
-        if not providers["codex"]:
-            del providers["codex"]
-        if not providers:
-            del settings["providers"]
-    instances = settings.get("providerInstances")
-    instance = instances.get("codex") if isinstance(instances, dict) else None
-    if not isinstance(instance, dict):
-        return
-    config = instance.get("config")
-    if isinstance(config, dict):
-        drop_owned(config)
-        if not config:
-            del instance["config"]
-    if instance.get("displayName") == LEGACY_CODEX_NAME:
-        del instance["displayName"]
+def retire_profile(settings, profile):
+    owned = {"add-dir": str(profile), "append-system-prompt-file": str(profile / "instructions.md")}
+    instances = settings.get("providerInstances", {})
+    for scope in [settings, *settings.get("projectSettingsOverrides", {}).values()]:
+        configs = [scope.get("providers", {}).get(INSTANCE, {})]
+        for key, instance in scope.get("providerInstances", {}).items():
+            if instance.get("driver", instances.get(key, {}).get("driver", key)) == INSTANCE:
+                configs.append(instance.get("config", {}))
+        for config in configs:
+            if "launchArgs" in config and config["launchArgs"]:
+                stripped = launch_args(config["launchArgs"], owned)
+                if stripped:
+                    config["launchArgs"] = stripped
+                else:
+                    del config["launchArgs"]
 
 
-def install(args):
-    checkout = absolute(args.source_checkout)
-    t3_home = absolute(args.t3_home)
-    profile = absolute(args.profile or t3_home / "claude-architect")
-    if t3_home.resolve().is_relative_to(checkout.resolve()) or profile.resolve().is_relative_to(checkout.resolve()):
-        raise InstallError("T3 state and private backups must live outside the source checkout")
-    claude_home = Path.home() / ".claude"
-    if profile.resolve().is_relative_to(claude_home.resolve()):
-        raise InstallError("the architect profile must live outside the Claude home")
-    if any(char.isspace() or char in "\"'\\" for char in str(profile)):
-        raise InstallError("the architect profile path must not contain whitespace, quotes or backslashes")
-    binary = absolute(args.claude_binary or Path.home() / ".local/bin/claude")
-    if not binary.is_file() or not os.access(binary, os.X_OK):
-        found = shutil.which("claude") if not args.claude_binary else None
-        if not found:
-            raise InstallError("Claude Code executable missing; supply --claude-binary")
-        binary = absolute(found)
-
+def compatibility_links(checkout, profile):
     source_instructions = checkout / "docs/t3-architect-instructions.md"
     if not source_instructions.is_file():
         raise InstallError(f"missing T3 instructions: {source_instructions}")
@@ -186,13 +130,11 @@ def install(args):
             raise InstallError(f"missing source skill: {target}")
         require_link(path, target)
 
-    settings_path = t3_home / "userdata/settings.json"
     instructions_path = profile / "instructions.md"
     marker_path = profile / ".t3-openspec-architect.json"
-    for directory in (t3_home, t3_home / "userdata", t3_home / "backups", profile, profile / ".claude", skills):
+    for directory in (profile, profile / ".claude", skills):
         require_directory(directory)
-    for path in (settings_path, marker_path):
-        require_regular(path)
+    require_regular(marker_path)
     if marker_path.exists():
         existing_marker = json_object(marker_path)
         if existing_marker.get("owner") != OWNER or existing_marker.get("profile") != str(profile):
@@ -205,50 +147,33 @@ def install(args):
         require_link(instructions_path, source_instructions)
     links[instructions_path] = source_instructions
 
-    # The retired Codex installer recorded its dedicated home in this marker.
-    legacy_home = None
-    legacy_marker = t3_home / "codex/.t3-openspec-architect.json"
-    if legacy_marker.is_file() and not legacy_marker.is_symlink():
-        recorded = json_object(legacy_marker)
-        if recorded.get("owner") == OWNER and isinstance(recorded.get("codexHome"), str):
-            legacy_home = recorded["codexHome"]
+    marker = {"owner": OWNER, "version": MARKER_VERSION, "sourceCheckout": str(checkout),
+              "profile": str(profile), "instance": INSTANCE}
+    return links, {marker_path: (json.dumps(marker, indent=2) + "\n").encode()}, copied_instructions
 
+
+def install(args):
+    checkout = absolute(args.source_checkout)
+    t3_home = absolute(args.t3_home)
+    profile = absolute(args.profile or t3_home / "claude-architect")
+    if t3_home.resolve().is_relative_to(checkout.resolve()) or profile.resolve().is_relative_to(checkout.resolve()):
+        raise InstallError("T3 state and private backups must live outside the source checkout")
+    if profile.resolve().is_relative_to((Path.home() / ".claude").resolve()):
+        raise InstallError("the architect profile must live outside the Claude home")
+    if args.claude_binary and not os.access(absolute(args.claude_binary), os.X_OK):
+        raise InstallError("Claude Code executable missing")
+    settings_path = t3_home / "userdata/settings.json"
+    for directory in (t3_home, t3_home / "userdata", t3_home / "backups"):
+        require_directory(directory)
+    require_regular(settings_path)
+    links, writes, copied_instructions = ({}, {}, False) if args.settings_only else compatibility_links(checkout, profile)
+    instructions_path = profile / "instructions.md"
+    original = settings_path.read_bytes() if settings_path.exists() else None
     settings = json_object(settings_path)
     current_settings = copy.deepcopy(settings)
-    # T3 omits values equal to server defaults when persisting settings. Its
-    # runtime default is full-access, so the omitted key is already configured.
-    current_settings.setdefault("defaultRuntimeMode", "full-access")
-    # Once the Astra planner owns the environment default for every project,
-    # leave that choice to it; the Claude profile still serves explicit selections.
-    astra = t3_home / "astra-planner/install.json"
-    astra_owns_default = astra.is_file() and bool(json_object(astra).get("all"))
-    if not astra_owns_default:
-        settings["defaultModelSelection"] = {"instanceId": "codex", "model": MODEL,
-                                             "options": [{"id": "reasoningEffort", "value": "xhigh"}]}
-    settings.update(
-        defaultRuntimeMode="full-access", defaultThreadEnvMode="worktree",
-        textGenerationModelSelection={"instanceId": "codex", "model": MODEL,
-                                      "options": copy.deepcopy(TEXT_GENERATION_OPTIONS)})
-    retire_codex(settings, legacy_home)
-    # Delivery ends with a merged pull request; T3 then removes the clean worktree.
-    object_field(settings, "storageCleanup")["worktreeOnMerge"] = True
-    instance = object_field(object_field(settings, "providerInstances"), INSTANCE)
-    instance.update(driver=INSTANCE, enabled=True)
-    instance.setdefault("displayName", "Claude Architect")
-    config = object_field(instance, "config")
-    owned = {"add-dir": str(profile), "append-system-prompt-file": str(instructions_path)}
-    config.update(binaryPath=str(binary), autoCompactWindow=AUTO_COMPACT_WINDOW,
-                  launchArgs=launch_args(config.get("launchArgs", ""), owned))
-    marker = {"owner": OWNER, "version": MARKER_VERSION, "sourceCheckout": str(checkout),
-              "profile": str(profile), "instance": INSTANCE, "threadDefault": settings.get("defaultModelSelection"),
-              "textGenerationModel": MODEL}
-    settings_bytes = (settings_path.read_bytes()
-                      if settings_path.exists() and current_settings == settings
-                      else (json.dumps(settings, indent=2, ensure_ascii=False) + "\n").encode())
-    writes = {
-        settings_path: settings_bytes,
-        marker_path: (json.dumps(marker, indent=2) + "\n").encode(),
-    }
+    retire_profile(settings, profile)
+    if current_settings != settings:
+        writes[settings_path] = (json.dumps(settings, indent=2, ensure_ascii=False) + "\n").encode()
     changed = {path: data for path, data in writes.items() if not path.exists() or path.read_bytes() != data}
     missing_links = {path: target for path, target in links.items() if not path.is_symlink()}
     if args.check:
@@ -259,7 +184,7 @@ def install(args):
         return 0
 
     backup = None
-    replaced = [path for path in changed if path.exists() and path != marker_path]
+    replaced = [settings_path] if settings_path in changed else []
     if copied_instructions:
         replaced.append(instructions_path)
     if replaced:
@@ -272,8 +197,11 @@ def install(args):
             atomic_write(backup / filename, path.read_bytes())
             manifest[filename] = str(path)
         atomic_write(backup / "manifest.json", (json.dumps(manifest, indent=2) + "\n").encode())
-    for directory in (t3_home, t3_home / "userdata", profile, profile / ".claude", skills):
-        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not args.settings_only:
+        for directory in (t3_home, profile, profile / ".claude", profile / ".claude/skills"):
+            directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if settings_path in changed and settings_path.read_bytes() != original:
+        raise InstallError("T3 settings changed during migration")
     for path, data in changed.items():
         atomic_write(path, data)
     if copied_instructions:
@@ -290,14 +218,15 @@ def install(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-checkout", default=Path(__file__).resolve().parent.parent)
-    parser.add_argument("--t3-home", default=Path.home() / ".t3")
+    parser.add_argument("--t3-home", default=os.getenv("T3CODE_HOME") or Path.home() / ".t3")
     parser.add_argument("--profile", help="default: <t3-home>/claude-architect")
-    parser.add_argument("--claude-binary", help="Claude Code CLI path; default: ~/.local/bin/claude")
+    parser.add_argument("--claude-binary", help="optional legacy CLI path to check")
+    parser.add_argument("--settings-only", action="store_true", help="leave copied helper files and links untouched")
     parser.add_argument("--check", action="store_true", help="verify without writing")
     args = parser.parse_args(argv)
     try:
         return install(args)
-    except (InstallError, OSError, ValueError) as error:
+    except (InstallError, OSError, ValueError, AttributeError, TypeError) as error:
         print(f"T3 architect installation failed: {error}", file=sys.stderr)
         return 2
 
