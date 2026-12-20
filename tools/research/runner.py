@@ -9,6 +9,7 @@ import contextlib
 import ctypes
 import errno
 import fcntl
+import hashlib
 import itertools
 import json
 import os
@@ -36,6 +37,8 @@ OWNER = re.compile(r"wf-pilot-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
 JOB = re.compile(r"[0-9a-f]{32}")
 LIMIT = 2048 << 20
 MAX_FILES = 50000
+MAX_KEPT = 256
+KEPT_LIMIT = 2048 << 20
 TAIL = 32768
 ACTIVE = ("queued", "running")
 DATA = set("""blend blend1 glb gltf bin fbx obj mtl stl ply dae usd usdz usda usdc
@@ -63,7 +66,7 @@ def locked(path, mode=fcntl.LOCK_EX):
     try:
         fcntl.flock(fd, mode)
         require(os.path.samestat(os.fstat(fd), path.lstat()), "Workspace changed")
-        yield
+        yield fd
     finally:
         os.close(fd)
 
@@ -91,8 +94,14 @@ def relative(path, root, *, hidden=False):
 @contextlib.contextmanager
 def opened(root, path, *, allow_hardlinks=False):
     """Walk by descriptor. Never follow a link or block on a FIFO, even on replacement."""
-    fd = os.dup(root) if isinstance(root, int) else os.open(root, os.O_DIRECTORY | os.O_NOFOLLOW)
+    flags = os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.dup(root) if isinstance(root, int) else os.open("/", flags)
     try:
+        if not isinstance(root, int):
+            for part in root.relative_to("/").parts:
+                child = os.open(part, flags | os.O_PATH, dir_fd=fd)
+                os.close(fd)
+                fd = child
         device = os.fstat(fd).st_dev
         for part in path.parts:
             child = os.open(part, os.O_PATH | os.O_NOFOLLOW, dir_fd=fd)
@@ -109,8 +118,15 @@ def opened(root, path, *, allow_hardlinks=False):
         os.close(fd)
 
 
+def check_name(name):
+    require(name == "tokenizer.json" or not re.search(
+        r"(?i)(credential|password|secret|token|id_(rsa|ed25519|dsa|ecdsa)|"
+        r"auth\.json$|private.key|\.(pem|key|p12|pfx|kdbx)$)", name), "Sensitive filename")
+
+
 def snapshot(fd, dest, budget, *, data_only=False, depth=0):
     s = os.fstat(fd)
+    check_name(dest.name)
     budget[1] -= 1
     require(budget[1] >= 0 and depth <= 64, "Too many files or levels")
     if stat.S_ISDIR(s.st_mode):
@@ -122,9 +138,6 @@ def snapshot(fd, dest, budget, *, data_only=False, depth=0):
                     snapshot(child, dest / name, budget, data_only=data_only, depth=depth + 1)
         return
     require(not data_only or dest.suffix.lower()[1:] in DATA, "Unsupported input type")
-    require(not re.search(r"(?i)(credential|password|secret|token|id_(rsa|ed25519|dsa|ecdsa)|"
-                          r"auth\.json$|private.key|\.(pem|key|p12|pfx|kdbx)$)", dest.name),
-            "Sensitive filename")
     budget[0] -= s.st_size
     require(budget[0] >= 0, "Snapshot too large")
     write_file(fd, dest, s.st_size)
@@ -139,18 +152,44 @@ def write_file(fd, dest, remaining):
             remaining -= len(chunk)
 
 
-@contextlib.contextmanager
-def study_hold(owner, source):
-    def hold(*args):
-        result = subprocess.run([BIN / "qq-study-hold", *args], capture_output=True, text=True)
-        require(result.returncode == 0, "Study hold " + args[0] + " failed")
-        return result.stdout.split()[0]
+def hold(lock, *args):
+    # Keep the control lock until the helper exits even if the caller dies.
+    result = subprocess.run([BIN / "qq-study-hold", *args], capture_output=True, text=True,
+                            pass_fds=(lock,))
+    require(result.returncode == 0, "Study hold " + args[0] + " failed")
+    return result.stdout
 
-    token = hold("add", "--owner", owner, "--until", "private snapshot finished", source)
+
+def recover_hold(space, lock):
+    journal = space / "control/hold"
+    if not journal.exists():
+        return
+    record = read(journal)
+    # An interruption can also occur between add and saving the ID, or
+    # between release and removing the journal. Match only our unique claim.
+    claim = record["owner"]
+    require(re.fullmatch(re.escape(space.name) + r"-[a-f0-9]{32}", claim), "Invalid hold owner")
+    for line in hold(lock, "list").splitlines():
+        fields = line.split()
+        if fields[1:3] == [claim, "until"]:
+            token = fields[0]
+            require(record.get("id", token) == token, "Study hold changed")
+            hold(lock, "release", token)
+    journal.unlink()
+
+
+@contextlib.contextmanager
+def study_hold(space, source, lock):
+    journal = space / "control/hold"
+    claim = space.name + "-" + secrets.token_hex(16)
+    publish(journal, {"owner": claim})
+    token = hold(lock, "add", "--owner", claim, "--until", "private snapshot finished", source).split()[0]
     try:
+        publish(journal, {"owner": claim, "id": token})
         yield
     finally:
-        hold("release", token)
+        hold(lock, "release", token)
+        journal.unlink()
 
 
 def workspace_tree(root, dest=None):
@@ -195,8 +234,44 @@ def workspace_tree(root, dest=None):
     return size, count
 
 
-def copy_inputs(space, root, paths):
+def input_source(root, checkout, raw):
+    source = Path(raw)
+    require(str(source) == raw, "Expected a canonical input path")
+    trusted = root in (ASSETS.parent, checkout)
+    if source.is_relative_to(STUDIES):
+        require(trusted, "Study outside project")
+        p = relative(source, STUDIES)
+        require(len(p.parts) > 1 and
+                re.match(r"^(?:ju|judogi|judoka|3sen|three-sen|character|wf-ju)-", p.parts[0]),
+                "Expected a 3SEN character study")
+        return STUDIES, p, True
+
+    # Only resolve the established checkout alias. Never resolve a supplied
+    # project or input to decide whether it has the alias's privileges.
+    base = checkout if trusted else root
+    if trusted and source.is_relative_to(ASSETS):
+        p = relative(source, ASSETS.parent)
+    elif trusted and source.is_relative_to(checkout / ASSETS.name):
+        p = relative(source, checkout)
+    else:
+        p = relative(source, root)
+    require(p.parts, "Select a specific input")
+    # A parent project or a project nested in a protected tree must not
+    # import it as ordinary project data, including via a directory copy.
+    protected = [STUDIES] if trusted else [STUDIES, ASSETS, checkout / ASSETS.name]
+    for tree in protected:
+        require(not (base / p).is_relative_to(tree) and not tree.is_relative_to(base / p),
+                "Input outside project")
+    assets = trusted and p.parts[0] == ASSETS.name
+    require(not assets or len(p.parts) > 1, "Select a specific asset")
+    return base, p, assets
+
+
+def copy_inputs(space, root, paths, lock):
     require(isinstance(paths, list) and 0 < len(paths) <= 256, "Expected 1 to 256 paths")
+    checkout = ASSETS.parent.resolve()
+    if root in (ASSETS.parent, checkout):
+        require(checkout.is_dir(), "Missing 3SEN checkout")
     work = space / "work"
     size, count = workspace_tree(work)
     budget = [LIMIT - size, MAX_FILES - count - 1]
@@ -204,29 +279,62 @@ def copy_inputs(space, root, paths):
     folder = work / ("inputs-" + secrets.token_hex(6))
     result = []
     try:
-        for index, raw in enumerate(paths):
-            source = Path(raw)
-            study = source.is_relative_to(STUDIES)
-            assets = source.is_relative_to(ASSETS)
-            base = STUDIES if study else ASSETS if assets else root
-            p = relative(source, base)
-            require(p.parts and (not study or len(p.parts) > 1), "Select a specific input")
-            if study:
-                require(re.match(r"^(?:ju|judogi|judoka|3sen|three-sen|character|wf-ju)-", p.parts[0]),
-                        "Expected a 3SEN character study")
-            # Only the established 3SEN checkout alias may redirect the asset root.
-            if base == ASSETS.parent:
-                base = base.resolve(strict=True)
-            name = f"{index}-{p.name}"
-            with study_hold(space.name, source) if study else contextlib.nullcontext():
+        for raw in paths:
+            base, p, data_only = input_source(root, checkout, raw)
+            study = base == STUDIES
+            # Keep relative references between explicitly selected files.
+            name = Path("studies" if study else "project") / p
+            parent = stage
+            for part in name.parts[:-1]:
+                check_name(part)
+                parent /= part
+                if not parent.exists():
+                    budget[1] -= 1
+                    require(budget[1] >= 0, "Too many input directories")
+                    parent.mkdir()
+            with study_hold(space, Path(raw), lock) if study else contextlib.nullcontext():
                 with opened(base, p) as fd:
-                    snapshot(fd, stage / name, budget, data_only=study or assets)
-            result.append("/work/" + folder.name + "/" + name)
+                    snapshot(fd, stage / name, budget, data_only=data_only, depth=len(name.parts) + 1)
+            result.append(str(Path("/work") / folder.name / name))
         stage.rename(folder)
         return {"paths": result}
     finally:
         if stage.exists():
             shutil.rmtree(stage)
+
+
+def keep_file(space, fd, name, size):
+    check_name(name)
+    require(size <= KEPT_LIMIT, "Review file too large")
+    review = private(private(KEPT) / space.name)
+    with os.fdopen(fd, "rb", closefd=False) as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    os.lseek(fd, 0, os.SEEK_SET)
+    dest = review / digest
+    if dest.exists():
+        saved, = private(dest).iterdir()
+        info = saved.lstat()
+        require(stat.S_ISREG(info.st_mode) and info.st_size == size, "Review file changed")
+        return saved
+
+    # Count legacy random directories too. Never evict evidence already
+    # referenced by a conversation. Only the unpublished stage is disposable.
+    stage = review / ".pending"
+    if stage.exists():
+        shutil.rmtree(stage)
+    remaining = KEPT_LIMIT
+    for count, directory in enumerate(review.iterdir(), 1):
+        require(count < MAX_KEPT, "Too many retained review files")
+        for saved in private(directory).iterdir():
+            remaining -= saved.lstat().st_size
+    require(size <= remaining, "Review storage limit exceeded")
+    try:
+        write_file(fd, private(stage) / name, size)
+        stage.rename(dest)
+    finally:
+        if stage.exists():
+            shutil.rmtree(stage)
+    return dest / name
 
 
 def access_file(space, request):
@@ -239,14 +347,8 @@ def access_file(space, request):
         result = {"path": str(Path("/" + mount) / path)}
         if keep:
             require(stat.S_ISREG(s.st_mode), "Select a single review file")
-            review = private(private(KEPT) / space.name)
-            dest = private(review / secrets.token_hex(16))
-            try:
-                snapshot(fd, dest / path.name, [LIMIT, 1])
-            except BaseException:
-                shutil.rmtree(dest)
-                raise
-            return {"path": str(dest / path.name), "bytes": s.st_size}
+            saved = keep_file(space, fd, path.name, s.st_size)
+            return {"path": str(saved), "bytes": s.st_size}
         if stat.S_ISDIR(s.st_mode):
             with os.scandir(fd) as entries:
                 names = [e.name for e in itertools.islice(entries, 251)]
@@ -342,6 +444,8 @@ def sandbox(space, gpu, filter_fd):
     for item in ("python-wheels", "python3", "cmake*", "pkgconfig", "perl*", "fonts",
                  "gcc", "git-core", "ffmpeg", "blender"):
         paths.extend(map(str, Path("/usr/share").glob(item)))
+    libraries = ["/usr/lib/mesa-diverted/x86_64-linux-gnu",
+                 "/usr/lib/x86_64-linux-gnu/openblas-pthread"]
     if gpu:
         for node in ("/dev/nvidiactl", "/dev/nvidia0", "/dev/nvidia-uvm"):
             require(Path(node).is_char_device(), "Missing compute device")
@@ -350,11 +454,11 @@ def sandbox(space, gpu, filter_fd):
         paths.extend("/sys/bus/pci/devices/" + pci.name + "/" + attr for attr in
                      ("vendor", "device", "class", "subsystem_vendor", "subsystem_device", "numa_node"))
         paths.extend(["/sys/module/nvidia/initstate", "/sys/module/nvidia_uvm/initstate"])
-        env.update(CUDA_VISIBLE_DEVICES="0",
-                   LD_LIBRARY_PATH="/usr/lib/x86_64-linux-gnu/nvidia/current:"
-                                   "/usr/lib/mesa-diverted/x86_64-linux-gnu")
+        env["CUDA_VISIBLE_DEVICES"] = "0"
+        libraries.insert(0, "/usr/lib/x86_64-linux-gnu/nvidia/current")
         paths.extend(["/usr/share/glvnd/egl_vendor.d/10_nvidia.json",
                       "/usr/share/vulkan/icd.d/nvidia_icd.json"])
+    env["LD_LIBRARY_PATH"] = ":".join(path for path in libraries if Path(path).is_dir())
     for name in ("keys", "key-users", "kmsg", "kcore", "cmdline", "kallsyms", "sysrq-trigger"):
         args.extend(["--ro-bind", "/dev/null", "/proc/" + name])
     # CUDA names its threads via /proc/self/task. Mask host interfaces
@@ -593,20 +697,22 @@ def launch(control, request):
 
 def file_action(space, request):
     action = request["action"]
-    if action == "copy":
-        return copy_inputs(space, Path(request["root"]), request["paths"])
-    if action == "keep":
-        return access_file(space, request)
-    require(action == "close", "Unknown file action")
-    shutil.rmtree(space)
-    return {}
+    with locked(space / "control") as lock:
+        if action == "keep":
+            return access_file(space, request)
+        recover_hold(space, lock)
+        if action == "copy":
+            return copy_inputs(space, Path(request["root"]), request["paths"], lock)
+        require(action == "close", "Unknown file action")
+        shutil.rmtree(space)
+        return {}
 
 
 def dispatch(request):
     owner = request["owner"]
     root = Path(request["root"])
     action = request["action"]
-    require(OWNER.fullmatch(owner) and root.is_absolute() and root != Path("/") and
+    require(OWNER.fullmatch(owner) and root.anchor == "/" and str(root) == request["root"] and root != Path("/") and
             ".." not in root.parts, "Invalid conversation or project")
     space = private(BASE) / owner
     if not space.exists():
