@@ -1,4 +1,5 @@
 """Synthetic app projections. Never read the operator's messages or enrol a live seat."""
+from contextlib import closing
 import importlib.util
 import json
 import os
@@ -113,6 +114,20 @@ class Programme(unittest.TestCase):
     def seed(self, *rows):
         self.view(action="init",through=1,body=list(rows) or [row()])
 
+    def test_enrolled_project_disables_both_recovery_paths_and_keeps_manual_history(self):
+        self.seed(row(status="active"))
+        route = self.home / "workflow-support/instructions.json"
+        route.write_text(json.dumps(dict(version=1, projects={programme.PROJECT:{}}, rules=[], documents={})))
+        for name in ("SessionStart", "UserPromptSubmit"):
+            self.assertEqual("", self.cli("hook", script="workflow_support.py",
+                                         body=dict(session_id="native", hook_event_name=name, source="compact")))
+        self.assertIn("cold reopen", self.cli("show", "open"))
+        self.bind("pi-session", True)
+        self.assertEqual("", self.cli("pi-context", "--recover"))
+        self.assertIn("cold reopen", self.cli("pi-show", "open"))
+        route.unlink()
+        self.assertIn("cold reopen", self.cli("pi-context", "--recover"))
+
     def test_hooks_workers_and_provider_switch(self):
         self.assertNotIn("Private programme", self.hook())
         self.assertEqual("", self.cli("pi-context"))
@@ -216,7 +231,7 @@ class Programme(unittest.TestCase):
     def test_migration_reads_trimmed_sources_and_never_finishes_active(self):
         self.seed(row(status="active"))
         self.pair(2,"Preserve my draft.","I promise to do so.", state="running")
-        with sqlite3.connect(next(programme.directory(self.home).glob("*.sqlite"))) as old:
+        with closing(sqlite3.connect(next(programme.directory(self.home).glob("*.sqlite")))) as old, old:
             old.execute("DROP TABLE IF EXISTS checkpoint")
             old.execute("UPDATE state SET cursor=21,overflow=1")
         snapshot = self.view(action="review")

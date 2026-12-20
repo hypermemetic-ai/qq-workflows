@@ -145,95 +145,66 @@ class Support(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("workflow registry missing", result.stderr)
 
-    def test_claude_delegate_cannot_inherit_or_request_opus(self):
+    def test_legacy_claude_hook_leaves_delegate_target_to_host(self):
         event = {"hook_event_name": "PreToolUse", "tool_name": "mcp__t3-code__delegate_task"}
-        for role in ("review", "implementation"):
-            for target in (None, {"model": "claude-opus-5-5", "providerInstanceId": "claudeAgent"},
-                           {"model": "gpt-6.3-astra", "providerInstanceId": "claudeAgent"}):
-                event["tool_input"] = {"role": role, "target": target}
-                result = support.delegate_guard(event)["hookSpecificOutput"]
-                self.assertEqual("deny", result["permissionDecision"])
-                self.assertIn("gpt-6.3-astra", result["permissionDecisionReason"])
-            event["tool_input"]["target"] = {"model": "gpt-6.3-astra", "providerInstanceId": "codex"}
-            self.assertIsNone(support.delegate_guard(event))
-        self.assertIsNone(support.delegate_guard({"tool_name": "mcp__t3-code__t3_thread_send"}))
+        for target in (None, {"model": "selected", "providerInstanceId": "custom"}):
+            event["tool_input"] = {"task": "Review the board.", "target": target}
+            result = subprocess.run([sys.executable, "-IB", path, "hook"], input=json.dumps(event), text=True,
+                                    capture_output=True, env={**os.environ, "T3CODE_HOME": str(self.home)})
+            self.assertEqual((result.returncode, result.stdout), (0, ""), result.stderr)
 
-    def test_routed_fable_delegation_requires_the_configured_active_parent(self):
-        fable = {"providerInstanceId": "claudeAgent", "model": "claude-fable-5-2"}
-        astra = {"providerInstanceId": "codex", "model": "gpt-6.3-astra"}
-        allowed = {}
-
-        def add_parent(thread, *, project="art", instance="claudeAgent", model=fable["model"],
-                       archived=None, deleted=None, native=None, **payload):
-            allowed[thread] = "art"
-            payload["modelSelection"] = {"model": model}
-            session = thread + "-session" if native is None else native
-            ref = {"nativeThreadRef": {"nativeId": session, "strength": "strong"}}
-            self.db.execute("INSERT INTO orchestration_v2_projection_threads VALUES (?,?,?,?,?,?,?)",
-                            (thread, deleted, json.dumps(payload), thread, archived, instance, project))
-            self.db.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES (?,?,?,?)",
-                            (thread, json.dumps(ref), thread, instance))
-
-        add_parent("lead")
-        add_parent("fable-only")
-        add_parent("unrelated")
-        del allowed["unrelated"]
-        add_parent("moved", project="elsewhere")
-        add_parent("worker", lineage={"parentThreadId": "lead", "relationshipToParent": "subagent"})
-        add_parent("delegated", delegatedFrom={"threadId": "lead"})
-        add_parent("direct", instance="direct")
-        add_parent("opus", model="claude-opus-5-5")
-        add_parent("archived", archived="now")
-        add_parent("deleted", deleted="now")
-        add_parent("unbound", native="")
-        self.db.execute("""INSERT INTO orchestration_v2_projection_provider_threads
-                           VALUES ('lead',?,'old','claudeAgent')""",
-                        (json.dumps({"nativeThreadRef": {"nativeId": "old-session", "strength": "strong"}}),))
+    def test_migration_stops_every_legacy_delivery_before_reading_receipts_or_registry(self):
+        self.db.executescript("""
+            INSERT INTO orchestration_v2_projection_threads VALUES ('a',NULL,'{}','p',NULL,'c','art');
+            INSERT INTO orchestration_v2_projection_threads VALUES ('b',NULL,'{}','p',NULL,'c','music');
+            UPDATE orchestration_v2_projection_threads SET project_id='art' WHERE thread_id='child';
+            INSERT INTO orchestration_v2_projection_provider_threads
+                VALUES ('a','{"nativeThreadRef":{"nativeId":"lead","strength":"strong"}}','p','c');
+        """)
         self.db.commit()
+        event = dict(session_id="native", hook_event_name="UserPromptSubmit")
+        self.assertIn("current rule", support.hook_output(self.home, None, event))
+        receipt = self.home / "workflow-support/delivered.sqlite"
+        before = receipt.read_bytes()
+        manifest = self.home / "workflow-support/instructions.json"
+        manifest.write_text(json.dumps({"version":1, "projects":{"art":{"threads":{"a":"review"}}},
+                                        "documents":{}, "rules":[]}), encoding="utf-8-sig")
+        self.assertIn("Clock", support.hook_output(self.home, "b", dict(event, session_id="other")))
+        self.assertEqual(support.render(self.home, "a", recipient="child"), "")
+        self.assertEqual(support.render(self.home, "child", inbox_summary=True), "")
+        with self.assertRaisesRegex(ValueError, "host-managed"):
+            support.hook_evidence(self.home,self.config,self.db,"child",str(self.doc),"current rule")
+        # Even a damaged old registry, cached delivery or missing source must not prompt a recovery.
+        (self.home / "workflow-support/registry.json").write_text("{")
+        self.doc.unlink()
+        for source in ("startup", "resume", "compact", "fork", "clear", None):
+            for thread, session in ((None, "native"), ("a", "lead"), ("child", ""), (None, "unknown")):
+                data = dict(event, session_id=session, source=source,
+                            hook_event_name="SessionStart" if source else "UserPromptSubmit")
+                self.assertEqual(support.hook_context(self.home, thread, data), "")
+                self.assertEqual(support.hook_output(self.home, thread, data), "")
+        env = dict(os.environ, T3CODE_HOME=str(self.home), T3CODE_THREAD_ID="a")
+        for command in (["context"], ["context", "--lifecycle"], ["hook"]):
+            result = subprocess.run([sys.executable, "-IB", path, *command], text=True, capture_output=True,
+                                    input=json.dumps(dict(event,session_id="lead")), env=env)
+            self.assertEqual((result.returncode, result.stdout.strip()), (0, ""), result.stderr)
+        self.assertEqual(receipt.read_bytes(), before)
+        # Stale pre-tool hooks must not enforce their legacy checks either.
+        ahead = datetime.now(timezone.utc) + __import__("datetime").timedelta(minutes=10)
+        data = dict(session_id="lead", hook_event_name="PreToolUse", tool_name="mcp__t3-code__delegate_task",
+                    tool_input={"task": f"Dispatched {ahead:%H:%M}Z: build the board."})
+        result = subprocess.run([sys.executable, "-IB", path, "hook"], input=json.dumps(data), text=True,
+                                capture_output=True, env=env)
+        self.assertEqual((result.returncode, result.stdout), (0, ""), result.stderr)
 
-        def hook(thread="lead", target=fable, session=None, task="Review the board."):
-            event = {"hook_event_name": "PreToolUse", "tool_name": "mcp__t3-code__delegate_task",
-                     "session_id": thread + "-session" if session is None else session,
-                     "tool_input": {"target": target, "task": task}}
-            result = subprocess.run([sys.executable, "-I", str(path), "hook"], input=json.dumps(event),
-                                    capture_output=True, text=True, env={**os.environ, "T3CODE_HOME": str(self.home),
-                                                                       "T3CODE_THREAD_ID": thread})
-            self.assertEqual(result.returncode, 0, result.stderr)
-            if result.stdout:
-                decision = json.loads(result.stdout)["hookSpecificOutput"]
-                self.assertEqual("deny", decision["permissionDecision"])
-                return decision["permissionDecisionReason"]
-
-        self.assertTrue(hook())  # No exception configured.
-        self.config["architectProfile"] = {"routedFableDelegates": allowed,
-                                           "routedFableOnly": ["fable-only", "unrelated", "moved"]}
-        (self.home / "workflow-support/registry.json").write_text(json.dumps(self.config))
-        for thread in ("unrelated", "moved", "worker", "delegated", "direct", "opus",
-                       "archived", "deleted", "unbound"):
-            with self.subTest(thread=thread):
-                self.assertTrue(hook(thread))
-        self.assertTrue(hook("unrelated", session="lead-session"))
-        self.assertTrue(hook("unbound", session=""))
-        for session in ("", "old-session", "unrelated-session"):
-            with self.subTest(session=session):
-                self.assertTrue(hook(session=session))
-        for target in (None, {"model": fable["model"]}, {"providerInstanceId": "claudeAgent"},
-                       dict(fable, providerInstanceId="direct"), dict(fable, model="claude-opus-5-5"),
-                       dict(fable, driverKind="codex")):
-            for thread in ("lead", "fable-only"):
-                with self.subTest(thread=thread, target=target):
-                    self.assertTrue(hook(thread, target))
-        self.assertIsNone(hook("unrelated", target=astra))
-        self.assertIsNone(hook("lead", target=astra))
-        self.assertIsNone(hook())
-        self.assertIsNone(hook("fable-only"))
-        reason = hook("fable-only", astra)
-        self.assertIsNotNone(reason)
-        self.assertIn(fable["model"], reason)
-        self.assertIn(fable["providerInstanceId"], reason)
-        self.assertNotIn(astra["model"], reason)
-        ahead = datetime.now(timezone.utc) + __import__("datetime").timedelta(minutes=9)
-        self.assertIn(f"{ahead:%H:%M}Z", hook(task=f"Dispatched {ahead:%H:%M}Z: review the board."))
+    def test_unresolved_routing_is_silent_and_legacy_returns_on_rollback(self):
+        manifest = self.home / "workflow-support/instructions.json"
+        event = dict(session_id="native", hook_event_name="SessionStart")
+        for body in ("{", '{"version":2}', '{"version":1,"projects":{"other":{}}}'):
+            manifest.write_text(body)
+            self.assertEqual(support.hook_output(self.home, None, event), "")
+        manifest.unlink()
+        self.assertIn("current rule", support.hook_output(self.home, None, event))
 
     def test_a_worker_instruction_with_a_time_ahead_is_not_sent(self):
         now = datetime(2026, 12, 11, 6, 23, 30, tzinfo=timezone.utc)
@@ -290,54 +261,42 @@ class Support(unittest.TestCase):
         self.assertEqual((active / "hooks.json").read_bytes(), before)
         self.assertTrue((active / "hooks.json").is_symlink())
 
-    def test_hook_installer_adds_the_owner_notes_entry_to_claude_only(self):
+    def test_installer_defaults_to_no_hooks_and_legacy_is_explicit(self):
         claude, codex = self.home / "claude/settings.json", self.home / "codex/hooks.json"
         claude.parent.mkdir()
         claude.write_text(json.dumps({"model": "kept"}))
-        out = io.StringIO()
-        with redirect_stdout(out):
-            with self.assertRaisesRegex(ValueError, "absent"):
-                hooks.install(claude, "py workflow_support.py hook", True, "py owner_notes.py hook")
-            hooks.install(claude, "py workflow_support.py hook", False, "py owner_notes.py hook")
-            hooks.install(codex, "py workflow_support.py hook", False)
-            hooks.install(claude, "py workflow_support.py hook", True, "py owner_notes.py hook")
+        env = dict(os.environ, T3CODE_HOME=str(self.home), CLAUDE_CONFIG_DIR=str(claude.parent),
+                   CODEX_HOME=str(codex.parent))
+        cmd = [sys.executable, "-IB", path.parents[3] / "scripts/install-workflow-hooks.py"]
+        before = claude.read_bytes()
+        subprocess.run(cmd, env=env, check=True, capture_output=True)
+        self.assertEqual(before, claude.read_bytes())
+        self.assertFalse(codex.exists())
+        script = self.home / "claude-architect/.claude/skills/t3-openspec-architect/scripts/workflow_support.py"
+        script.parent.mkdir(parents=True)
+        script.write_text("old reader")
+        self.assertNotEqual(subprocess.run([*cmd, "--legacy"], env=env, capture_output=True).returncode, 0)
+        self.assertEqual(before, claude.read_bytes())
+        shutil.copyfile(path, script)
+        for _ in range(2):
+            subprocess.run([*cmd, "--legacy"], env=env, capture_output=True, check=True)
+        self.assertEqual(json.loads(claude.read_text())["model"], "kept")
+        for file in (claude, codex):
+            groups = json.loads(file.read_text())["hooks"]
+            self.assertEqual(set(groups), {"SessionStart","UserPromptSubmit"})
+            for value in groups.values():
+                self.assertEqual(len(value), 1)
+                self.assertEqual(len(value[0]["hooks"]), 1)
+                self.assertIn("workflow_support.py", value[0]["hooks"][0]["command"])
         settings = json.loads(claude.read_text())
-        self.assertEqual(settings["model"], "kept")
-        self.assertEqual(settings["hooks"]["SessionStart"], [
-            {"matcher": "^(startup|resume|compact|fork|clear)$",
-             "hooks": [{"type": "command", "command": "py workflow_support.py hook", "timeout": 5}]},
-            {"matcher": "^compact$", "hooks": [{"type": "command", "command": "py owner_notes.py hook", "timeout": 5}]}])
-        self.assertEqual(len(settings["hooks"]["UserPromptSubmit"]), 1)
-        self.assertNotIn("owner_notes", codex.read_text())
-        self.assertNotIn("PreToolUse", settings["hooks"])
-        # Claude's install adds the send-time guard once; Codex never gets it.
-        with redirect_stdout(out):
-            for _ in range(2):
-                hooks.install(claude, "py workflow_support.py hook", False, "py owner_notes.py hook", stamp_guard=True)
-        self.assertEqual(json.loads(claude.read_text())["hooks"]["PreToolUse"], [
-            {"matcher": hooks.SEND_TOOLS, "hooks": [{"type": "command", "command": "py workflow_support.py hook",
-                                                     "timeout": 5}]}])
-        self.assertNotIn("PreToolUse", codex.read_text())
-        settings = json.loads(claude.read_text())
-        del settings["hooks"]["PreToolUse"]
+        start = settings["hooks"]["SessionStart"]
+        start.append(start[0])
         claude.write_text(json.dumps(settings))
-        # An older install gains the new entry; a different owner-notes hook is left for review.
-        settings["hooks"]["SessionStart"].pop()
-        claude.write_text(json.dumps(settings))
-        with redirect_stdout(out):
-            hooks.install(claude, "py workflow_support.py hook", False, "py owner_notes.py hook")
-        self.assertEqual(len(json.loads(claude.read_text())["hooks"]["SessionStart"]), 2)
-        with self.assertRaisesRegex(ValueError, "owner_notes.py"):
-            hooks.install(claude, "py workflow_support.py hook", False, "other owner_notes.py hook")
-        # The worker watch is added to both events, once.
-        with redirect_stdout(out):
-            for _ in range(2):
-                hooks.install(claude, "py workflow_support.py hook", False, "py owner_notes.py hook",
-                              "py worker_watch.py hook")
-        added = json.loads(claude.read_text())["hooks"]
-        watch = {"type": "command", "command": "py worker_watch.py hook", "timeout": 5}
-        self.assertEqual(added["SessionStart"][2], {"matcher": "^(startup|resume|compact|fork|clear)$", "hooks": [watch]})
-        self.assertEqual(added["UserPromptSubmit"][1:], [{"hooks": [watch]}])
+        before = claude.read_bytes()
+        result = subprocess.run([*cmd, "--legacy"], env=env, capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("review the existing", result.stderr)
+        self.assertEqual(before, claude.read_bytes())
 
     def test_routing_refresh_and_loss(self):
         text = support.render(self.home, session="native")
@@ -375,6 +334,7 @@ class Support(unittest.TestCase):
         self.config["architectProfile"] = profile
         seats = self.config["seats"]
         seats["a"].append(policy("Storage"))
+        seats["qq"].append(policy("Delegation"))
         (self.home / "workflow-support/registry.json").write_text(json.dumps(self.config))
         (self.home / "userdata/settings.json").write_text(json.dumps({"providerInstances":{"primary":{"driver":"codex"}}}))
         for name, project in [("qq",support.WORKFLOWS_PROJECT), ("a","art")]:
@@ -447,71 +407,24 @@ class Support(unittest.TestCase):
         method.unlink()
         self.assertIn("unavailable", support.hook_context(self.home, None, event))
 
-    def test_architect_profile_follows_active_parent_only(self):
+    def test_stale_claude_profile_and_delegation_are_not_restored(self):
         self.db.executescript("""
-            UPDATE orchestration_v2_projection_threads SET provider_instance_id='direct', project_id='art';
-            UPDATE orchestration_v2_projection_provider_threads SET provider_instance_id='direct';
-        """)
-        native = {"nativeThreadRef": {"nativeId": "parent-session", "strength": "strong"}}
-        self.db.execute("""INSERT INTO orchestration_v2_projection_threads
-            VALUES ('parent',NULL,'{}','parent-native',NULL,'direct','art')""")
-        self.db.execute("""INSERT INTO orchestration_v2_projection_provider_threads
-            VALUES ('parent',?,'parent-native','direct')""", (json.dumps(native),))
-        self.db.commit()
-        settings = {"providerInstances": {"direct": {"driver": "claudeAgent", "config": {
-            "launchArgs": f'--append-system-prompt-file "{self.doc.as_posix()}"'}}}}
-        (self.home / "userdata/settings.json").write_text(json.dumps(settings))
-        parent = dict(self.config["seats"]["a"][0], scope="Parent only")
-        retired = dict(parent, scope="Legacy reply", start="Wait for the running helper", end="with the same helper.")
-        self.config["architectProfile"] = {"path": str(self.doc), "passages": [parent, retired],
-                                           "excludedProjects": ["excluded"]}
-        (self.home / "workflow-support/registry.json").write_text(json.dumps(self.config))
-        event = {"session_id": "parent-session", "hook_event_name": "UserPromptSubmit"}
-        first = support.hook_context(self.home, None, event)
-        self.assertIn("Parent only", first)
-        self.assertNotIn("Legacy reply", first)  # No request to recover the removed passage.
-        self.doc.write_text(self.doc.read_text() + "\nWait for the running helper and reply with the same helper.")
-        # A stale copy of the profile cannot restore the retired passage either.
-        self.assertEqual("", support.hook_context(self.home, None, event))
-        self.assertEqual(first, support.hook_context(self.home, None,
-                      {**event, "hook_event_name": "SessionStart", "source": "compact"}))
-        self.assertNotIn("Parent only", support.render(self.home, "parent"))
-        self.assertNotIn("Parent only", support.render(self.home, "child", inbox_summary=True))
-        self.db.execute("UPDATE orchestration_v2_projection_threads SET project_id='excluded' WHERE thread_id='parent'")
-        self.db.commit()
-        self.assertEqual("", support.render(self.home, "parent", inbox_summary=True))
-        self.db.execute("UPDATE orchestration_v2_projection_threads SET project_id='art', provider_instance_id='codex' WHERE thread_id='parent'")
-        self.db.commit()
-        self.assertNotIn("Parent only", support.hook_context(self.home, None, event))
-
-    def test_ordinary_parent_receives_delegation_change_without_becoming_an_advisor(self):
-        self.db.executescript("""
-            INSERT INTO orchestration_v2_projection_threads
-              VALUES ('sound',NULL,'{}','s',NULL,'codex','art');
+            INSERT INTO orchestration_v2_projection_threads VALUES ('parent',NULL,'{}','s',NULL,'direct','art');
             INSERT INTO orchestration_v2_projection_provider_threads
-              VALUES ('sound','{"nativeThreadRef":{"nativeId":"ss","strength":"strong"}}','s','codex');
-            UPDATE orchestration_v2_projection_provider_threads SET provider_instance_id='codex';
-            UPDATE orchestration_v2_projection_threads SET provider_instance_id='codex',project_id='art';
+              VALUES ('parent','{"nativeThreadRef":{"nativeId":"ss","strength":"strong"}}','s','direct');
         """)
         self.db.commit()
-        (self.home / "userdata/settings.json").write_text(json.dumps({
-            "providerInstances":{"codex":{"driver":"codex"}}}))
-        source = dict(self.config["seats"]["a"][0], scope="Delegation")
-        profile = {"delegation": source}
+        settings = {"providerInstances":{"direct":{"driver":"claudeAgent","config":{
+            "launchArgs":f'--append-system-prompt-file "{self.doc.as_posix()}"'}}}}
+        (self.home / "userdata/settings.json").write_text(json.dumps(settings))
+        source = self.config["seats"]["a"][0]
+        profile = {"path":str(self.doc), "passages":[source], "delegation":source}
         self.config["architectProfile"] = profile
         (self.home / "workflow-support/registry.json").write_text(json.dumps(self.config))
-        event = {"session_id":"ss", "hook_event_name":"UserPromptSubmit"}
-        self.assertIn("current rule", support.hook_context(self.home, None, event))
-        self.doc.write_text("start\nAstra for reviewers\nend")
-        self.assertIn("Astra for reviewers", support.hook_context(self.home, None, event))
-        self.assertEqual("", support.hook_context(self.home, None, event))
-        for source in ("compact", "resume"):
-            self.assertIn("Astra for reviewers", support.hook_context(self.home, None,
-                          {**event, "hook_event_name":"SessionStart", "source":source}))
-        self.assertEqual(("codex", []), support.architect_binding(self.home,self.db,"sound","ss",profile))
-        self.assertNotIn("Delegation", support.render(self.home,"child",inbox_summary=True))
-        self.assertNotIn("Delegation", support.render(self.home,"sound","old",inbox_summary=True))
-        self.assertEqual("", support.render(self.home,"sound"))
+        for source in ("startup", "resume", "compact"):
+            event = dict(session_id="ss", hook_event_name="SessionStart", source=source)
+            self.assertEqual("", support.hook_output(self.home, None, event))
+        self.assertEqual("", support.render(self.home,"parent",inbox_summary=True,strict=True))
 
     def test_legacy_registries_omit_private_rules_and_keep_their_original_audiences(self):
         self.db.executescript("""
@@ -852,26 +765,6 @@ class Support(unittest.TestCase):
         self.assertIn("unavailable", support.hook_context(self.home, None, {**event, "session_id": "new"}))
         self.assertNotEqual(self.cli(*args).returncode, 0)
         self.assertIsNone(json.loads(self.cli("cases").stdout)[0]["disposition"])
-
-    def test_adoption_through_architect_profile_only(self):
-        self.add_case("profile")
-        profile = self.home / "architect.md"
-        self.config["architectProfile"] = {"path": str(profile), "passages": self.config["seats"]["a"]}
-        (self.home / "workflow-support/registry.json").write_text(json.dumps(self.config))
-        settings = {"providerInstances": {"architect": {"driver": "claudeAgent", "config": {
-            "launchArgs": f'--append-system-prompt-file "{profile}"'}}}}
-        (self.home / "userdata/settings.json").write_text(json.dumps(settings))
-        self.db.execute("""INSERT INTO orchestration_v2_projection_threads
-                           (thread_id,payload_json,active_provider_thread_id,provider_instance_id,project_id)
-                           VALUES ('parent','{}','p','architect','project')""")
-        self.db.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES ('parent',?,'p','architect')",
-                        (json.dumps({"nativeThreadRef": {"strength": "strong", "nativeId": "parent-session"}}),))
-        self.db.commit()
-        event = {"hook_event_name": "SessionStart", "session_id": "parent-session"}
-        self.assertIn("current rule", support.hook_context(self.home, None, event))
-        result = self.cli("close", "--case", "profile", "--outcome", "adopted", "--trial", "replay", "caught",
-                          "--hook", "parent", str(self.doc), "current rule")
-        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_case_closures_do_not_invalidate_a_passage_receipt(self):
         self.add_case("inbox")

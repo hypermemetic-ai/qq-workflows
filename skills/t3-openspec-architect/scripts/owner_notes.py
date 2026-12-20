@@ -363,13 +363,13 @@ def cmd_hook(args, home):
     if event.get("source") != "compact":
         return
     support = sibling("workflow_support")
+    if support.host_supplies_context(home, args.thread, event.get("session_id")):
+        return
     config = support.registry(home)
     with support.database(home) as db:
         thread = support.resolve_thread(db, args.thread, event.get("session_id"))
-        # Only a registered seat, an architect, or a thread that already keeps notes hears about this.
+        # Only a registered seat or a thread that already keeps notes hears about this.
         known = thread in config.get("seats", {}) or open_notes(home, thread)[1]
-        if not known and config.get("architectProfile"):
-            known = bool(support.architect_passages(home, db, thread, None, config["architectProfile"]))
     if not known:
         return
     text = hook_text(home, thread)

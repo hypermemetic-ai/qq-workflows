@@ -573,6 +573,10 @@ def show(db, t3, thread, ref, backlog, *, pi=False):
 def execute(home, thread, session, action, ref="page", body=None, through=None, *, recover=False, current=False):
     pi = action.startswith("pi-")
     operation = action.removeprefix("pi-")
+    if operation == "context" and (home / "workflow-support/instructions.json").exists():
+        support = runpy.run_path(str(HERE / "workflow_support.py"))
+        if support["host_supplies_context"](home, thread, session):
+            return ""
     folder = directory(home)
     path = folder/(hashlib.sha256((thread or "").encode()).hexdigest()+".sqlite")
     if operation != "init" and not path.exists():

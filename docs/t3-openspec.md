@@ -1,161 +1,109 @@
-# Claude architect in T3 Code
+# Migrating the T3 Claude profile and workflow hooks
 
-This page covers the installed Claude architect profile.
+T3 supplies the compiled instructions for each project listed in the private
+`workflow-support/instructions.json` under the T3 home. Membership in the
+version 1 `projects` map covers the whole project, including workers and
+threads with no work type. The host selects the documents. The hooks never
+read the documents or try to match the rules.
 
-New leads, workers and reviewers default to `gpt-6.3-astra` on `codex`. A fresh reviewer starts with independent context. The global instructions set effort and any exceptions.
+The old reader uses the T3 thread projection and strong provider session ID.
+For an enrolled project it skips the registry, delivery receipts, evidence,
+worker methods, notes, notices, programme recovery and clock. An old receipt
+cannot trigger a withdrawal message or prove current delivery. Where both
+systems are installed, an unresolved project or unreadable routing file
+suppresses legacy disclosure. A missing routing file retains standalone
+behavior. Keep the file in place during updates and replace it atomically.
 
-The two deployed profiles use Astra for Logic and Infra, with no Fable delegation grants. For an authorized routed Fable lead elsewhere, the host's private workflow registry can map its T3 thread ID to its project ID in `architectProfile.routedFableDelegates`. The Claude hook checks the active parent session, project and selected model before allowing an explicit `claude-fable-5-2` target on `claudeAgent`. Astra remains available unless the granted thread ID also appears in the `architectProfile.routedFableOnly` list. The list alone grants no access. Omitted targets and direct Claude routes remain blocked.
-The architect works with the engineer as [the profile instruction](t3-architect-instructions.md)
-says. When the engineer asks to be grilled, it follows the byte-original, pinned
-Matt Pocock grilling instructions: whole-frontier rounds, recommended answers,
-delegated fact-finding and engineer confirmation. See the
-[architect skill](../skills/t3-openspec-architect/SKILL.md) for the parent
-and delegate roles.
+## Rollout
 
-The workflow registry’s optional `architectProfile.delegation` passage points to the global model and effort lines. Existing T3 parents get a changed passage on their next prompt and again on resume or compaction. This includes ordinary Codex leads without a project reminder.
+Use the ordinary T3 account on each host. The T3 home defaults to `~/.t3`
+and honors `T3CODE_HOME`. Back up the private settings, hooks, registry and
+copied profile before updating them. Keep their permissions and any existing
+links. Windows files need to remain readable by the session user.
 
-## Replies and owner history
+1. Stage the matching T3 host and helper versions first. Keep the existing
+   provider homes, private operational instructions and command paths.
+   The [architect skill](../skills/t3-openspec-architect/SKILL.md) is an
+   optional reference. The old `instructions.md` target is intentionally empty.
+2. Use the appropriate host procedure below. The settings migration strips
+   the profile's own `--add-dir` and `--append-system-prompt-file` arguments,
+   including project overrides. Other arguments, provider choices, runtime,
+   model selection and credentials stay as found. `--check` reports pending
+   changes with exit code 1. A conflict or invalid input returns 2.
+3. Enable projects in the private manifest once the host can supply their
+   content. Preserve the old registry for remaining consumers, case history
+   and project bindings. Old profile passages, delegation and model grants
+   have no effect. Keep required local operating constraints in the active
+   private sources before retiring any registry passages.
+4. Check a fresh provider session, a resumed or compacted session and a
+   worker. Confirm a selected document occurs once in the host input. Run
+   `workflow_support.py context --lifecycle --thread THREAD` from the installed
+   scripts directory for a migrated project and check for empty output.
+   Repeat on a standalone seat with a known passage and confirm it is still
+   present. An already running process may retain its previous prompt until
+   it exits. Let active conversations finish.
+5. After the last standalone consumer is retired, remove only the old
+   command entries from Claude settings and each logical Codex hooks file.
+   Look for `workflow_support.py hook`, `owner_notes.py hook` and
+   `worker_watch.py hook` on session start, prompt submission and pre-tool
+   events. Leave other commands in the same groups intact. Some homes share
+   a file through a link.
 
-Claude replies directly to the owner. For older sessions, the legacy reply command returns the original draft in the JSON `reply` field without calling a model or saving a draft.
+### Linked Linux profile
 
-Owner notes read mobile and web messages from the parent’s T3 history. The history reader pairs each T3 question response with the original question and marks the missing sender identity.
+Run from the permanent checkout when ready to activate its links. Updating
+that checkout immediately changes what linked readers see.
 
-Use the T3 thread tool for peer messages. The CLI can consume a pending question. If this happens, match the sender’s receipt to the resolved request and tell the lead which choice remains open. Keep the original conversation intact. On the receiving host, `workflow-support/peer-answers.json` under the T3 home maps the exact server message ID to `thread` (recipient ID), `sender` (verified peer ID) and `sha256` (UTF-8 digest of the recovered answer). Only a matching record excludes that reply from the owner history used for notes.
-
-## Start a conversation
-
-Start with the problem or an example in ordinary conversation. The architect maintains the plan for delegation as the direction becomes clear. A request to explore an idea stays exploratory. Agreement to do the work covers ordinary implementation and delegation within scope.
-
-Research agents return evidence without project edits. Implementation agents
-receive the context, ownership and acceptance criteria for their tasks. They
-edit, test, fix and commit their assignments. The architect reviews the diffs
-and evidence, integrates accepted commits and follows the project's Git delivery path.
-
-The installer sets Astra 6.3 on Codex, worktrees and full implementation access as defaults for new T3 threads. Those
-access settings do not authorize coding during a planning-only request. Use the
-normal write-capable interaction mode for planning artifacts; Claude plan mode is
-read-only.
-
-Keep using existing architect threads after a profile update. When T3 reopens
-Claude for an existing thread, it reads the current instructions and resumes
-the saved conversation. A Claude process that is already running can keep the
-earlier instructions across turns until T3 releases it. T3 normally releases
-the process after 30 minutes idle. Pending work can delay release.
-
-## How the profile is wired
-
-T3's `claudeAgent` instance keeps the normal Claude Code login, settings and
-global instructions in `~/.claude`; the installer never writes there. A second
-Claude config directory is deliberately avoided: Claude Code locks and refreshes
-its OAuth credentials per config directory, so two homes sharing one login would
-race on token refresh.
-
-The private profile `~/.t3/claude-architect` holds a link to the architect
-skill under `.claude/skills` and an `instructions.md`
-link to [the T3 instructions](t3-architect-instructions.md). The instance's
-launch arguments add it to every session:
-
-```text
---add-dir ~/.t3/claude-architect --append-system-prompt-file ~/.t3/claude-architect/instructions.md
+```sh
+python3 -IB scripts/install-t3-openspec.py --check
+python3 -IB scripts/install-t3-openspec.py
+python3 -IB scripts/install-t3-openspec.py --check
+node scripts/verify-t3-openspec.mjs
 ```
 
-Claude Code discovers skills under an added directory's `.claude/skills` with
-their original names, and appends the instructions file after T3's own runtime
-instructions. T3's `full-access` runtime mode maps to Claude's
-`bypassPermissions`. Subagents run as T3 child tasks through the t3-code
-`delegate_task` tool, which T3 shows as subagent pills in the parent chat;
-the instructions forbid Claude's native Agent tool, whose subagents T3 cannot show.
+The installer checks ownership and restores the compatibility links under
+`claude-architect`. It refuses unrelated files at those paths. Replaced
+settings or owned instruction copies have a restoration manifest under
+`backups/t3-openspec-architect-*` in the T3 home. The Node verifier checks
+the settings without starting Claude. Supplying workspace paths also probes
+Claude initialization without a model turn.
 
-The planner installer owns the default wherever it has been rolled out. T3's own
-text generation (commit messages, pull request text, branch names and thread
-titles) uses `gpt-6.3-astra` on Codex at low effort. The Claude instance’s
-auto-compact window is 300,000 tokens, well below Opus's 1M-token context. The `codex`
-instance stays enabled or disabled as the installer finds it.
+### Copied Windows profile
 
-Work leaves nothing behind. Each change runs on its thread's worktree branch and
-lands through a pull request. T3's storage cleanup has `worktreeOnMerge`
-enabled: once the pull request is merged, T3 removes the thread worktree unless
-it has uncommitted changes. T3 does not delete the branch, so the architect
-deletes the local branch after the merge, and removes each delegate's worktree
-and branch once that delegate's commits are integrated or rejected.
+From the same revision, copy the entire `skills/t3-openspec-architect/`
+tree to `claude-architect/.claude/skills/t3-openspec-architect/` in the T3
+home, materializing linked references. Copy the empty
+`docs/t3-architect-instructions.md` over the old owned
+`claude-architect/instructions.md`. Use the settings-only mode so the
+installer leaves the copied files in place. Run from the matching checkout
+or transfer the installer separately and adjust its path.
 
-Implementation delegates use `delegate_task` with `isolation: "worktree"`, which
-starts each delegate's checkout from the parent's current local commit and runs
-project setup; uncommitted edits are not copied. The architect commits what a
-task builds on, names that commit as the task's base, and reviews the
-delegate's diff from it. A delegate whose worktree does not start at the named
-base resets to it before working.
-
-## Install and verify
-
-Install from the permanent main checkout. Its links serve live sessions.
-Keep development in separate worktrees. Before updating a live checkout,
-check for active consumers of any removed files and reconcile affected links.
-The installer leaves unrelated skills and previous skill links alone.
-
-```bash
-cd ~/projects/qq-workflows
-/home/qqp/.local/bin/qq-job -- python3 scripts/install-t3-openspec.py
-python3 scripts/install-t3-openspec.py --check
-/home/qqp/.local/bin/qq-job -- node scripts/verify-t3-openspec.mjs "$PWD"
+```powershell
+python -IB scripts/install-t3-openspec.py --settings-only --check
+python -IB scripts/install-t3-openspec.py --settings-only
+python -IB scripts/install-t3-openspec.py --settings-only --check
 ```
 
-The installer keeps the existing Claude display name, unrelated T3 settings,
-provider instances and Claude launch arguments. On a machine set up by the earlier Codex installer it removes
-only the Codex settings that installer owned (the dedicated home, setup mode and
-binary path, and the provider display name); whether Codex is enabled does not
-change. The old Codex
-profile `~/.t3/codex` and its conversation history are left on disk. Conflicting
-links, unowned profile files and conflicting `--add-dir` or
-`--append-system-prompt-file` launch arguments are refused before writes. Changes
-to owned files receive private backups under `~/.t3/backups/t3-openspec-architect-*`
-with a restoration manifest. No credentials are read, printed or committed.
+For rollback, coordinate removal of the project's enrollment with the
+host switch. Restore the prior private files and helper revision together.
+Restoring old readers while the host supplies instructions can duplicate text.
 
-The skills and instructions are links, so edits to their sources apply to new
-sessions without reinstalling. `--check` reports drift without writes. The verifier checks T3's settings, then
-starts Claude Code with the instance's profile arguments in each workspace and
-sends only the initialize control request. That reports the account,
-the discovered architect skill and the effective
-permission mode. It makes no model turn. Multiple workspace paths may be supplied.
+## Standalone compatibility
 
-T3 watches `~/.t3/userdata/settings.json`. If a particular version does not adopt
-the new settings immediately, restart `t3code.service` when its threads are idle.
-The existing listening address and project registry are unchanged.
+Running `scripts/install-workflow-hooks.py` without options makes no changes.
+Only an existing standalone setup that needs its registry reader installed
+uses `--legacy`. This installs the passage command for session start and
+prompt submission only. It refuses duplicate or conflicting definitions.
+Use `--codex-home PATH` for each routed home. Review hook trust in each
+logical home. `--check` checks definitions and Codex trust including the
+selected T3 home. `--check-access` tests the registered route, standalone
+sources and cache directory as the session user.
 
-## Roll back
-
-Restore `~/.t3/userdata/settings.json` from the private backup recorded in the
-installer's `manifest.json`; that re-enables the Codex profile when it was the
-prior state. Start fresh threads. Without a backup, remove the installer's
-`claudeAgent` launch arguments, display name and model selections; where an
-earlier version of the installer disabled the `codex` instance, re-enable it in
-T3's provider settings. The architect profile can remain unused. Do not delete `~/.claude` or the login.
-
-Conversations started on Codex remain in T3's history and `~/.t3/codex`, but
-cannot continue while the Codex provider is disabled. Delete `~/.t3/codex` only
-when that history is no longer wanted.
-
-## Validation
-
-T3's service task limit includes threads in Claude Code, MCP servers, Git, and its
-own Node processes. `spawn ... EAGAIN` together with an increasing cgroup
-`pids.events` maximum counter indicates exhausted task capacity, independently
-of provider authentication or storage paths. On qq-box, the 256-task limit was
-exhausted by three provider processes and their MCP children. A bounded 512-task
-limit supplies launch headroom. Apply a service property change without
-restarting active conversations, and verify a new initialize probe using the
-verifier above.
-
-```bash
-/home/qqp/.local/bin/qq-job -- python3 tests/t3-openspec-install-test.py
-```
-
-Installer tests exercise isolation from the Claude home, idempotence, provider
-preservation, migration from the Codex profile, launch argument ownership,
-private backups and ownership conflicts. Independent review checks the router
-against the source handoffs and evaluates planning and delegated roles. Source
-hashes verify the original grilling content; native discovery and installation
-checks verify activation.
+The installed scripts keep their original paths. `owner_notes.py words`
+reads direct history, `owner_notes.py list` shows saved notes and
+`worker_watch.py list` reads worker state. See the [programme commands](work-programme.md)
+for an existing private history. `workflow_support.py steers --recipient CHILD
+--request ID` looks up a delivered correction.
 
 ### Evidence for a decision
 
@@ -218,40 +166,4 @@ passage’s existing audience unchanged. Passages marked `"advisorOnly"` stay
 private and are skipped. Existing reports and dispositions remain in the
 private case journal.
 
-A seat passage with `seatOnly: true` goes to that exact seat's lifecycle hook. Delegate packets omit it. To refresh the shared architect instructions for ongoing sessions, configure `architectProfile` with the installed instructions file as `path`, its registered `passages` and any `excludedProjects` IDs. Each lifecycle event checks the active parent provider against that file's actual launch flag. A switch to a different profile stops those reminders.
-
-For art briefs, `briefSourceTerms` optionally maps a lead thread ID to lowercase subject words such as `["sleeve", "collar"]`. When the lead attributes a direction to the owner, the first design or implementation run can see matching sentences from the latest direct phone or web message before that attribution in the lead’s run. A correction can update the source. Excerpts over 640 characters in total, quotations already supplied, and reviewer assignments are skipped. Word overlap locates evidence and cannot verify intent. Remove the entry to disable this on that seat.
-
-On Windows, create the registry directory under the session user's private T3
-home with its inheritable user permissions. An elevated Python process creating
-it with mode `0o700` can leave the ordinary T3 session unable to open it.
-Preserve a working directory ACL on updates. After creating or syncing the
-registry, run `scripts/install-workflow-hooks.py --check-access` in the
-ordinary user's T3 shell. This checks the installed route and registered
-passages and exercises the directory used for delivery receipts.
-
-After installing the skill, run `scripts/install-workflow-hooks.py` with the
-host's Python and `--codex-home` for each routed home. Review the two workflow
-hooks in Codex for each home. Trust follows the path even when homes share a
-file. After installation or a home switch, repeat with `--check`. It also checks
-T3's selected Codex home and reads enabled and trusted status without changing
-either. Confirm delivery on the next normal turn with the session receipt.
-Claude settings also get `owner_notes.py hook` as its own `SessionStart` entry
-(matcher `^compact$`): after a compaction it points the seat to the owner's
-whole words and lists the thread's open owner notes.
-A review's answer to a note is recorded as a cut of the review's own file
-(`owner_notes.py answer --file`); one typed with `--text` is kept as the seat's
-own words.
-A note can record which version the owner said it of (`--about`, or the
-`about` command for a note already listed); briefs built from the list show it.
-Claude settings also get `worker_watch.py hook` on both events. It reads T3's
-record of the seat's workers and tells the seat, once per change, when one
-stopped on an error yet was handed back as finished, was queued and never started, has an open run with nothing
-happening in it, or has gone hours without running or handing back.
-`worker_watch.py list` prints every recent worker's last run.
-A session start restores the relevant passages, including after compaction.
-Prompt submission also resolves sessions whose T3 identity arrived after
-startup. Unchanged passages add no text on subsequent prompt submissions. A delegated worker inherits its commissioning seat. Its lifecycle hook restores current versions of method files issued for that assignment. To correct a running worker within unchanged requirements, send the correction once with T3’s native steer. T3 stores the delivered message; `workflow_support.py steers --recipient CHILD --request ID` can recover its receipt after interruption. New assignments, changes to the method or scope, and result handoffs keep their full briefs or ledger entries. Test each rollout with
-two seats in one checkout, a fresh worker and a correction to an existing
-worker. A case is resolved when the relevant decision reaches the actor
-and the old failure is caught.
+A seat passage with `seatOnly: true` goes to that exact seat's lifecycle hook. Delegate packets omit it.

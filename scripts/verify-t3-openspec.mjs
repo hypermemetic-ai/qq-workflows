@@ -1,63 +1,35 @@
 #!/usr/bin/env node
-import { spawn } from 'node:child_process';
-import { readFileSync, statSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { homedir } from 'node:os';
+import { fileURLToPath } from 'node:url';
 
-const MODEL = 'gpt-6.3-astra';
-const AUTO_COMPACT_WINDOW = '300000';
 const INSTANCE = 'claudeAgent';
 const args = process.argv.slice(2);
 const homeIndex = args.indexOf('--t3-home');
-const t3Home = homeIndex < 0 ? resolve(homedir(), '.t3') : args[homeIndex + 1];
+const t3Home = homeIndex < 0 ? process.env.T3CODE_HOME || resolve(homedir(), '.t3') : args[homeIndex + 1];
 if (homeIndex >= 0) args.splice(homeIndex, 2);
 if (!t3Home || args.includes('--help')) {
   console.log('Usage: node scripts/verify-t3-openspec.mjs [--t3-home PATH] [WORKSPACE ...]');
   process.exit(t3Home ? 0 : 1);
 }
-const workspaces = args.length ? args.map(p => resolve(p)) : [process.cwd()];
-const expected = 't3-openspec-architect';
+const workspaces = args.map(p => resolve(p));
 
-// Mirrors T3's launch argument parsing: one value per flag, values never start with --.
-function flagValue(launchArgs, name) {
-  const tokens = launchArgs.trim().split(/\s+/);
-  for (let i = 0; i < tokens.length; i++) {
-    if (tokens[i] === `--${name}` && tokens[i + 1] && !tokens[i + 1].startsWith('--')) return tokens[i + 1];
-    if (tokens[i].startsWith(`--${name}=`)) return tokens[i].slice(name.length + 3);
-  }
-  return undefined;
-}
-
-function readSettings() {
-  const settings = JSON.parse(readFileSync(resolve(t3Home, 'userdata/settings.json'), 'utf8'));
-  const instances = settings.providerInstances ?? {};
-  const claude = instances[INSTANCE];
-  if (claude?.driver !== INSTANCE || claude.enabled === false) throw new Error('T3 has no enabled Claude instance');
-  for (const key of ['defaultModelSelection', 'textGenerationModelSelection']) {
-    const selection = settings[key];
-    if (selection?.instanceId !== 'codex' || selection.model !== MODEL) {
-      throw new Error(`T3 ${key} does not select ${MODEL} on codex`);
-    }
-  }
-  if (settings.storageCleanup?.worktreeOnMerge !== true) throw new Error('T3 does not remove worktrees of merged pull requests');
-  if (claude.config?.autoCompactWindow !== AUTO_COMPACT_WINDOW) {
-    throw new Error(`Claude auto-compact window is not ${AUTO_COMPACT_WINDOW} tokens`);
-  }
-  const launchArgs = claude.config?.launchArgs ?? '';
-  const profile = flagValue(launchArgs, 'add-dir');
-  const instructions = flagValue(launchArgs, 'append-system-prompt-file');
-  if (!profile || !instructions) throw new Error('Claude launch arguments omit the architect profile');
-  if (!statSync(instructions).isFile()) throw new Error(`missing architect instructions: ${instructions}`);
-  return { binary: claude.config?.binaryPath || 'claude', profile, instructions };
+function checkSettings() {
+  const installer = fileURLToPath(new URL('./install-t3-openspec.py', import.meta.url));
+  const python = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
+  const check = spawnSync(python, ['-IB', installer, '--settings-only', '--check', '--t3-home', t3Home],
+    { stdio: 'inherit' });
+  if (check.error) throw check.error;
+  if (check.status !== 0) throw new Error('Check the legacy Claude launch arguments.');
 }
 
 // The initialize control request reports account, models and discovered skills.
 // Standard input then closes without a user message, so no model turn starts.
-function initialize(binary, workspace, profile, instructions) {
+function initialize(binary, workspace) {
   const child = spawn(binary, [
     '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
-    '--model', 'haiku', '--permission-mode', 'bypassPermissions', '--allow-dangerously-skip-permissions',
-    '--add-dir', profile, '--append-system-prompt-file', instructions,
   ], { cwd: workspace, stdio: ['pipe', 'pipe', 'pipe'] });
   return new Promise((resolveResponse, reject) => {
     let buffer = '', diagnostic = '', settled = false;
@@ -93,19 +65,14 @@ function initialize(binary, workspace, profile, instructions) {
 }
 
 try {
-  const { binary, profile, instructions } = readSettings();
-  console.log(`Verified T3 settings: ${MODEL} for threads and text generation; compaction at ${AUTO_COMPACT_WINDOW} tokens.`);
+  checkSettings();
   for (const workspace of workspaces) {
-    const response = await initialize(binary, workspace, profile, instructions);
-    // Account details include personal identifiers. Report only the plan type.
+    const data = readFileSync(resolve(t3Home, 'userdata/settings.json'), 'utf8').replace(/^\uFEFF/, '');
+    const claude = JSON.parse(data).providerInstances?.[INSTANCE];
+    if (claude?.enabled === false) throw new Error('Claude is disabled');
+    const response = await initialize(claude?.config?.binaryPath || 'claude', workspace);
     if (!response.account) throw new Error('Claude Code has no authenticated account');
-    console.log(`Authenticated account type: ${response.account.subscriptionType ?? 'present'}`);
-    const names = new Set((response.commands ?? []).map(command => command.name));
-    if (!names.has(expected)) throw new Error(`${workspace}: missing skill ${expected}`);
-    if (response.current_permission_mode !== 'bypassPermissions') {
-      throw new Error('Claude permissions do not match full implementation access');
-    }
-    console.log(`Verified the architect skill and full access: ${workspace}`);
+    console.log(`Claude initialized in ${workspace}`);
   }
   console.log('No model turn was started.');
 } catch (error) {

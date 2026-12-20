@@ -1,9 +1,10 @@
-# Recovering Workflows commitments
+# Existing Workflows programme records
 
-Ordinary prompts get no reminder. After an interruption, compaction, reopen
-or provider change the enrolled Workflows lead gets active work and owner
-input that still needs checking. Earlier reports are available by reference.
-Current owner input takes precedence. Recovery never restarts work after Stop.
+This is a reference for existing private databases. T3-managed projects
+receive no automatic programme recovery, including through the old Pi
+context command. Manual reads and updates remain available to the bound
+primary. Older standalone sessions can still recover after interruption,
+compaction, reopen or provider change.
 
 From the active native primary, use the script in the Workflows checkout.
 
