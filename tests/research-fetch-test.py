@@ -1,11 +1,16 @@
 """Offline tests using HTTP wire responses and no live network sockets."""
 
+from contextlib import contextmanager
+from email.message import Message
 import errno
+import fcntl
 import hashlib
 import io
 import json
 import os
 from pathlib import Path
+import select
+import shutil
 import signal
 import socket
 import ssl
@@ -17,9 +22,10 @@ from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "research"))
 import fetch
+import runner
 
 OWNER = "wf-pilot-12345678-1234-4321-8123-0123456789ab"
-REQUEST = {"owner": OWNER, "url": "https://docs.example.org/guide.txt"}
+REQUEST = {"owner": OWNER, "url": "https://docs.example.org/guide.txt", "generation": "a" * 32}
 PUBLIC = "93.184.216.34"
 
 
@@ -40,6 +46,9 @@ class FetchTests(unittest.TestCase):
         self.files.mkdir(parents=True, mode=0o700)
         for directory in self.files.parents[:3]:
             directory.chmod(0o700)
+        control = self.files.parent / "control"
+        control.mkdir(mode=0o700)
+        runner.publish(control / "generation", REQUEST["generation"])
         self.enterContext(patch.object(fetch, "HOME", self.home))
         self.enterContext(patch.object(fetch, "SPACE_RESERVE", 0))
         self.resolve = self.enterContext(patch("socket.getaddrinfo", return_value=addresses(PUBLIC)))
@@ -111,7 +120,10 @@ class FetchTests(unittest.TestCase):
 
     def test_invalid_requests_fail_before_io(self):
         cases = [dict(owner=OWNER + "/.."), dict(headers={}), dict(method="POST"),
-                 dict(sha256=""), dict(sha256="g" * 64), dict(url=None)]
+                 dict(sha256=""), dict(sha256="g" * 64), dict(url=None),
+                 dict(generation=""), dict(generation=None), dict(generation="../control")]
+        with self.assertRaises(fetch.Refused):
+            fetch.fetch(dict(owner=OWNER, url=REQUEST["url"]))
         cases += [dict(name=n) for n in ["", ".", "..", "../a", "/absolute", "a/b", ".env",
                                         "a\nb", "a\\b", "a" * 201, "-x", None]]
         cases += [dict(url=u) for u in ["file:///etc/passwd", "http://docs.example.org/",
@@ -257,5 +269,130 @@ class FetchTests(unittest.TestCase):
             self.assertEqual(json.loads(run.stdout)["ok"], False)
 
 
+@contextmanager
+def stalled_download(url):
+    class Response:
+        headers = Message()
+
+        def readinto(self, buffer):
+            if not hasattr(self, "partial"):
+                self.partial = True
+                buffer[:4] = b"part"
+                return 4
+            reader, writer = os.pipe()
+            try:
+                print("stalled", flush=True)
+                return len(os.read(reader, 1))
+            finally:
+                os.close(reader)
+                os.close(writer)
+
+    yield Response()
+
+
+class WorkspaceTests(unittest.TestCase):
+    def setUp(self):
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory(dir=os.getenv("QQ_JOB_TMP"))))
+        (self.home / "tmp").mkdir(mode=0o700)
+        self.enterContext(patch.object(fetch, "HOME", self.home))
+        self.enterContext(patch.object(runner, "BASE", self.home / "tmp/workflows-research"))
+        self.enterContext(patch.object(runner, "managed", return_value=True))
+        self.space = runner.BASE / OWNER
+        self.request = dict(REQUEST, generation=self.call("init")["generation"])
+
+    def call(self, action):
+        return runner.dispatch(dict(action=action, root=str(self.home), owner=OWNER))
+
+    def stalled(self):
+        proc = self.enterContext(subprocess.Popen(
+            [sys.executable, "-IB", __file__, "--stall", str(self.home)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True))
+        self.addCleanup(proc.kill)
+        proc.stdin.write(json.dumps(self.request))
+        proc.stdin.close()
+        self.assertTrue(select.select([proc.stdout], [], [], 5)[0])
+        self.assertEqual(proc.stdout.readline().strip(), "stalled")
+        return proc
+
+    def test_close_waits_for_all_stalled_transfers(self):
+        children = [self.stalled(), self.stalled()]
+        remove = shutil.rmtree
+
+        def check_stopped(path):
+            self.assertEqual(path, self.space)
+            self.assertTrue(all(child.poll() is not None for child in children))
+            self.assertEqual(list((path / "downloads").iterdir()), [])
+            remove(path)
+
+        with patch.object(shutil, "rmtree", side_effect=check_stopped):
+            self.call("close")
+        self.assertFalse(self.space.exists())
+        for child in children:
+            self.assertEqual(json.loads(child.stdout.read()), {"ok": False, "error": "Download cancelled."})
+        self.call("close")
+
+    def test_reopen_refuses_queued_and_half_registered_downloads_before_network(self):
+        old = self.request["generation"]
+        self.assertEqual(self.call("init")["generation"], old)
+        lock = fcntl.lockf
+
+        def reopen_before_lock(*args):
+            self.call("close")
+            self.call("init")
+            lock(*args)
+
+        with patch.object(fetch, "download") as download:
+            with patch.object(fcntl, "lockf", side_effect=reopen_before_lock), self.assertRaises(OSError):
+                fetch.fetch(self.request)
+            new = self.call("init")["generation"]
+            self.assertNotEqual(old, new)
+            with self.assertRaisesRegex(fetch.Refused, "generation"):
+                fetch.fetch(self.request)
+            download.assert_not_called()
+        runner.file_action(self.space, dict(action="close", closing=old))
+        with fetch.downloads_dir(OWNER, new) as fd:
+            self.assertEqual(os.listdir(fd), [])
+
+    def test_changed_lock_owner_is_never_signalled(self):
+        with patch.object(runner, "fetch_reader", side_effect=[os.getpid(), None, None]), \
+                patch.object(signal, "pidfd_send_signal") as send:
+            self.call("close")
+            send.assert_not_called()
+
+    def test_private_control_required_before_network(self):
+        control = self.space / "control"
+        with patch.object(fetch, "download") as download:
+            control.chmod(0o755)
+            with self.assertRaises(fetch.Refused):
+                fetch.fetch(self.request)
+            control.chmod(0o700)
+            generation = control / "generation"
+            saved = generation.rename(self.home / "saved")
+            generation.symlink_to(saved)
+            with self.assertRaises(OSError):
+                fetch.fetch(self.request)
+            download.assert_not_called()
+
+    def test_failed_cancellation_preserves_workspace_and_can_retry(self):
+        child = self.stalled()
+        with patch.object(os, "pidfd_open", side_effect=PermissionError), self.assertRaises(PermissionError):
+            self.call("close")
+        self.assertTrue(self.space.exists())
+        self.assertIsNone(child.poll())
+        with self.assertRaises(ValueError):
+            self.call("init")
+        child.send_signal(signal.SIGSTOP)
+        self.assertTrue(os.WIFSTOPPED(os.waitpid(child.pid, os.WUNTRACED)[1]))
+        self.call("close")
+        self.assertEqual(child.poll(), -signal.SIGKILL)
+        self.assertFalse(self.space.exists())
+
+
 if __name__ == "__main__":
-    unittest.main()
+    if sys.argv[1:2] == ["--stall"]:
+        fetch.HOME = Path(sys.argv[2])
+        fetch.SPACE_RESERVE = 0
+        fetch.download = stalled_download
+        print(json.dumps(fetch.main()))
+    else:
+        unittest.main()
