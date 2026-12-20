@@ -51,7 +51,9 @@ ACTIVE = ("queued", "running")
 DATA = set("""blend blend1 glb gltf bin fbx obj mtl stl ply dae usd usdz usda usdc
     mesh tex bvh npy npz safetensors onnx png jpg jpeg webp gif exr tiff bmp svg
     mp4 mov mkv webm wav ogg mp3 flac json jsonl csv tsv txt md toml yaml yml
-    py rs wgsl motion rig anim""".split())
+    py rs wgsl motion rig anim cast dat sha256""".split())
+COMPRESSED_DATA = (".mesh.z", ".tex.z", ".obj.gz", ".target.gz", ".motion.gz",
+                   ".json.gz", ".json.zst")
 
 
 def require(condition, message):
@@ -131,7 +133,7 @@ def opened(root, path, *, allow_hardlinks=False):
 
 
 def check_name(name):
-    require(name == "tokenizer.json" or not re.search(
+    require(name in ("tokenizer.json", "tokenizer_config.json") or not re.search(
         r"(?i)(credential|password|secret|token|id_(rsa|ed25519|dsa|ecdsa)|"
         r"auth\.json$|private.key|\.(pem|key|p12|pfx|kdbx)$)", name), "Sensitive filename")
 
@@ -149,7 +151,9 @@ def snapshot(fd, dest, budget, *, data_only=False, depth=0):
                 with opened(fd, name) as child:
                     snapshot(child, dest / name, budget, data_only=data_only, depth=depth + 1)
         return
-    require(not data_only or dest.suffix.lower()[1:] in DATA, "Unsupported input type")
+    if data_only and dest.suffix.lower()[1:] not in DATA:
+        require(dest.name.lower().endswith(COMPRESSED_DATA), "Unsupported input type")
+        check_name(dest.stem)  # Compression must not hide a sensitive name like auth.json.
     budget[0] -= s.st_size
     require(budget[0] >= 0, "Snapshot too large")
     write_file(fd, dest, s.st_size)
