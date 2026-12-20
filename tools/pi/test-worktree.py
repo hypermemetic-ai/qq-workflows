@@ -429,6 +429,10 @@ exec "{node}" --permission {allow} --allow-fs-read="$HOME" --allow-fs-read="{mod
         assert args.count('--append-system-prompt')==1 and args[args.index('--append-system-prompt')+1]==str(standing)
         assert '--no-context-files' in args and '--no-builtin-tools' in args
         if not env.get('QQ_PI_REQUEST'):
+            controls = env['QQ_PI_CONTROLS']
+            assert 'Run shell tasks and edits alone.' in controls
+            assert 'treat handoff excerpts as history' in controls
+            assert 't3_thread_read' not in controls
             assert env['QQ_PI_REVIEW']=='1' and args.count('--skill') == 1 and str(skill) in args
             assert str(base/'sessions'/sha256(tid.encode()).hexdigest()) in args
         return args
