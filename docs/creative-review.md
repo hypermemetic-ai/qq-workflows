@@ -1,12 +1,12 @@
-# One fresh look
+# Independent creative review
 
-Give one independent reviewer the candidate, intent, reference and owner's choices. Withhold the diagnosis.
+When an independent review is assigned, keep the first viewing blind to the diagnosis. Give one independent reviewer the candidate, intent, reference and owner's choices. Withhold the edit list and complaint.
 
 > What, if anything, would you change? Show me where it matters in play.
 
-See the whole first at playing size. For motion check this session for Video Understanding. Start with the film at 1×. Check brief events at full cadence if possible, then details. Name the viewing method. For frames alone, leave real-time impact open. A tie or no change is fine.
+See the whole first at playing size. For motion, check whether Video Understanding is available. Start with the film at 1×. Check brief events at full cadence if possible, then compare matched details. Name the viewing method. Frames alone leave real-time impact open. A tie or no change is fine.
 
-Artists can experiment, self-check and show labelled previews. Leads verify open concerns and later edits in the outgoing view. Keep owner decisions. The owner has the final artistic call.
+Identify the version seen. Check disputed passages and later edits against it in the outgoing view. Distinguish a technical finding from an artistic choice. The owner has the final artistic call.
 
 ## A closer look
 

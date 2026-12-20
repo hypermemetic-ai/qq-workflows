@@ -5,12 +5,10 @@ description: Direct character work from the chosen design and editable source th
 
 # Direct character work
 
-Start at the project handoff. For 3SEN on infer1 use `~/.local/share/3sen-assets/modeling-knowledge/README.md`. Carry forward the owner’s choices at the scope they made them.
+Start with the current character handoff. Match each choice to the owner’s words, the version they saw and the scope of the decision. Separate chosen features, temporary controls and disputed details. Check the same comparisons on the outgoing whole. Identify constraints that would cost the intended look.
 
-Before revising a goal, check the open notes against the owner’s later words. When a correction could be lost, save it with the version it concerns using `scripts/owner_notes.py` in the installed architect skill. Separate choices, temporary controls and disputed features. Give the artist and reader the same relevant comparisons. Revisit them on the outgoing whole. Surface a constraint that would cost the intended look.
+For a whole character, assemble one editable rough in the target view. Combine parts while they are still easy to redirect. Compare each change against the control before adding another.
 
-Keep the scope the owner asked for. On a whole character, lead from one rough assembly in the target view. While a part is in trial, advance whatever can proceed independently. Bring rough changes together early enough to redirect them. A useful part preview can go out while work continues.
+Use the owner’s reference, editable source, working example and shortest route into play. Identify the comparison that could rule out the edit. The [handbook](references/handbook/README.md) covers construction, fitting and playback. If export is uncertain, try one change on a copy.
 
-Give the artist the owner’s words, reference, editable control and shortest route into play. If you’re proposing an edit, say what comparison could rule it out. At assembly, compare the artist’s change against the control before adding your own. The [handbook](references/handbook/README.md) points to the tools. If export is uncertain, try one change on a copy.
-
-Reserve [one full independent review](references/handbook/review.md#running-an-independent-review) for the finished character. Recheck only judgments later edits put in doubt, independently on the outgoing build. Keep a real artistic choice for the owner. Leave the selected source, comparison and how to reopen it in the handoff.
+For an assigned [independent review](references/handbook/review.md#running-an-independent-review), compare the assembled character with the design at play size. Verify any judgment a later edit puts in doubt on the outgoing build. The owner decides the look. Keep the selected source, comparison and instructions for reopening it together.
