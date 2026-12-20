@@ -17,6 +17,7 @@ import ssl
 import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -259,6 +260,47 @@ class FetchTests(unittest.TestCase):
                 self.assertEqual(list(self.files.iterdir()), [])
             finally:
                 signal.signal(sig, old)
+
+    def test_workspace_budget_includes_parallel_transfers(self):
+        started = threading.Event()
+        release = threading.Event()
+        results = []
+
+        def blocked():
+            with fetch.downloads_dir(OWNER, REQUEST["generation"]) as directory:
+                with fetch.reserve_download(directory, 3):
+                    started.set()
+                    results.append(release.wait(5))
+
+        (self.files / "before").write_bytes(b"ab")
+        with patch.object(fetch, "WORKSPACE_BYTES", 7):
+            thread = threading.Thread(target=blocked)
+            thread.start()
+            try:
+                self.assertTrue(started.wait(5))
+                for headers in (b"Content-Length: 3\r\n", b""):
+                    self.replies(b"HTTP/1.1 200 OK\r\n" + headers + b"\r\nabc")
+                    with self.assertRaisesRegex(fetch.Refused, "budget"):
+                        fetch.fetch(REQUEST)
+                self.replies(b"HTTP/1.1 200 OK\r\n\r\nab")
+                self.assertEqual(fetch.fetch(REQUEST)["bytes"], 2)
+            finally:
+                release.set()
+                thread.join(5)
+            self.assertEqual(results, [True])
+            # A dead process can leave a marker, but cannot retain its lock.
+            pending = self.files.parent / "reservations"
+            (pending / "stale").write_bytes(b"")
+            self.replies(b"HTTP/1.1 200 OK\r\n\r\nabc")
+            self.assertEqual(fetch.fetch(dict(REQUEST, name="last"))["bytes"], 3)
+            self.assertEqual(list(pending.iterdir()), [])
+            self.replies(b"HTTP/1.1 200 OK\r\n\r\nx")
+            with self.assertRaisesRegex(fetch.Refused, "budget"):
+                fetch.fetch(dict(REQUEST, name="overflow"))
+        with patch.object(fetch, "WORKSPACE_FILES", 3):
+            self.replies(b"HTTP/1.1 200 OK\r\n\r\n")
+            with self.assertRaisesRegex(fetch.Refused, "budget"):
+                fetch.fetch(dict(REQUEST, name="empty"))
 
     def test_cli_rejects_invalid_input_without_echo(self):
         for raw in [b"invalid", b"a" * 32769, json.dumps({**REQUEST, "url": "https://secret@x.com"}).encode()]:

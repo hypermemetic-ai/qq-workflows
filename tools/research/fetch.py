@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import pwd
 import re
+import secrets
 import signal
 import socket
 import ssl
@@ -23,6 +24,8 @@ HOME = Path(pwd.getpwuid(os.geteuid()).pw_dir)
 OWNER = re.compile(r"wf-pilot-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._+-]{0,199}")
 MAX_BYTES = 8 << 30
+WORKSPACE_BYTES = 16 << 30
+WORKSPACE_FILES = 1024
 SPACE_RESERVE = 32 << 30
 PREVIEW_BYTES = 8192
 MAX_REDIRECTS = 8
@@ -229,6 +232,74 @@ def preview(prefix, total):
         return text
 
 
+@contextmanager
+def reserve_download(directory, size):
+    """Count published files and live transfers, including anonymous partials.
+
+    Lock only during admission. A killed fetch loses both its unnamed inode
+    and its marker lock. The next admission reclaims any stale markers.
+    """
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    with closing_fd(os.open("..", flags, dir_fd=directory)) as space:
+        try:
+            os.mkdir("reservations", 0o700, dir_fd=space)
+        except FileExistsError:
+            pass
+        pending = os.open("reservations", flags, dir_fd=space)
+    with closing_fd(pending):
+        info = os.fstat(pending)
+        if info.st_uid != os.geteuid() or info.st_mode & 0o077:
+            raise Refused("Unsafe reservation directory.")
+        fcntl.flock(pending, fcntl.LOCK_EX)
+        remaining = WORKSPACE_BYTES
+        slots = WORKSPACE_FILES
+        for entry in os.listdir(pending):
+            with closing_fd(os.open(entry, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK,
+                                    dir_fd=pending)) as marker:
+                try:
+                    fcntl.flock(marker, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    remaining -= int(os.read(marker, 32))
+                    slots -= 1
+                else:
+                    os.unlink(entry, dir_fd=pending)
+        with os.scandir(directory) as entries:
+            for entry in entries:
+                info = entry.stat(follow_symlinks=False)
+                if not stat.S_ISREG(info.st_mode):
+                    raise Refused("Unsafe download entry.")
+                remaining -= info.st_size
+                slots -= 1
+                if slots <= 0:
+                    break
+        # Unknown-length bodies must stop at the reserved amount even if
+        # another fetch completes or starts while the response streams.
+        limit = size if size is not None else min(MAX_BYTES, remaining)
+        if slots <= 0 or remaining <= 0 or limit > remaining:
+            raise Refused("Workspace download budget exceeded.")
+        name = secrets.token_hex(16)
+        with closing_fd(os.open(name, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600,
+                                dir_fd=pending)) as marker:
+            try:
+                fcntl.flock(marker, fcntl.LOCK_EX)
+                data = str(limit).encode()
+                if os.write(marker, data) != len(data):
+                    raise Refused("Could not reserve download space.")
+                fcntl.flock(pending, fcntl.LOCK_UN)
+                yield limit
+            finally:
+                fcntl.flock(pending, fcntl.LOCK_EX)
+                os.unlink(name, dir_fd=pending)
+
+
+@contextmanager
+def closing_fd(fd):
+    try:
+        yield fd
+    finally:
+        os.close(fd)
+
+
 def store(response, directory, name, expected):
     lengths = response.headers.get_all("Content-Length", [])
     transfers = response.headers.get_all("Transfer-Encoding", [])
@@ -245,12 +316,14 @@ def store(response, directory, name, expected):
     buffer = memoryview(bytearray(256 << 10))
     # An unnamed inode vanishes on any exit, including SIGKILL. Publish once
     # with linkat via our own descriptor, which fails if any entry exists.
-    fd = os.open(".", os.O_WRONLY | os.O_TMPFILE, 0o600, dir_fd=directory)
-    with os.fdopen(fd, "wb") as out:
-        while n := response.readinto(buffer[:MAX_BYTES - total + 1]):
+    with reserve_download(directory, size) as limit, os.fdopen(
+            os.open(".", os.O_WRONLY | os.O_TMPFILE, 0o600, dir_fd=directory), "wb") as out:
+        fd = out.fileno()
+        while n := response.readinto(buffer[:limit - total + 1]):
             total += n
-            if total > MAX_BYTES:
-                raise Refused("Download exceeds size limit.")
+            if total > limit:
+                raise Refused("Download exceeds size limit." if limit == MAX_BYTES
+                              else "Workspace download budget exceeded.")
             check_space(directory, n)
             chunk = buffer[:n]
             out.write(chunk)

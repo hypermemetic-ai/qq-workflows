@@ -1,4 +1,5 @@
 """Offline units. Pass --live outside an allocation for scheduled infer1 integration tests."""
+import io
 import json
 import os
 from pathlib import Path
@@ -6,11 +7,13 @@ import secrets
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 import unittest
 from unittest.mock import patch
 import uuid
+import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools/research"))
 import runner
@@ -256,6 +259,49 @@ class Unit(unittest.TestCase):
         runner.save_status(job, "running", {}, None)
         self.assertEqual(self.call("status", job=job.name)["state"], "failed")
 
+    def test_unpack_requires_authority_and_exact_download_name(self):
+        for path in ("tool", "/packages/tool", "/downloads/../control/root", "/downloads/.name",
+                     "/downloads/sub/file", "/downloads//bad", "/downloads/file.", "/downloads/-x"):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                self.call("unpack", path=path)
+        for fields in (dict(owner=owner()), dict(root=str(self.root))):
+            with self.assertRaises(ValueError):
+                self.call("unpack", path="/downloads/ok", **fields)
+        with patch.dict(os.environ, {}, clear=True), self.assertRaises(ValueError):
+            runner.allocation(False, unpack=True)
+        args = runner.sandbox(self.space, False, 8, 9)
+        self.assertNotIn("/downloads", args)
+        self.assertNotIn("/packages", args)
+        self.assertNotIn("--bind", args)
+        self.assertIn("--ro-bind-fd", args)
+        self.assertNotIn(str(self.space), " ".join(args))
+
+    def test_even_a_forged_decoder_stream_is_bounded(self):
+        def record(name, kind="file", data=b""):
+            return json.dumps([name, kind, len(data)]).encode() + b"\n" + data
+
+        valid = record("bin/tool", "exec", b"1234")
+        for item in (record("../out"), record("/absolute"), record("dir/../../out"),
+                     record("C:/file"), record("a\\b"), record("a\x00b"), record("a\nb"),
+                     record("a/" * 65 + "x"), record("bin/./tool"), record("pipe", "fifo"),
+                     record("link", "link", b"/etc/passwd"), record("link", "link", b"../out"),
+                     record("link", "link", b"bin") + record("link/overwrite"),
+                     record("link", "link", b"other") + record("other", "link", b"link"),
+                     b'["negative","file",-1]\n', b'["bomb","file",9999999999]\n',
+                     b'["truncated","file",4]\n', b"x" * 8193):
+            with self.subTest(item=item[:60]), tempfile.TemporaryDirectory(dir=self.root) as stage:
+                with self.assertRaises((ValueError, OSError)):
+                    runner.receive_package(io.BytesIO(valid + item + b"done\n"), Path(stage), 1024, 20)
+        self.assertFalse((self.root / "out").exists())
+        for size, slots in ((3, 3), (4, 2)):
+            with tempfile.TemporaryDirectory(dir=self.root) as stage, self.assertRaises(ValueError):
+                runner.receive_package(io.BytesIO(valid + b"done\n"), Path(stage), size, slots)
+        stage = self.space / "packages" / "test"
+        stage.mkdir()
+        result = runner.receive_package(io.BytesIO(valid + b"done\n"), stage, 4, 3)
+        self.assertEqual(result, dict(entries=3, bytes=4))
+        self.assertEqual(runner.package_usage(stage.parent), (4, 3))
+
 
 @unittest.skipUnless(LIVE, "needs infer1 scheduler and bubblewrap")
 class Live(unittest.TestCase):
@@ -283,6 +329,68 @@ class Live(unittest.TestCase):
                 return r
             time.sleep(0.2)
         self.fail("No result before deadline")
+
+    def test_unpack_offline_tools(self):
+        downloads = self.space / "downloads"
+        with tarfile.open(downloads / "tools.tar.xz", "w:xz") as archive:
+            archive.add("/usr/bin/sha256sum", arcname="./tools/bin/sha256sum")
+            link = tarfile.TarInfo("tools/check")
+            link.type, link.linkname = tarfile.SYMTYPE, "bin/sha256sum"
+            archive.addfile(link)
+        with zipfile.ZipFile(downloads / "scripts.zip", "w") as archive:
+            entry = zipfile.ZipInfo("hello")
+            entry.external_attr = 0o107555 << 16
+            archive.writestr(entry, "#!/bin/sh\necho hello\n", compress_type=zipfile.ZIP_DEFLATED)
+        tool = self.call("unpack", path="/downloads/tools.tar.xz")["path"]
+        script = self.call("unpack", path="/downloads/scripts.zip")["path"]
+        self.assertEqual(self.call("inspect", path=tool + "/tools")["entries"], ["bin", "check"])
+        self.call("unpack", path="/downloads/scripts.zip", ok=False)
+        self.call("keep", path=script + "/hello", ok=False)
+        self.assertEqual((self.space / script[1:] / "hello").stat().st_mode & 0o7777, 0o700)
+        job = self.call("run", command=f"""set -e
+test "$({script}/hello)" = hello
+test "$(echo abc | {tool}/tools/check)" = "$(echo abc | sha256sum)"
+if touch /packages/write || rm {script}/hello; then exit 1; fi
+test -z "$RESEARCH_CANARY"
+test ! -e /home
+test ! -e /archive
+echo offline""")
+        self.assertEqual(self.wait(job["job"])["stdout"], "offline\n")
+        self.call("close")
+        self.assertFalse(self.space.exists())
+
+    def test_hostile_archives_roll_back(self):
+        downloads = self.space / "downloads"
+        archive_path = downloads / "bad"
+
+        def refuse():
+            self.call("unpack", path="/downloads/bad", ok=False)
+            self.assertFalse((self.space / "control/unpacking").exists())
+            self.assertEqual(list((self.space / "packages").iterdir()), [])
+            self.assertEqual(list((self.space / "work").iterdir()), [])
+
+        for kind in (tarfile.SYMTYPE, tarfile.LNKTYPE, tarfile.CHRTYPE, tarfile.FIFOTYPE):
+            with tarfile.open(archive_path, "w:gz") as archive:
+                archive.addfile(tarfile.TarInfo("first"))
+                entry = tarfile.TarInfo("unsafe")
+                entry.type, entry.linkname = kind, "../../work"
+                archive.addfile(entry)
+                archive.addfile(tarfile.TarInfo("unsafe/escape"))
+            refuse()
+        with zipfile.ZipFile(archive_path, "w") as archive:
+            archive.writestr("first", b"ok")
+            archive.writestr("../../work/escape", b"oops")
+        refuse()
+        with zipfile.ZipFile(archive_path, "w") as archive:
+            archive.writestr("first", b"ok")
+            link = zipfile.ZipInfo("escape")
+            link.external_attr = 0o120777 << 16
+            archive.writestr(link, b"/work/private")
+        refuse()
+        with tarfile.open(archive_path, "w:gz") as archive:
+            archive.addfile(tarfile.TarInfo("first"))
+        archive_path.write_bytes(archive_path.read_bytes()[:-6])
+        refuse()
 
     def test_install_isolation_resume_and_keep(self):
         (self.space / "downloads" / "input").write_text("readable")
