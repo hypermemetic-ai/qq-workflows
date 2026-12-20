@@ -16,7 +16,7 @@ For a fighter choice [run `fit_check.py game`](#checking-a-fighter-before-a-choi
 
 ## The finished figure
 
-Give the dressed figure [one fresh look](../creative-review.md) at play size before looking closely. Compare the exact version to the intended character, chosen parts and reference. Does it keep its proportions, weight and freedom to move from both seats? Point to what, if anything, merits changing. Name the view and how you watched. The lead [checks disputed details and later edits](#running-an-independent-review).
+For an assigned [independent review](../creative-review.md), see the dressed figure at play size before looking closely. Compare the exact version to the intended character, chosen parts and reference. Does it keep its proportions, weight and freedom to move from both seats? Point to what, if anything, merits changing. Name the view and how you watched. [Check disputed details and later edits](#running-an-independent-review) against that version.
 
 ## Seeing the delivered character
 
@@ -32,13 +32,13 @@ SLOT_LANE=light ~/.local/bin/qq-job -- python3 -IB ~/projects/qq-workflows/docs/
 
 Keep the output with the shot. Reuse it while the installed build, mesh, fold maps and input match. Exit 0 means the mesh loaded, the replay agreed and the count met that build’s rule. Exit 3 reports a conflict. Exit 2 means incomplete evidence. A rejected format can still yield a usable count. The game counts the body and all six standard hand shapes separately from the extra shapes between poses.
 
-Check the last line and name any gap beside the preview. Say where the fighter works today. Include missing motion, shader or move support even when the mesh loads. Make clear what a yes would select and what still needs work. A rough study can go out as such. Keep the chosen look as the control. Measure frame time separately before proposing a visual compromise.
+Check the last line for compatibility gaps. Identify the compatible player and any missing motion, shader or move support even when the mesh loads. Keep the chosen look as the control. Measure frame time separately before proposing a visual compromise.
 
 ### Checking a rendering change
 
-Verify the stage and fighter in each run against the approved view. Trace the loaded assets or baked inputs to the build, including terrain, shaders, mesh and pose overrides. A stage name can survive a rebuild. A file in the kit can go unused. Check landmarks and stance in a saved frame. Label each comparison row with the stage version and fighter, including stock controls. If a row used the wrong inputs, set its timings aside and correct any totals that included it.
+Verify the stage and fighter in each run against the approved view. Trace the loaded assets or baked inputs to the build, including terrain, shaders, mesh and pose overrides. A stage name can survive a rebuild. A file in the kit can go unused. Check landmarks and stance in a saved frame. Record the stage version and fighter for each run, including stock controls. If a row used the wrong inputs, set its timings aside and correct any totals that included it.
 
-Before recommending a stage or fighter for play, check the proposed look on the weakest target. For 3SEN the T480 needs a steady 60 fps. Use short exchanges to diagnose problems. For a sustained frame rate, replay a full match in each affected lighting condition. Verify the recording includes varied moves, hit effects, knockouts and round transitions. Record the GPU, build, replay, fit, scene and output resolutions, settings and target rate. Reuse a matching run. Recheck changes before landing. If the target is untested or misses budget, keep that gap open with the performance owner.
+Before recommending a stage or fighter for play, check the proposed look on the weakest target. For 3SEN the T480 needs a steady 60 fps. Use short exchanges to diagnose problems. For a sustained frame rate, replay a full match in each affected lighting condition. Verify the recording includes varied moves, hit effects, knockouts and round transitions. Record the GPU, build, replay, fit, scene and output resolutions, settings and target rate. Reuse a matching run. Recheck changes before landing. If the target is untested or misses budget, identify the untested case or measured shortfall.
 
 Report how much play the recording covers and how long the run actually took. For each run, give the late count and total, the worst margin against the frame budget and the longest late streak. Match the slowest stretches to the pictures on screen. Distinguish when a slowdown occurs from what caused it. A headless run can expose a miss. Confirm sustained pacing on the display before calling it steady. Keep any cheaper version beside the approved look for a decision.
 
@@ -63,25 +63,23 @@ SLOT_GPU=share slot python3 -IB docs/modeling/fit_check.py pixels \
 
 This compares two distinct players at 1920×1080 and 120 Hz without shader substitutions. It saves input digests, logs and a hash per picture before encoding. Use `--dev DIR` for the same external motion assets on both builds. Otherwise each player uses its built-in moves. Repeat on the relevant lights, cameras, hands and actions, including overlap in motion. Keep the builds and controls fixed.
 
-Exit 0 means identical bytes on that run. Exit 3 locates the first difference, counting from one. Inspect the difference in play and take a proposed visual trade-off to the owner. Exit 2 means incomplete evidence. Report what matched and on which device. Matching images can preserve an existing fit problem. Take timings without the picture comparison running.
+Exit 0 means identical bytes on that run. Exit 3 locates the first difference, counting from one. Inspect the difference in play against the chosen look. Exit 2 means incomplete evidence. Report what matched and on which device. Matching images can preserve an existing fit problem. Take timings without the picture comparison running.
 
 ## Running an independent review
 
-Finish planned repairs and check the assembly in play before asking for [one fresh look](../creative-review.md). Ask how the figure stands and reads beside the design. Then bring back a stronger earlier example or a rejected version. What survived? What still misses?
+For an assigned [independent review](../creative-review.md), start with the assembly in play. Ask how the figure stands and reads beside the design. Then bring back a stronger earlier example or a rejected version. What survived? What still misses?
 
-Start with the last brief and amend it with the owner's new comments. Keep a disputed feature beside the version and view that exposed it until the comparison is answered or the request changes. A favorable comment on the chest covers the chest. Unchanged arm joints establish that the fit preserved a pose. To answer a concern about reach, compare the hands and elbows against the chest in the design and in play.
+Match the brief to the owner's latest comments. Keep a disputed feature beside the version and view that exposed it until the comparison is answered or the request changes. A favorable comment on the chest covers the chest. Unchanged arm joints establish that the fit preserved a pose. To answer a concern about reach, compare the hands and elbows against the chest in the design and in play.
 
 Keep the framing and light fixed. If the pose changes, compare the underlying figure from the design’s angle before fitting it. Use visible landmarks where clothing hides the body. Check the dressed result from both seats.
 
-Carry a known miss into the final comparison with the strongest earlier version and the design. After a knee repair, follow both edges of each leg from hip to hem and the opening between them in the requested lights. Where does the cloth still bow out? If a disputed feature still fails, keep working even when another fold improved. Use measurements to locate the difference and judge it on the dressed figure.
+Carry a known miss into the final comparison with the strongest earlier version and the design. After a knee repair, follow both edges of each leg from hip to hem and the opening between them in the requested lights. Where does the cloth still bow out? An improved fold elsewhere can leave the disputed feature unchanged. Use measurements to locate the difference and judge it on the dressed figure.
 
-The review covers the version seen. The lead compares later changes against it. If a change could alter the verdict on a concern or a strength, group the repairs into one focused independent recheck before recommending the replacement. Open a fresh task with the earlier finding, the design and the two versions. Start with the outgoing whole at match size, then the affected detail. After a sleeve recut, can you still read the hand from the far side? Record which build the reader saw. Keep that question open if the look changes again.
-
-Technical changes that preserve the look stay with the lead. A labelled preview can go straight to the owner. At completion say what held up against earlier work and what still falls short. Continue on a visible miss within the brief.
+The review covers the version seen. For edits that could change a finding, compare the two versions with the design and the earlier finding. Start with the outgoing whole at match size, then the affected detail. After a sleeve recut, can you still read the hand from the far side? Record which build the reader saw, what held up against earlier work and what still falls short.
 
 ## Chosen parts, belt and seams
 
-When the owner chooses a piece, carry the source and the scope of that choice into the fit. A question about how a knot is tied calls for a look at the crossing. Keep the chosen knot when fitting, tightening or adding wear. Raise a proposed replacement with the owner before building it.
+When the owner chooses a piece, carry the source and the scope of that choice into the fit. A question about how a knot is tied calls for a look at the crossing. Keep the chosen knot when fitting, tightening or adding wear. Replacing the chosen knot is a new design decision.
 
 Check the outgoing piece against its source. The same texture can cover a new knot. Trace the turns and ends through the exported mesh. If reduction changes the topology, follow the source mapping. Compare the worn shape as well. The original knot can still hang loose.
 
@@ -99,15 +97,15 @@ Compare the whole pictures through the intended delivery path before naming the 
 
 If the pair already looks alike at native size, check that the material is active, how the weave maps to the worn surface and where filtering fades it. If the difference disappears on delivery, isolate resizing from encoding. Judge what should survive against similar cloth at that scale. Where the fold itself is missing, compare dense and reduced shapes under the same plain light.
 
-When a limit changes the look, show what it costs against the better version. Cite the decision or test, count the same parts it counts and distinguish a format limit from an art budget. Report speed only from comparable timings. Leave an unmeasured cost open. Bring a proposed change to an agreed limit to the owner.
+When a limit changes the look, show what it costs against the better version. Cite the decision or test, count the same parts it counts and distinguish a format limit from an art budget. Report speed only from comparable timings. Leave an unmeasured cost open.
 
 ## Comparing a fitting
 
 For stiffness in a film, [check the idle and return](#stiffness-and-stance-changes) before changing the pose. For a fitting change, hold the pose fixed and trace any drift.
 
-For a note about a particular picture, start with the owner's words and the exact view they saw. Keep your interpretation separate. Before editing, locate each plausible feature on the whole frame. A long line down the inner leg can run beside a bend at the knee. Follow each to its endpoints. If the evidence still leaves a consequential choice, show the two locations together and ask which one. Continue independent work.
+For a note about a particular picture, start with the owner's words and the exact view they saw. Keep your interpretation separate. Before editing, locate each plausible feature on the whole frame. A long line down the inner leg can run beside a bend at the knee. Follow each to its endpoints. If the target remains ambiguous, compare the two locations together.
 
-Give the maker and reader that source. Check the same feature on the outgoing fit. If the caption says a possible target was preserved, resolve that conflict before calling it repaired. Check what the change cost nearby. A hem can touch the thigh and still bunch up.
+Use that source to check the same feature on the outgoing fit. Verify whether the target actually changed. Check what the change cost nearby. A hem can touch the thigh and still bunch up.
 
 A sleeve can hang better because the hand moved away from the chest. Keep the last version shown to the owner, even if rejected, and the one the reader saw. Compare each with the actual outgoing build. Lead with the owner's open concerns beside the design. Bring back stronger earlier details that both recent versions might have lost.
 
@@ -134,7 +132,7 @@ Exit 2 means the comparison could not be made. Exit 3 lists differences in autho
 
 Start with the reported clip. Compare its opening with an uninterrupted wait covering a full breath for each fighter. Measure the head, pelvis and hands. A quiet half second can hide a longer movement. Judge the held silhouette separately. Models owns posture. Visuals owns idle motion and the paths into and out of guard.
 
-For a new stance, replay the same action on both guards in each seat. Check each fighter at their own return. The defender may settle first. A joint can follow the old path until guard starts, then move to the new target in a few ticks. A standing preview can show the choice. Before adopting it in motion, have Visuals [check both transitions and retarget affected paths](../animation/reference-review.md#changing-model-or-stance) with the paired takes.
+For a new stance, replay the same action on both guards in each seat. Check each fighter at their own return. The defender may settle first. A joint can follow the old path until guard starts, then move to the new target in a few ticks. A standing view only establishes the pose. In motion, [check both transitions and retarget affected paths](../animation/reference-review.md#changing-model-or-stance) with the paired takes.
 
 For the v13 player, use short 120 Hz `JU_FIT_TRACE` recordings with matching `THREE_SEN_CAM_LOG` files beside them as `.cam`. Verify the loaded mesh and keep the player, inputs, view and all overrides except the pose fixed. Supply the longer breath period in seconds from the active settings, including the second fighter’s pace.
 
@@ -149,13 +147,13 @@ Idle spans are the greatest separation between two samples in the first 60 ticks
 
 ### Assemble the rough character
 
-The lead owns the whole comparison as the work develops. Give makers the same editable base. Bring their changes into one working copy as they arrive. If a hand was shaped on the old arm, try it on the new arm while both are still easy to change. Keep useful experiments separate when the combined result loses something important.
+Start from the same editable base. Combine changes in one working copy. If a hand was shaped on the old arm, try it on the new arm while both are still easy to change. Keep useful experiments separate when the combined result loses something important.
 
 Keep one outfit record and one integrator. Distinguish a selected part, a built assembly and the version verified in play. Check what the renderer loaded for each pose. A cached file can silently bring back an older belt.
 
 <a id="an-estimate-names-its-scope"></a>
 
-Estimate time to a picture for the part or outfit requested. Include any accepted work the player still lacks. A part trial can go straight to the owner with the change and any older pieces identified.
+Distinguish the changed part from older pieces and identify accepted work the player still lacks.
 
 <a id="before-showing-a-worn-outfit"></a>
 
@@ -179,17 +177,17 @@ For a suspicious dark mark, hold geometry, view and lighting fixed while isolati
 
 ## The inexpensive handoff
 
-Keep the editable source, working render command and one revealing comparison with the decision it supports. A request for an existing picture can use the saved artifact directly.
+Keep the editable source, working render command and one revealing comparison with the decision it supports.
 
-When the comparison settles a repair within the brief, use the better fit for the next pass. Ask the owner only about a real choice, such as losing a silhouette they chose. Keep unresolved faults open even if the owner likes the improvement.
+Preserve the chosen silhouette when repairing the fit. Distinguish a successful repair from any remaining faults.
 
-Send active users a frozen preview as soon as it serves their purpose. If their current motion correction is missing, name the gap and test the combined version with them now. Keep the working pair available until the replacement is usable. Mark trials and motion limits. Publish each accepted fit promptly for its agreed use. Keep one current pointer and leave earlier versions reproducible.
+Freeze the paired fit and motion. If a motion correction is missing, identify it and test the combined version. Keep the working pair available until the replacement is usable. Distinguish trials, motion limits and the agreed use of each accepted fit. Keep one current pointer and leave earlier versions reproducible.
 
-Give active users the exact mesh, guard, lighting and movement overrides, the compatible player and one working replay. Say which actions you tested, where clipping remains and what is untested. If a sleeve fix changes only an override, identify what it replaces and which checks you repeated. Confirm receipt separately from use in a capture.
+Include the exact mesh, guard, lighting and movement overrides, the compatible player and one working replay. Say which actions you tested, where clipping remains and what is untested. If a sleeve fix changes only an override, identify what it replaces and which checks you repeated.
 
 Run the recipient's command from their usual starting point. Check the loaded mesh and overrides in the player log against the frozen files. A launcher that requests a GPU slot can restart with a different outfit or substitution.
 
-For a v13 motion comparison, repeat the chosen take on both sides through the recipient’s launcher. Match the player and reaction switches against the action’s approved recording with [preview_source.py --clip and --match](../animation/reference-review.md#changing-model-or-stance). Check the actual contact and return. If an older control is intentional, name the visible difference in the outgoing note. Keep any unmatched action open with its maker.
+For a v13 motion comparison, repeat the chosen take on both sides through the recipient’s launcher. Match the player and reaction switches against the action’s approved recording with [preview_source.py --clip and --match](../animation/reference-review.md#changing-model-or-stance). Check the actual contact and return. If an older control is intentional, identify the visible difference. Record any unmatched action.
 
 ### Does the garment change size?
 
@@ -218,7 +216,7 @@ Pass separate half-open row ranges for the starting guard, active interval and s
 
 ### Visible skin in motion
 
-Standing approval covers the standing view. While motion checks run, label the handoff provisional for movement. Before clearing an action, check both complete figures on the outgoing build, from entry through return. Use full skin, both seats and the actual camera. A sleeve repair once passed while a knee opened below both the material mask and the picture crop. Keep the failure as a control.
+A standing choice only establishes the standing view. Before clearing an action, check both complete figures on the outgoing build, from entry through return. Use full skin, both seats and the actual camera. A sleeve repair once passed while a knee opened below both the material mask and the picture crop. Keep the failure as a control.
 
 For v13, use [fit_check.py](fit_check.py) to make a separate diagnostic from the exact movement substitution. Run the same replay with that file as `THREE_SEN_PERF_SUB`. Keep the player log and ordinary movie. Match inputs, pose traces and camera. Repeat for each replay in the handoff. Use fresh paths and keep the files unchanged. The player log identifies paths but cannot detect later edits.
 
@@ -232,7 +230,7 @@ qq-job -- "$HOME/tmp/venv-cv/bin/python" -I "$tool" skin-scan tagged.mp4 \
 
 Use the expected recording length. The scan needs OpenCV with FFmpeg. On the failing control add `--witness 98 1426 798` using a known exposed pixel from that recording. Pictures start at one, coordinates at zero from the top left. A missed witness invalidates the comparison. Compare the same passage on the replacement, following the limb if it moved.
 
-Check the exit status and final count. Each marked picture lists every patch as left, top, width, height and pixel count. Inspect unexpected marks in the ordinary movie, including small patches beside larger ones. A collar opening can be intentional. Check cuffs against their posed edges. Compression can erase small marks or add colour noise. The scan locates visible skin. Judge the fit separately and use geometry checks for hidden intersections. Report any missed views or actions to the recipients.
+Check the exit status and final count. Each marked picture lists every patch as left, top, width, height and pixel count. Inspect unexpected marks in the ordinary movie, including small patches beside larger ones. A collar opening can be intentional. Check cuffs against their posed edges. Compression can erase small marks or add colour noise. The scan locates visible skin. Judge the fit separately and use geometry checks for hidden intersections. Record any missed views or actions.
 
 Identify the body part before reporting a breach or changing the fit. A hand can pass in front of a belt. In a reverse throw, the lower edge of a suspected trouser opening belonged to the head.
 
@@ -253,7 +251,7 @@ python3 -I "$HOME/projects/qq-workflows/tools/return_motion.py" travel OLD NEW b
   --joint shin_r --parent thigh_r --tick 138
 ```
 
-Read the adjacent steps and peaks for both fighters. Here `shin_r` starts at the right knee and `thigh_r` at the hip. Subtraction removes hip translation and keeps rotation. If the motion is already present on the original, give Visuals the replay, seat, actor and ticks. Models keeps the fit check open. Isolate the motion change before assigning cause.
+Read the adjacent steps and peaks for both fighters. Here `shin_r` starts at the right knee and `thigh_r` at the hip. Subtraction removes hip translation and keeps rotation. If the motion is already present on the original, record the replay, seat, actor and ticks. Check the fit separately. Isolate the motion change before assigning cause.
 
 ### Cloth over cloth
 
