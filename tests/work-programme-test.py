@@ -102,11 +102,6 @@ class Programme(unittest.TestCase):
         self.assertEqual(error, bool(proc.returncode), proc.stderr)
         return (proc.stderr if error else proc.stdout).strip()
 
-    def hook(self, event="SessionStart", **fields):
-        data = dict(hook_event_name=event,session_id="native",source="compact",prompt="Where were we?")
-        result = self.cli("hook",script="workflow_support.py",body={**data,**fields})
-        return json.loads(result)["hookSpecificOutput"]["additionalContext"]
-
     def view(self, ref="page", action="show", **kwargs):
         self.db.commit()
         return programme.execute(self.home, "lead", "native", action, ref, **kwargs)
@@ -114,70 +109,32 @@ class Programme(unittest.TestCase):
     def seed(self, *rows):
         self.view(action="init",through=1,body=list(rows) or [row()])
 
-    def test_enrolled_project_disables_both_recovery_paths_and_keeps_manual_history(self):
-        self.seed(row(status="active"))
-        route = self.home / "workflow-support/instructions.json"
-        route.write_text(json.dumps(dict(version=1, projects={programme.PROJECT:{}}, rules=[], documents={})))
-        for name in ("SessionStart", "UserPromptSubmit"):
-            self.assertEqual("", self.cli("hook", script="workflow_support.py",
-                                         body=dict(session_id="native", hook_event_name=name, source="compact")))
-        self.assertIn("cold reopen", self.cli("show", "open"))
-        self.bind("pi-session", True)
-        self.assertEqual("", self.cli("pi-context", "--recover"))
-        self.assertIn("cold reopen", self.cli("pi-show", "open"))
-        route.unlink()
-        self.assertIn("cold reopen", self.cli("pi-context", "--recover"))
-
-    def test_hooks_workers_and_provider_switch(self):
-        self.assertNotIn("Private programme", self.hook())
-        self.assertEqual("", self.cli("pi-context"))
+    def test_manual_history_across_provider_switch(self):
         self.cli("init","--through","1",body=[row(status="active"),row("recognition","paused"),row("old")])
         self.cli("init","--through","1",body=[row()],error=True)
-        for source in ("startup","compact","resume"):
-            context = self.hook(source=source)
-            self.assertNotIn("recognition", context)
-            self.assertNotIn("open old",context)
-            self.assertIn("cold reopen",context)
-            self.assertEqual(context.count("work_programme.py show open"),1)
-            self.assertNotIn("Track unfinished work",context)
-            self.assertNotIn("before finishing",context)
-        self.assertNotIn("Private programme",self.hook("UserPromptSubmit"))
         self.assertIn("recognition [paused]",self.cli("show","open"))
-        self.assertNotIn("cold reopen",self.hook(agent_id="worker"))
-        self.assertNotIn("cold reopen",self.hook(session_id="worker"))
         self.cli("show", env={"CODEX_THREAD_ID":"worker"},error=True)
         self.cli("show", env={"T3CODE_THREAD_ID":"peer"},error=True)
         self.bind("pi-session",True)
-        self.assertNotIn("cold reopen",self.hook())
-        recovery = self.cli("pi-context")
-        self.assertIn("cold reopen",recovery)
-        self.assertNotIn("work_history",recovery)  # Supplied by the Pi lead profile.
-        self.assertNotIn("before finishing",recovery)
         self.assertIn("recognition [paused]", self.cli("pi-show","open"))
         self.assertNotIn("programme", self.cli("pi-show","review").lower())
-        self.cli("pi-context",env={"QQ_PI_REQUEST":"fork"},error=True)
+        self.cli("pi-show",env={"QQ_PI_REQUEST":"fork"},error=True)
         self.cli("pi-show",env={"QQ_PI_SESSION_FILE":"stale"},error=True)
         self.cli("pi-update",body=dict(revision=1,items=[dict(id="restore",detail="Pi kept this evidence.",
                                                          sources=["message:u1"])]))
         self.bind("fresh")
-        self.assertIn("Pi kept this evidence.",self.hook(session_id="fresh"))
-        self.assertNotIn("Pi kept this evidence.",self.hook())
         self.cli("pi-show",error=True)
-        self.db.execute("INSERT INTO orchestration_v2_projection_subagents VALUES ('child','x','lead',NULL,NULL)")
-        self.assertNotIn("cold reopen",self.hook(session_id="fresh"))
 
-    def test_checked_input_and_automatic_interruption_recovery(self):
+    def test_checked_input_and_interrupted_work(self):
         self.seed(row("deferred"),row("frozen","paused"))
         self.pair(2, "Please inspect the screen.", "I will produce a preview.")
         self.pair(3, "Keep both original files.", "Checking.",state="interrupted")
         self.pair(4, "What's left?", "",state="running")
-        first = self.hook("UserPromptSubmit",prompt="What's left?")
+        first = self.view("review")
         self.assertIn("Keep both original files",first)
         self.assertIn("interrupted",first)
-        self.assertNotIn("What's left?",first)
         self.assertNotIn("produce a preview",first)
-        self.assertNotIn("Private programme",self.hook("UserPromptSubmit"))
-        self.assertIn("What's left?",self.hook(source="compact"))
+        self.assertIn("What's left?",self.view("review"))
         snapshot = self.view(action="review")
         self.assertEqual([],snapshot["active"])
         self.assertIn("event-3-31",snapshot["context"])
@@ -189,7 +146,7 @@ class Programme(unittest.TestCase):
         fresh = self.view(action="review")
         self.view(action="finish",body=fresh)
         self.assertEqual(fresh,self.view(action="review"))
-        self.assertNotIn("Keep both original files",self.hook(source="compact"))
+        self.assertNotIn("Keep both original files",self.view("review"))
         self.assertIn("Keep both original files",self.view("event-3-30"))
         self.assertIn("frozen [paused]",self.view("open"))
         self.assertIn("deferred [open]",self.view("open"))
@@ -224,7 +181,7 @@ class Programme(unittest.TestCase):
         self.db.execute("UPDATE orchestration_v2_projection_runs SET status='cancelled' WHERE ordinal=2")
         with self.assertRaises(ValueError):
             self.view(action="finish",body=fresh)
-        self.assertIn("Corrected instruction",self.hook(source="compact"))
+        self.assertIn("Corrected instruction",self.view("review"))
         with self.assertRaisesRegex(ValueError,"no longer running"):
             self.view(action="finish",body=self.view(action="review"))
 
@@ -243,7 +200,7 @@ class Programme(unittest.TestCase):
         self.view(action="update",body=dict(revision=snapshot["revision"],items=[dict(
             id="restore",status="waiting",detail="Needs the next real reopen.",sources=["event-2-20"])]))
         self.assertIn("checked through 21",self.view(action="finish",body=self.view(action="review")))
-        self.assertNotIn("events-1",self.hook())
+        self.assertNotIn("events-1",self.view("review"))
         self.assertIn("restore [waiting]",self.view("open"))
 
     def test_large_input_requires_explicit_review(self):
@@ -270,23 +227,16 @@ class Programme(unittest.TestCase):
         for i in range(6, 390):
             self.pair(i,"Nice.", "Change in the weather.")
         self.pair(390,"Only release the second version.", "Understood.")
-        first = self.view(action="context")
-        self.assertIn("Catching up", first)
-        self.assertIn("incomplete",first)
-        self.assertNotIn("before finishing",first)
-        self.assertLessEqual(len(first),2400)
         self.db.execute("UPDATE orchestration_v2_projection_messages SET streaming=0 WHERE message_id='a4'")
-        self.assertNotIn("Catching up",self.view("open"))
-        latest = self.view(action="context",recover=True)
-        for item in ("preserve captions","indigo","Pause the subtitle","Correction. Save","Partial review",
-                     "Only release the second version."):
+        latest = self.view("review")
+        for item in ("preserve captions","indigo","Pause the subtitle","Correction. Save","Partial review"):
             self.assertIn(item, latest)
         for item in ("rare amber","Fixed the view","compare both","Change in the weather"):
             self.assertNotIn(item,latest)
         self.assertIn("interrupted",latest)
-        self.assertEqual(latest,self.view(action="context",recover=True))
-        self.assertEqual("",self.view(action="context"))
+        self.assertEqual(latest,self.view("review"))
         self.assertTrue(self.view(action="review")["partial"])
+        self.assertIn("Only release the second version.",self.view("events-1"))
         self.assertIn("Older events-2",self.view("events-1"))
         self.assertIn("message:a2",self.view("event-2-21"))
         self.assertEqual("Keep the…",programme.clip("Keep the original wording",14))
@@ -310,7 +260,7 @@ class Programme(unittest.TestCase):
         self.pair(12, "private delegated", "private delegated",run=dict(delegatedTaskId="id"))
         self.assertNotIn("private",self.view("events-1"))
         self.assertIn("message:a9",self.view("event-10-100"))
-        context = self.view(action="context",recover=True)
+        context = self.view("review")
         self.assertNotIn("final checksum",context)
         self.assertIn("final checksum",self.view("event-10-101"))
         self.assertNotIn("<inject>",context)
@@ -341,7 +291,7 @@ class Programme(unittest.TestCase):
             with self.assertRaises(ValueError):
                 patch(4,id="bench",status="active",detail="A report.",sources=[source])
         patch(4,id="bench",status="active",detail="Owner resumed on fixed build.",sources=["event-3-30"])
-        self.assertIn("active bench",self.view(action="context",recover=True))
+        self.assertIn("active bench",self.view("review"))
 
     def test_owner_release_must_follow_pause(self):
         self.seed()
@@ -428,7 +378,7 @@ class Programme(unittest.TestCase):
             self.pair(n,"Interesting.","Yes.")
         self.view()
         self.assertIn("index trimmed",self.view())
-        self.assertNotIn("original digest",self.view(action="context",recover=True))
+        self.assertNotIn("original digest",self.view("review"))
         self.assertIn("original digest",self.view("event-2-21"))
         self.assertIn("message:u2",self.view("event-2-20"))
         self.assertIn("event-2-20",self.view("review"))
@@ -441,7 +391,7 @@ class Programme(unittest.TestCase):
                 self.db.execute("""INSERT INTO orchestration_v2_projection_turn_items VALUES
                               ('lead','1',14,'command_execution','completed','{"exitCode":0}')""")
             self.view(action="update",body=dict(revision=n+1,items=items))
-        self.assertNotIn("first",self.view(action="context",recover=True))
+        self.assertNotIn("first",self.view("review"))
         self.assertIn("first [open]",self.view("open"))
         self.assertIn("Next page-2",self.view())
         self.view(action="update",body=dict(revision=6,items=[dict(id="second",sources=[

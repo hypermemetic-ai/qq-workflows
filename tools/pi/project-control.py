@@ -48,8 +48,7 @@ def live():
             binding = support.pi_shared_env(HOME, settings, seat) if shared else support.pi_project_env(
                 HOME, settings, seat['name'], seat['projectId'])
             require(binding and binding['QQ_PI_PROJECT_PIN'] == env.get('QQ_PI_PROJECT_PIN'), 'Wrong project lead')
-        role, _ = support.architect_binding(HOME, db, THREAD, source, profile)
-        require(role == 'project', 'No registered project lead')
+        require(support.registered_project(HOME, db, THREAD, source, profile), 'No registered project lead')
         runs = db.execute('''SELECT r.run_id, a.attempt_id FROM orchestration_v2_projection_runs r
             JOIN orchestration_v2_projection_threads t ON t.thread_id=r.thread_id
             JOIN orchestration_v2_projection_run_attempts a ON a.run_id=r.run_id AND a.thread_id=t.thread_id

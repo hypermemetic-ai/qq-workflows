@@ -5,7 +5,7 @@ base="${QQ_PI_RUNTIME:-$HOME/.local/share/qq-workflows/pi/runtime/1.10.0}"
 area=$(mktemp -d "$QQ_JOB_TMP/pi.XXXXXXXX")
 cp "$(dirname "$0")"/{execution.ts,controls.ts,test-execution.mjs,test-controls.mjs} "$area"
 cp "$(dirname "$0")"/../change_record.py "$(dirname "$0")"/test-record.mjs "$area"
-cp "$(dirname "$0")"/{t3-controls.ts,instructions.ts,mail.ts,test-t3-controls.mjs,background.ts,handoff.ts,audio.ts,worker.ts,fork.ts,checkpoint.ts,report.ts} "$area"
+cp "$(dirname "$0")"/{t3-controls.ts,mail.ts,test-t3-controls.mjs,background.ts,handoff.ts,audio.ts,worker.ts,fork.ts,checkpoint.ts,report.ts} "$area"
 mods=$(realpath "$base/node_modules")
 ln -s "$mods" "$area/node_modules"
 cp "$(dirname "$0")"/{test-fork,test-handoff}.mjs "$area"

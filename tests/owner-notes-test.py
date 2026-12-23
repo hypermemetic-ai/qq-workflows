@@ -1,7 +1,5 @@
 """The owner's words come back whole, and open notes are stored only as slices of them."""
-from contextlib import closing
 import hashlib
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -34,8 +32,6 @@ class OwnerNotes(unittest.TestCase):
                 (message_id, thread_id, created_at, role, payload_json);
             CREATE TABLE orchestration_v2_projection_turn_items
                 (turn_item_id, thread_id, type, payload_json);
-            CREATE TABLE orchestration_v2_projection_provider_threads
-                (thread_id, payload_json, provider_thread_id, provider_instance_id);
         """)
         def put(key, at, text, thread="parent", source="mobile", author="user"):
             body = {"text": text, "creationSource": source, "createdBy": author}
@@ -47,14 +43,8 @@ class OwnerNotes(unittest.TestCase):
         put("m4", "2026-12-08T12:00:00.000Z", FOURTH)
         put("w1", "2026-12-08T11:00:00.000Z", "the maker says the collar is done", source="mcp", author="agent")
         put("o1", "2026-12-08T11:30:00.000Z", "other parent collar", thread="other")
-        db.execute("INSERT INTO orchestration_v2_projection_provider_threads VALUES ('parent',?,'p','claude')",
-                   (json.dumps({"nativeThreadRef": {"nativeId": "native-1", "strength": "strong"}}),))
         db.commit()
         db.close()
-        (self.home / "userdata/environment-id").write_text("env-1")
-        (self.home / "workflow-support").mkdir()
-        (self.home / "workflow-support/registry.json").write_text(json.dumps(
-            {"environmentId": "env-1", "seats": {"parent": []}}))
 
     def run_cli(self, *args, stdin=None, thread="parent", ok=True):
         env = {**os.environ, "T3CODE_HOME": str(self.home)}
@@ -157,13 +147,6 @@ class OwnerNotes(unittest.TestCase):
                             "--from", "the collar", "--to", "floppy", "--named", ok=False)
         self.assertIn("--named goes with --about", proc.stderr)
         self.assertEqual(len(self.store()["notes"]), 2)
-        spec = importlib.util.spec_from_file_location("owner_notes_under_test", SCRIPT)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        notes = module.writer_notes(self.home, "parent")["notes"]
-        self.assertEqual({n["id"]: n["said_of"] for n in notes},
-                         {1: "rough 3, sent 09:00 (taken from what was last shown to the owner)",
-                          2: "the shipped build (the owner named it)"})
 
     def test_answer_cut_from_the_review_file(self):
         self.add_collar()
@@ -240,65 +223,6 @@ class OwnerNotes(unittest.TestCase):
         self.assertNotIn("jacket hem", brief)
         self.assertNotIn("accepted", self.run_cli("list").stdout)
         self.assertIn("accepted", self.run_cli("list", "--all").stdout)
-
-    def hook(self, source, thread="parent", session="none"):
-        event = {"session_id": session, "hook_event_name": "SessionStart", "source": source}
-        proc = self.run_cli("hook", stdin=json.dumps(event), thread=thread)
-        return json.loads(proc.stdout)["hookSpecificOutput"]["additionalContext"] if proc.stdout else ""
-
-    def test_hook_after_compaction_only(self):
-        text = self.hook("compact")
-        self.assertEqual(text.splitlines(), [
-            "This summary shortens the owner's words. Before briefing or judging from them, read them whole "
-            "with owner_notes.py words."])
-        self.add_collar()
-        for source in ("startup", "resume", "clear"):
-            self.assertEqual(self.hook(source), "")
-        text = self.hook("compact", thread=None, session="native-1")
-        self.assertIn("Open owner notes (whole text: owner_notes.py brief --subject S).", text)
-        # The list is what a seat added by hand; the record is searched for anything else.
-        self.assertIn("words --grep WORD", text)
-        self.assertIn("Only the owner closes a note", text)
-        self.assertIn("jacket #1 2026-12-08 09:00 [collar]: collar high", text)
-        # A thread that is no registered seat and keeps no notes hears nothing.
-        self.assertEqual(self.hook("compact", thread="other"), "")
-        self.assertEqual(self.hook("compact", thread="worker-without-owner"), "")
-
-    def test_enrolled_project_silences_hook_but_keeps_notes(self):
-        self.add_collar()
-        with closing(sqlite3.connect(self.home / "userdata/statev2.sqlite")) as db, db:
-            db.execute("CREATE TABLE orchestration_v2_projection_threads(thread_id, project_id, deleted_at)")
-            db.execute("INSERT INTO orchestration_v2_projection_threads VALUES ('parent','art',NULL)")
-        route = self.home / "workflow-support/instructions.json"
-        route.write_text(json.dumps(dict(version=1, projects={"art":{}}, rules=[], documents={})))
-        self.assertEqual(self.hook("compact", thread=None, session="native-1"), "")
-        self.assertIn("collar high", self.run_cli("list").stdout)
-        route.unlink()
-        self.assertIn("collar high", self.hook("compact"))
-
-    def test_hook_caps_its_list(self):
-        notes = [{"id": i, "part": "collar", "thread": "parent", "message": "m1",
-                  "at": "2026-12-08T09:00:00.000Z", "text": f"note {i} " + "x" * 300, "point": None,
-                  "reference": None, "state": "open", "closed_by": None, "answers": []} for i in range(1, 80)]
-        folder = self.home / "workflow-support/owner-notes"
-        folder.mkdir(parents=True, exist_ok=True)
-        (folder / "jacket.json").write_text(json.dumps({"subject": "jacket", "notes": notes}))
-        text = self.hook("compact")
-        self.assertLessEqual(len(text), 3000)
-        self.assertRegex(text.splitlines()[-1], r"^\.\.\. and \d+ more open notes")
-
-    def test_hook_is_silent_on_a_broken_store(self):
-        folder = self.home / "workflow-support/owner-notes"
-        folder.mkdir(parents=True, exist_ok=True)
-        (folder / "jacket.json").write_text("{not json")
-        proc = self.run_cli("hook", stdin=json.dumps({"session_id": "", "source": "compact"}))
-        self.assertEqual((proc.stdout, proc.returncode), ("", 0))
-        proc = self.run_cli("hook", stdin="not json")
-        self.assertEqual((proc.stdout, proc.returncode), ("", 0))
-        (self.home / "userdata/statev2.sqlite").unlink()
-        (folder / "jacket.json").unlink()
-        proc = self.run_cli("hook", stdin=json.dumps({"session_id": "x", "source": "compact"}))
-        self.assertEqual((proc.stdout, proc.returncode), ("", 0))
 
 
 if __name__ == "__main__":

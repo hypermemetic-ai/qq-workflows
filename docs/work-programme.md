@@ -1,10 +1,7 @@
 # Existing Workflows programme records
 
-This is a reference for existing private databases. T3-managed projects
-receive no automatic programme recovery, including through the old Pi
-context command. Manual reads and updates remain available to the bound
-primary. Older standalone sessions can still recover after interruption,
-compaction, reopen or provider change.
+Existing private records remain available to the registered primary on
+request. Reopening or compacting a conversation performs no automatic lookup.
 
 From the active native primary, use the script in the Workflows checkout.
 
@@ -95,7 +92,7 @@ delegated traffic and tools. A verified child completion can trigger a
 published lead report. The wake itself is excluded. Only direct desktop,
 web and mobile submissions count as owner evidence.
 
-Recovery is limited to 2,400 characters, completion review to 7,200 and
+Completion review is limited to 7,200 characters and
 manual pages to 12,000. Each index pass advances up to 512 turn items or
 384 messages, revisits the latest and incomplete entries, and flags a
 backlog. The index trims linked entries and reports. Unchecked owner

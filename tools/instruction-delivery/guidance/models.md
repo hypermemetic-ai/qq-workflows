@@ -1,1 +1,0 @@
-Plan the comparison before assigning the edit. Separate the owner’s decisions from temporary controls. Name the game view and movement that would expose a miss, and arrange an independent blind first viewing.

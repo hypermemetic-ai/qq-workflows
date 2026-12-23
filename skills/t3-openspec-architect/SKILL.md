@@ -7,9 +7,10 @@ disable-model-invocation: true
 # T3 workflow references
 
 - [Grilling interview](references/grilling.md)
+- [Design and execution](references/execution.md)
 - [Workflow evaluation](references/workflow-evaluation.md)
 - [Workflow cases](references/workflow-cases.md)
 - [3SEN Models character work in Humanoit](references/character-modeling-architect/SKILL.md)
 
-The scripts directory retains the command paths used by existing installations.
+Use the scripts directory for existing private notes, case and programme history.
 Run a command with `--help` for its arguments.

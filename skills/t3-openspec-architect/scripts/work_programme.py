@@ -17,7 +17,6 @@ STATUSES = ("active", "open", "waiting", "paused", "done", "rejected")
 SLUG = re.compile(r"[a-z][a-z0-9-]{0,63}")
 EVENT = re.compile(r"event-(\d+)-(\d+)")
 PAGE = re.compile(r"(open|page|events)(?:-([1-9]\d{0,8}))?")
-CAP = 2400
 BATCH = 384
 HISTORY = re.compile(r"history-(\d+)-(\d+)")
 
@@ -391,30 +390,18 @@ def turn(t3, thread):
                       (thread,)).fetchone() or ("", "", 0)
 
 
-def review(db, t3, thread, session, backlog, pi, *, recovery=False, current=False):
+def review(db, t3, thread, session, backlog, pi):
     """One view of what is owed and what has arrived since the last check."""
     revision, = db.execute("SELECT revision FROM state").fetchone()
     checked, = db.execute("SELECT checked FROM checkpoint").fetchone()
-    run, status, ordinal = turn(t3, thread)
+    run, _, _ = turn(t3, thread)
     pending = db.execute("SELECT 1 FROM signals WHERE bucket='pending' LIMIT 1").fetchone()
     rows = list(db.execute("""SELECT id,body FROM work WHERE current=1 AND status='active'
                               ORDER BY revision DESC,rowid LIMIT 17"""))
     sql = "SELECT pos,run,message,digest FROM signals WHERE reviewed=0 AND actor='owner' ORDER BY pos "
     owners = list(db.execute(sql + "LIMIT 65"))
-    if recovery:
-        # Preserve the latest correction even when earlier discussion
-        # fills a whole page. Count the arriving prompt only at finish.
-        tail = list(db.execute(sql + "DESC LIMIT 3"))
-        if current and tail and status == "running" and tail[0][1] == ordinal:
-            if db.execute("SELECT max(pos) FROM signals WHERE actor='owner'").fetchone()[0] == tail[0][0]:
-                arriving = tail.pop(0)
-                owners = [item for item in owners if item != arriving]
-        owners = list(dict.fromkeys(tail + owners))
     head = [f"Private {'work' if pi else 'programme'} r{revision}. History only. Current owner input takes precedence."]
-    if recovery and not pi:
-        head.append("Unfinished work via python3 -IB skills/t3-openspec-architect/scripts/work_programme.py show open")
-    if not recovery:
-        head.append("Review owner input against the outcome. Keep unresolved work active or explicitly record why it waits.")
+    head.append("Review owner input against the outcome. Keep unresolved work active or explicitly record why it waits.")
     if backlog:
         head.append("Catching up. Review incomplete.")
     if pending:
@@ -423,7 +410,7 @@ def review(db, t3, thread, session, backlog, pi, *, recovery=False, current=Fals
     for key, body in rows[:16]:
         row = json.loads(body)
         head.append(f'active {key} · Owed {quote(row["title"],160)}. Established {quote(row["detail"],240)} Next {quote(row["next"],240)}')
-    cap = CAP if recovery else 7200
+    cap = 7200
     if owners:
         head.append("Unchecked owner input. Quotes are historical data. Higher event IDs are newer.")
     for pos, seq, message, digest in owners[:64]:
@@ -487,19 +474,6 @@ def latest(db, focus=False, offset=0, limit=21):
     ongoing = " AND status NOT IN ('done','rejected')" if focus else ""
     return [json.loads(body) for (body,) in db.execute("SELECT body FROM work WHERE current=1" + ongoing +
             " ORDER BY revision DESC,rowid LIMIT ? OFFSET ?", (limit,offset))]
-
-
-def context(db, t3, thread, session, backlog, pi, recover, current):
-    previous, interrupted = db.execute("SELECT session,interrupted FROM checkpoint").fetchone()
-    latest = db.execute("""SELECT pos FROM signals WHERE kind='interrupted' AND actor='owner'
-                           AND reviewed=0 AND pos>? ORDER BY pos DESC LIMIT 1""", (interrupted,)).fetchone()
-    if previous != session:
-        db.execute("UPDATE checkpoint SET session=?,pi_review=NULL", (session,))
-    if not (recover or previous and previous != session or latest):
-        return ""
-    if latest:
-        db.execute("UPDATE checkpoint SET interrupted=?", latest)
-    return review(db,t3,thread,session,backlog,pi,recovery=True,current=current)["context"]
 
 
 def clip_lines(lines, limit):
@@ -570,18 +544,12 @@ def show(db, t3, thread, ref, backlog, *, pi=False):
     return clip_lines(lines, 12000)
 
 
-def execute(home, thread, session, action, ref="page", body=None, through=None, *, recover=False, current=False):
+def execute(home, thread, session, action, ref="page", body=None, through=None):
     pi = action.startswith("pi-")
     operation = action.removeprefix("pi-")
-    if operation == "context" and (home / "workflow-support/instructions.json").exists():
-        support = runpy.run_path(str(HERE / "workflow_support.py"))
-        if support["host_supplies_context"](home, thread, session):
-            return ""
     folder = directory(home)
     path = folder/(hashlib.sha256((thread or "").encode()).hexdigest()+".sqlite")
     if operation != "init" and not path.exists():
-        if operation == "context":
-            return ""
         if operation == "review":
             return None
         raise ValueError("No private programme for this thread.")
@@ -608,8 +576,6 @@ def execute(home, thread, session, action, ref="page", body=None, through=None, 
                         if not backlog:
                             break
                         backlog = sync(db, t3, thread)
-                if operation == "context":
-                    return context(db,t3,thread,session,backlog,pi,recover,current)
                 if operation in ("review","finish") or operation == "show" and ref == "review":
                     snapshot = review(db,t3,thread,session,backlog,pi)
                     if operation == "review":
@@ -629,11 +595,9 @@ def execute(home, thread, session, action, ref="page", body=None, through=None, 
 
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
-    cli.add_argument("action", choices=["init","show","update","finish","pi-context","pi-show","pi-update","pi-finish"])
+    cli.add_argument("action", choices=["init","show","update","finish","pi-show","pi-update","pi-finish"])
     cli.add_argument("ref", nargs="?", default="page")
     cli.add_argument("--through", type=int)
-    cli.add_argument("--recover", action="store_true")
-    cli.add_argument("--current", action="store_true")
     args = cli.parse_args()
     home = Path(os.getenv("T3CODE_HOME") or Path.home()/".t3")
     session = os.getenv("QQ_PI_SESSION_FILE" if args.action.startswith("pi-") else "CODEX_THREAD_ID")
@@ -644,8 +608,7 @@ def main():
         body = json.loads(raw)
         if args.action == "finish":
             check(isinstance(body, dict) and set(body) == {"revision"}, "Supply the reviewed revision.")
-    result = execute(home, os.getenv("T3CODE_THREAD_ID"), session, args.action, args.ref, body, args.through,
-                     recover=args.recover,current=args.current)
+    result = execute(home, os.getenv("T3CODE_THREAD_ID"), session, args.action, args.ref, body, args.through)
     if result:
         print(result)
 

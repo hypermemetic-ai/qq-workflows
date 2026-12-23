@@ -43,7 +43,7 @@ childProcess.spawn=(name,args,{cwd:dir,env:job})=>{
 syncBuiltinESMExports();
 const git=(...args)=>childProcess.execFileSync('git',args).toString().trim();
 const remote=(...args)=>git('-C',env.HOME+'/upstream.git',...args);
-const guidance=env.QQ_PI_SEAT,profile=env.QQ_PI_CONTROLS,mode=process.argv[2],initial=git('status','--short');
+const guidance=env.QQ_PI_SEAT,mode=process.argv[2],initial=git('status','--short');
 let base=git('rev-parse','HEAD'), value='Verified\n';
 const db=new DatabaseSync(env.HOME+'/.t3/userdata/statev2.sqlite'),table='orchestration_v2_projection_',json=JSON.stringify;
 const insert=(name,...v)=>db.prepare(`INSERT INTO ${table+name} VALUES(${v.map(()=>'?')})`).run(...v.map(x=>x&&typeof x==='object'?json(x):x));
@@ -121,7 +121,7 @@ async function register(){
 let {tools,hooks,api}=await register();
 hooks.session_start({},ctx);
 async function reopen(){
-  env.QQ_PI_SEAT=guidance;env.QQ_PI_CONTROLS=profile;lead=SessionManager.open(lead.getSessionFile());ctx.sessionManager=lead;
+  env.QQ_PI_SEAT=guidance;lead=SessionManager.open(lead.getSessionFile());ctx.sessionManager=lead;
   ({tools,hooks,api}=await register());hooks.session_start({},ctx);
 }
 append({role:'user',content:'Deliver the checked change.'});

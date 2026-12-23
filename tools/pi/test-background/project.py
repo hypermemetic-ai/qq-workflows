@@ -81,11 +81,14 @@ class Probe:
                 return call('read', path=self.path)
             if n == 3:
                 assert 'SECOND-SAMPLE' in out, out[:150]
-                return call('write', path='face.txt', content=self.face)
+                return call('read', path=str(self.brief))
             if n == 4:
+                assert '3SEN Models character brief' in out, out[:150]
+                return call('write', path='face.txt', content=self.face)
+            if n == 5:
                 return call('bash', command='node ~/.t3/workflow-support/cgx/compare.mjs && '
                             'git add -- face.txt data.txt && git diff --cached --check')
-            assert n == 5 and 'GUARDED-COMPARISON' in out, (n,out[:150])
+            assert n == 6 and 'GUARDED-COMPARISON' in out, (n,out[:150])
             return 'Second sample checked.'
 
         # T3 publishes the native journal before the first prompt, not at extension load.
@@ -107,6 +110,9 @@ class Probe:
     def lead(self):
         out = yield self.call('skill', name='owner-approval')
         assert 'SKILL-BODY' in out, out[:150]
+        out = yield self.call('skill', name='character-modeling-architect')
+        assert 'references/handbook/README.md' in out, out[:150]
+        self.brief = Path(out.splitlines()[0]).parent/'references/handbook/README.md'
         out = yield self.call('git', action='cached')
         assert 'On branch main' in out and 'AGENTS.md' in out, out[:160]
         out = yield self.call('git', action='commit')
@@ -397,7 +403,7 @@ exec /usr/bin/git "$@"
         (h.work/'tools').mkdir(exist_ok=True)
         # Exercise canonical-path validation without a test exemption in the launcher.
         (h.home/'.local/bin/t3').symlink_to(h.binary)
-        for folder in ('tools/pi','skills/t3-openspec-architect/scripts'):
+        for folder in ('tools/pi','skills/t3-openspec-architect/scripts','skills/character-modeling-architect'):
             shutil.copytree(h.src.parents[2]/folder, h.work/folder, ignore=shutil.ignore_patterns('__pycache__'))
         def authorize(value, project=pid):
             registry['architectProfile']['piProjects'][tid].update(directMain=value, projectId=project,

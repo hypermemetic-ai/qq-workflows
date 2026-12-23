@@ -1,14 +1,12 @@
 // Parent-only operations. No free-form shell, executable, ref, path or service arguments.
-import { execFile, spawn } from "node:child_process";
-import { lstatSync } from "node:fs";
+import { spawn } from "node:child_process";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { promisify } from "node:util";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { requireReviewed } from "./background.ts";
-import { forkPrivate, privateSuffix, record, type Seat } from "./fork.ts";
-import { Handoff, deliveries, hash, thread, topicRepository, type Receipt } from "./handoff.ts";
+import { privateSuffix, type Seat } from "./fork.ts";
+import { Handoff, deliveries, topicRepository, type Receipt } from "./handoff.ts";
 import { currentName, gitTool, guard, historyTool, projectName, scrub, trustedWorkspace } from "./execution.ts";
 
 const result = (text: string, details = {}) => ({content: [{type:"text" as const, text}], details});
@@ -119,8 +117,8 @@ export function workHistory(pi: ExtensionAPI, seat: Seat) {
   const helper = join(homedir(),"projects/qq-workflows/skills/t3-openspec-architect/scripts/work_programme.py");
   const marker = "Private work result unavailable in this context.";
   const views = ["open","review","detail","all"], actions = ["update","finish"];
-  let recover = true, reviewed = false;
-  let run: AbortSignal | undefined, owner: string | undefined;
+  let reviewed = false;
+  let run: AbortSignal | undefined;
   let wake: string[] | undefined;
   let cut: "same" | "retry" | undefined;
   let draft: {call:string; ref:unknown; change:unknown} | undefined;
@@ -129,23 +127,20 @@ export function workHistory(pi: ExtensionAPI, seat: Seat) {
   const results = new Map<string, {call:string; seat:string; text:string; review:boolean}>();
   const maxResults = 4; // open, detail, evidence, review; each capped at 12K
   let pending: string | undefined;
-  function clear() { run = owner = draft = pending = cut = wake = undefined; reviewed = false; results.clear(); }
-  function reset() { clear(); recover = true; }
-  pi.on("session_start", reset);
-  pi.on("session_tree", reset);
+  function clear() { run = draft = pending = cut = wake = undefined; reviewed = false; results.clear(); }
+  pi.on("session_start", clear);
+  pi.on("session_tree", clear);
   pi.on("input", clear);
   pi.on("agent_settled", clear);
   pi.on("session_shutdown", clear);
   pi.on("session_compact", e => {
     // Threshold cuts keep the same agent signal. An overflow retry can
     // start a new signal inside the same unsettled owner RPC.
-    recover = true;
     reviewed = false;
     for (const id of results.keys()) if (id !== pending) results.delete(id);
     if (run && !wake && !run.aborted && e.reason !== "manual") cut = e.willRetry ? "retry" : "same";
   });
   pi.on("message_end", ({message:m},ctx) => {
-    owner = undefined;
     // Run after the background bridge has attributed this exact RPC.
     if (m.role === "user") {
       clear();
@@ -159,7 +154,7 @@ export function workHistory(pi: ExtensionAPI, seat: Seat) {
       }
       const text = typeof m.content === "string" ? m.content :
         m.content.length === 1 && m.content[0].type === "text" && m.content[0].text;
-      if (text) { owner = text; run = ctx.signal; }
+      if (text) run = ctx.signal;
     }
     if (m.role !== "assistant") return;
     draft = undefined;
@@ -243,11 +238,11 @@ export function workHistory(pi: ExtensionAPI, seat: Seat) {
       return result(await guarded(historyTool, ["python3","-IB",script,...(ref ? [ref] : [])],ctx,signal));
     }
   });
-  pi.on("before_provider_request", async ({payload},ctx) => {
-    const fresh = owner, resume = cut, p = payload as any;
-    if ((!fresh && !results.size && !resume) || !run || run.aborted || !ctx.signal || p.model !== "gpt-6.3-astra" ||
+  pi.on("before_provider_request", ({payload},ctx) => {
+    const resume = cut, p = payload as any;
+    if ((!results.size && !resume) || !run || run.aborted || !ctx.signal || p.model !== "gpt-6.3-astra" ||
         p.store !== false || p.prompt_cache_key !== ctx.sessionManager.getSessionId() || !Array.isArray(p.input)) return;
-    owner = cut = undefined;
+    cut = undefined;
     if (resume === "retry") run = ctx.signal;
     if (run !== ctx.signal) return;
     if (results.size) {
@@ -272,26 +267,6 @@ export function workHistory(pi: ExtensionAPI, seat: Seat) {
         if (input !== p.input) return {...p,input};
       } catch { results.clear(); reviewed = false; } // Leave only the safe fallback.
     }
-    try {
-      const fork = fresh && forkPrivate.get(p.input), tail = fork ? fork.owner : p.input.at(-1);
-      if (wake) return;
-      if (!resume && (tail?.role !== "user" || tail.content?.length !== 1 || tail.content[0].type !== "input_text" ||
-          tail.content[0].text !== fresh)) return;
-      const path = join(homedir(),".t3/workflow-support/programme",hash(thread())+".sqlite");
-      if (!lstatSync(path,{throwIfNoEntry:false})?.isFile()) return;
-      const me = authorize(ctx);
-      // Bounded local lookup only. Never queue an owner prompt behind jobs.
-      const flags = [...(recover ? ["--recover"] : []), ...(fresh ? ["--current"] : [])];
-      const {stdout} = await promisify(execFile)("/usr/bin/python3",["-IB",helper,"pi-context",...flags],{
-        cwd:ctx.cwd, env:sessionEnv(ctx), signal:run, timeout:1000, maxBuffer:10000, encoding:"utf8"});
-      const text = stdout.trim();
-      if ([...text].length > 2400 || authorize(ctx) !== me) return;
-      recover = false;
-      if (!text) return;
-      if (fork) return {...p,input:fork.offer("work",text)};
-      const data = record([{source:"work",text:[text]}]);
-      return {...p,input:resume ? [...p.input,data] : [...p.input.slice(0,-1),data,tail]};
-    } catch { /* Keep ordinary prompts available on missing, slow or stale evidence. */ }
   });
 }
 

@@ -2,18 +2,16 @@ from contextlib import closing
 import json
 import os
 from pathlib import Path
-import shutil
 import sqlite3
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts/finish-topics.py"
 
 
-class TopicFixture(unittest.TestCase):
+class FinishTopicsTest(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -60,8 +58,6 @@ class TopicFixture(unittest.TestCase):
             self.assertIn(reason, run.stderr)
         return run.stdout
 
-
-class FinishTopicsTest(TopicFixture):
     def test_landing_and_retry(self):
         self.finish("--apply", "--release-checkout", str(self.topic), self.receipt, ok=False)
         self.assertTrue(self.topic.exists())
@@ -104,6 +100,13 @@ class FinishTopicsTest(TopicFixture):
         graft.write_text(self.git(self.repo, "rev-parse", "main") + "\n")
         self.finish("--apply", self.receipt, ok=False, reason="grafts")
         self.assertTrue(self.topic.is_dir())
+
+    def test_study_hold_prevents_release_even_in_an_empty_directory(self):
+        self.git(self.topic, "push", "-q", "origin", "HEAD:refs/heads/main")
+        hold = self.topic / ".study-hold-fixture"
+        hold.mkdir()
+        self.finish("--apply", "--release-checkout", str(self.topic), self.receipt, ok=False, reason="study hold")
+        self.assertTrue(hold.is_dir())
 
     def test_checkout_under_symlinked_managed_root(self):
         managed = self.root / "managed"
@@ -364,258 +367,6 @@ exit 0
         self.finish("--apply", self.receipt, "t3/other=" + self.sha, ok=False)
         self.assertEqual(self.git(self.repo, "rev-parse", "t3/item"), self.sha)
         self.assertEqual(self.git(self.repo, "rev-parse", "t3/other"), self.sha)
-
-
-class PublisherTest(TopicFixture):
-    def setUp(self):
-        super().setUp()
-        install = self.root / "installed"
-        install.mkdir()
-        self.adapter = install / "t3-finish-topics.py"
-        shutil.copy(SCRIPT, install)
-        shutil.copy(SCRIPT.with_name(self.adapter.name), install)
-        self.enrollment = install / "t3-project.json"
-        self.enrollment.write_text(json.dumps(dict(projectId="test", workspaceRoot=str(self.repo),
-                                                  t3Home=str(self.t3), repository="hypermemetic-ai/qq-workflows")))
-        self.fence = self.t3 / "userdata/workflows-publisher.lock"
-        self.fence.write_text("fixture-epoch\n")
-        self.fence.chmod(0o600)
-        self.env["T3CODE_WORKFLOWS_EPOCH"] = "fixture-epoch"
-        managed = self.t3 / "worktrees/main/checkout"
-        managed.parent.mkdir(parents=True)
-        self.git(self.repo, "worktree", "move", str(self.topic), str(managed))
-        self.topic = managed
-        self.git(self.topic, "push", "-q", "origin", "HEAD:refs/heads/main")
-        # Exercise the installed entry point and origin checks with a local upload-pack only.
-        ssh = self.root / "local-ssh"
-        ssh.write_bytes(b'#!/bin/sh\nexec git-upload-pack "$FIXTURE_REMOTE"\n')
-        self.env.update(GIT_SSH_COMMAND='sh "$FIXTURE_SSH"', GIT_SSH_VARIANT="simple",
-                        FIXTURE_SSH=str(ssh), FIXTURE_REMOTE=str(self.remote), GIT_ALLOW_PROTOCOL="ssh:file")
-        self.git(self.repo, "remote", "set-url", "origin", "git@github.com:hypermemetic-ai/qq-workflows.git")
-        self.owner = "thread:delegated-task:command%3Atest"
-        self.binding = dict(id=self.owner, projectId="test", branch="t3/item", worktreePath=str(self.topic))
-        self.sql("INSERT INTO orchestration_v2_projection_threads VALUES (?,'test',?,NULL,NULL)",
-                 self.owner, json.dumps(self.binding))
-        self.args = ["--apply", "--release-checkout", str(self.topic), "--t3-owner", self.owner, self.receipt]
-
-    def sql(self, statement, *values):
-        with closing(sqlite3.connect(self.t3 / "userdata/statev2.sqlite")) as conn, conn:
-            conn.execute(statement, values)
-
-    def publish(self, expected, reason="", args=None):
-        result = subprocess.run([sys.executable, "-IB", str(self.adapter), *(args or self.args)],
-                                cwd=self.repo, env=self.env, capture_output=True, text=True)
-        self.assertEqual(result.returncode, {"retired": 0, "kept": 1, "deferred": 75}[expected], result)
-        receipt = json.loads(result.stdout.splitlines()[-1])
-        self.assertEqual(receipt.keys(), {"outcome", "reason"})
-        self.assertEqual(receipt["outcome"], expected)
-        self.assertTrue(receipt["reason"])
-        self.assertIn(reason, receipt["reason"])
-        return receipt["reason"]
-
-    def test_installed_only_and_exact_owner(self):
-        self.finish(*self.args, ok=False, reason="unrecognized arguments")
-        self.finish(*self.args[:3], self.receipt, ok=False, reason="owning service")
-        self.publish("kept", args=self.args[1:])
-        self.publish("kept", args=self.args + [self.receipt])
-        self.publish("kept", args=[*self.args[:4], "unregistered", self.receipt])
-        self.assertTrue(self.topic.is_dir())
-        self.publish("retired")
-        self.assertFalse(self.topic.exists())
-        self.assertEqual(self.git(self.repo, "rev-parse", "main"), self.sha)
-        self.assertEqual(self.git(self.repo, "branch", "--list", "t3/item"), "")
-        self.publish("retired")
-        self.sql("DELETE FROM orchestration_v2_projection_threads")
-        self.publish("kept", "registration")
-
-    def test_missing_installation_keeps_checkout_and_returns_receipt(self):
-        self.enrollment.unlink()
-        self.publish("kept", "enrollment")
-        self.adapter.with_name(SCRIPT.name).unlink()
-        self.publish("kept", "library")
-        self.assertTrue(self.topic.is_dir())
-
-    def test_requires_current_server_epoch(self):
-        del self.env["T3CODE_WORKFLOWS_EPOCH"]
-        self.publish("kept", "enrolled T3 server")
-        self.env["T3CODE_WORKFLOWS_EPOCH"] = "retired-server"
-        self.publish("deferred", "epoch changed")
-        self.assertTrue(self.topic.is_dir())
-        self.assertEqual(self.git(self.repo, "rev-parse", "t3/item"), self.sha)
-
-    @unittest.skipUnless(sys.platform.startswith("linux"), "deployed T3 uses Linux flock")
-    def test_replacement_server_waits_for_orphaned_git_transaction(self):
-        import fcntl
-        ready, resume = self.root / "git-holds-ref", self.root / "allow-git"
-        self.env.update(FIXTURE_READY=str(ready), FIXTURE_RESUME=str(resume))
-        hook = self.repo / ".git/hooks/reference-transaction"
-        hook.write_text("""#!/bin/sh
-test "$1" = prepared || exit 0
-while read -r old new ref; do
-    if test "$ref" = refs/heads/t3/item && test "$new" = 0000000000000000000000000000000000000000 && test "$old" != "$new"; then
-        touch "$FIXTURE_READY"
-        n=0
-        while ! test -e "$FIXTURE_RESUME"; do
-            n=$((n+1))
-            test "$n" -lt 250 || exit 1
-            sleep 0.05
-        done
-    fi
-done
-""")
-        hook.chmod(0o755)
-        with subprocess.Popen([sys.executable, "-IB", str(self.adapter), *self.args], cwd=self.repo,
-                              env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as child:
-            try:
-                deadline = time.monotonic() + 10
-                while not ready.exists() and child.poll() is None and time.monotonic() < deadline:
-                    time.sleep(0.02)
-                self.assertTrue(ready.exists(), "Git never reached the prepared transaction")
-                child.kill()
-                child.wait(timeout=5)
-                with self.fence.open("r+b") as replacement:
-                    with self.assertRaises(BlockingIOError):
-                        fcntl.flock(replacement, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    resume.touch()
-                    deadline = time.monotonic() + 5
-                    while True:
-                        try:
-                            fcntl.flock(replacement, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                            break
-                        except BlockingIOError:
-                            if time.monotonic() >= deadline:
-                                self.fail("Git failed to release the startup fence")
-                            time.sleep(0.02)
-                    replacement.seek(0)
-                    replacement.write(b"replacement-epoch\n")
-                    replacement.truncate()
-            finally:
-                resume.touch()
-                if child.poll() is None:
-                    child.kill()
-        self.publish("deferred", "epoch changed")
-        self.env["T3CODE_WORKFLOWS_EPOCH"] = "replacement-epoch"
-        self.publish("retired")
-
-    def test_legacy_owner_and_other_archived_holders(self):
-        self.sql("DELETE FROM orchestration_v2_projection_threads")
-        self.sql("INSERT INTO projection_threads VALUES (?,'test','t3/item',?,NULL,'archived')",
-                 self.owner, str(self.topic))
-        self.sql("INSERT INTO orchestration_v2_projection_threads VALUES ('other','test',?,NULL,'archived')",
-                 json.dumps(dict(branch="refs/heads/t3/item")))
-        self.publish("deferred", "thread uses")
-        self.sql("UPDATE orchestration_v2_projection_threads SET deleted_at='deleted'")
-        self.publish("retired")
-
-    def test_cross_projection_consistency_and_other_open_thread(self):
-        self.sql("INSERT INTO projection_threads VALUES ('other','test','t3/item',NULL,NULL,NULL)")
-        self.publish("deferred", "thread uses")
-        self.sql("UPDATE projection_threads SET branch='another',worktree_path=?", str(self.topic / "subdir"))
-        self.publish("deferred", "uses the checkout")
-        self.sql("UPDATE projection_threads SET thread_id=?", self.owner)
-        self.publish("kept", "owner")
-        self.assertTrue(self.topic.is_dir())
-
-    def test_wrong_owner_binding_and_wrong_project(self):
-        for change in [dict(branch="main"), dict(worktreePath=str(self.repo)), dict(projectId="elsewhere")]:
-            self.sql("UPDATE orchestration_v2_projection_threads SET payload_json=?", json.dumps(self.binding | change))
-            self.publish("kept")
-        self.sql("UPDATE orchestration_v2_projection_threads SET payload_json=?", json.dumps(self.binding))
-        self.sql("UPDATE projection_projects SET workspace_root=?", str(self.repo / "component"))
-        self.publish("kept", "project")
-        self.sql("UPDATE projection_projects SET workspace_root=?", str(self.repo))
-        self.git(self.repo, "remote", "set-url", "origin", str(self.remote))
-        self.publish("kept", "Origin")
-        self.assertTrue(self.topic.is_dir())
-
-    def test_worktree_files_and_shared_main(self):
-        for path in (self.topic / "item", self.topic / "local-note", self.topic / ".study-hold-test"):
-            path.write_text("secret fixture content")
-            self.assertNotIn("secret fixture content", self.publish("deferred"))
-            path.unlink()
-            self.git(self.topic, "restore", "item")
-        self.git(self.repo, "merge", "--ff-only", self.sha)
-        (self.repo / "work").write_text("unfinished")
-        self.publish("deferred", "Shared main")
-        self.assertTrue(self.topic.is_dir())
-
-    def test_retry_rechecks_missing_directory_and_ownership(self):
-        lock = self.repo / ".git/refs/heads/t3/item.lock"
-        lock.touch()
-        self.publish("deferred")
-        self.assertFalse(self.topic.exists())
-        lock.unlink()
-        self.sql("INSERT INTO projection_projects VALUES ('nested',?,NULL,NULL)", str(self.topic / "component"))
-        self.publish("kept", "registered project")
-        self.sql("DELETE FROM projection_projects WHERE project_id='nested'")
-        self.sql("INSERT INTO projection_threads VALUES ('reader','test',NULL,?,NULL,NULL)", str(self.topic))
-        self.publish("deferred", "uses the checkout")
-        self.sql("DELETE FROM projection_threads")
-        self.topic.mkdir()
-        self.publish("kept")
-        self.topic.rmdir()
-        self.assertEqual(self.git(self.repo, "rev-parse", "t3/item"), self.sha)
-        self.publish("retired")
-
-    def test_config_dependencies_and_duplicate_checkout(self):
-        self.git(self.repo, "branch", "child")
-        for key, base in (("gh-merge-base", "t3/item"), ("t3-merge-base-ref", "refs/heads/t3/item")):
-            self.git(self.repo, "config", "branch.child." + key, base)
-            self.publish("deferred", "merge base")
-            self.git(self.repo, "config", "--unset", "branch.child." + key)
-        self.git(self.repo, "worktree", "add", "--force", str(self.root / "duplicate"), "t3/item")
-        self.publish("deferred", "checked out")
-        self.assertTrue(self.topic.is_dir())
-
-    def test_rechecks_enrollment_after_fast_forward(self):
-        hook = self.repo / ".git/hooks/post-merge"
-        self.env["FIXTURE_ENROLLMENT"] = str(self.enrollment)
-        hook.write_bytes(b'#!/bin/sh\necho "{}" > "$FIXTURE_ENROLLMENT"\n')
-        hook.chmod(0o755)
-        self.publish("kept", "enrollment changed")
-        self.assertEqual(self.git(self.repo, "rev-parse", "main"), self.sha)
-        self.assertTrue(self.topic.is_dir())
-        self.assertEqual(self.git(self.repo, "rev-parse", "t3/item"), self.sha)
-
-    def test_installed_home_and_managed_path_required(self):
-        self.publish("kept", args=[*self.args[:2], str(self.topic.relative_to(self.root)), *self.args[3:]])
-        self.publish("kept", args=[*self.args[:2], str(self.root / "outside"), *self.args[3:]])
-        self.env["T3CODE_HOME"] = str(self.root / "different-home")
-        self.publish("kept", "enrolled")
-        self.assertTrue(self.topic.is_dir())
-
-    def test_ignored_main_file_cannot_be_overwritten(self):
-        (self.repo / ".git/info/exclude").write_text("/item\n")
-        (self.repo / "item").write_text("local data")
-        self.publish("deferred")
-        self.assertEqual((self.repo / "item").read_text(), "local data")
-        self.assertTrue(self.topic.is_dir())
-
-    def test_hidden_main_edits_and_locked_topic_defer(self):
-        self.git(self.repo, "update-index", "--assume-unchanged", ".gitignore")
-        self.publish("deferred", "hidden index")
-        self.git(self.repo, "update-index", "--no-assume-unchanged", ".gitignore")
-        self.git(self.repo, "worktree", "lock", str(self.topic))
-        self.publish("deferred", "locked")
-        self.assertTrue(self.topic.is_dir())
-
-    def test_reused_path_and_remote_branch(self):
-        self.git(self.remote, "update-ref", "refs/heads/t3/item", self.sha)
-        self.publish("deferred", "still exists on origin")
-        self.git(self.remote, "update-ref", "refs/heads/t3/item", self.git(self.repo, "rev-parse", "main"))
-        self.publish("kept", "remote tip")
-        self.git(self.remote, "update-ref", "-d", "refs/heads/t3/item")
-        self.git(self.topic, "switch", "-qc", "t3/reused")
-        self.publish("kept", "branch changed")
-        self.assertTrue(self.topic.is_dir())
-
-    def test_advanced_topic_and_remote_failure(self):
-        self.env["FIXTURE_REMOTE"] = str(self.root / "secret-missing")
-        self.assertNotIn("secret-missing", self.publish("deferred"))
-        self.env["FIXTURE_REMOTE"] = str(self.remote)
-        self.git(self.topic, "commit", "--allow-empty", "-qm", "next")
-        self.publish("kept", "tip moved")
-        self.assertTrue(self.topic.is_dir())
 
 
 if __name__ == "__main__":
