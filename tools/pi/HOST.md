@@ -153,7 +153,7 @@ Retain the registration and journals for resumption. Reversing a handoff
 is a separate operation below. Do not use the Workflows removal command.
 
 The launcher checks `QQ_PI_PROJECT_PIN` against the seat, effort, passages,
-methods, standing instructions and skills at launch. A changed binding
+methods, standing instructions and the owner approval skill at launch. A changed binding
 requires reconciliation, not an in-place update. The instance supplies
 `QQ_PI_PROJECT_NAME=<name>`, `QQ_PI_PROJECT_ID`, `QQ_PI_WORKSPACE=1` and
 `QQ_PI_EFFORT` matching the selected thinking level. Only the registered
@@ -172,13 +172,15 @@ route and refresh owner are unchanged. This separates tools, journals and
 receipts, **not** OS access for trusted full-access execution.
 
 The launch pin covers the standing instructions, [Pi controls](CONTROLS.md),
-[project controls](PROJECT.md), skills and registered passages and methods.
+[project controls](PROJECT.md), the owner approval skill and registered passages and methods.
 Check these against the project's requirements before registration. A
 source change requires a matching pin before the next launch. Do not rely on automatic
 AGENTS or CLAUDE file discovery: it includes ancestors and overrides even
 with `--no-approve`, so the pilot disables it. Register required excerpts
-explicitly. The lead can look up owner approval by name. A signed worker loads its own shared passages,
-not the lead's private instructions or raw skill and history tool exchanges.
+explicitly. A lead can look up owner approval and [shared methods](RUNTIME.md#shared-methods)
+by name. Shared skills are read from the permanent checkout on demand.
+A signed worker loads its own shared passages. Private lead instructions
+and raw skill and history tool exchanges stay with the lead.
 No local Pi packages, Workflows private history or issue reports. Registered
 leads get [private Pi messages](EXECUTION.md#private-messages), not general
 T3 messaging. A new Pi process loads before T3 knows its journal. Mail binds

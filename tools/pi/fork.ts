@@ -64,7 +64,7 @@ function textBlocks(item: any): string[] {
 }
 // Only the exact opening request may carry private records after its role
 // update. Keep the signed head and its measurement intact across both hooks.
-export const forkPrivate = new WeakMap<object, {owner: any; offer: (source: "work" | "mail", text: string) => unknown[]}>();
+export const forkPrivate = new WeakMap<object, {owner: any; offer: (source: "mail", text: string) => unknown[]}>();
 
 function foreground(p: any, ctx: ExtensionContext) {
   const {effort} = route(ctx);

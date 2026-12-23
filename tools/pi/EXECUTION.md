@@ -155,12 +155,7 @@ under the job guard for projection and Pi access fixtures.
 
 ### Unfinished work (Workflows only)
 
-Ordinary exchanges get no automatic reminder. After a switch, interruption,
-reopen or compaction, the registered primary recovers active checks and
-pending owner input on its next attributed text request. An automatic cut
-inside that request refreshes the next foreground call. Recovery is limited
-to 2,400 characters. The local check has a one-second timeout, adds no model
-call and skips missing, stale or busy state. Never inject on worker returns.
+The registered primary can read existing records on request.
 On a return the lead can explicitly check the record only after accepting
 that exact writer and passing the existing publication checks.
 
@@ -199,7 +194,7 @@ The last four explicit results (each up to 12,000 characters) stay available
 through other tools in the same turn. Recheck authority before each use;
 never reread the database automatically to recreate a result. New input,
 settlement, branch changes and cuts discard prior views. Drafts, private refs,
-results and recovery context stay out of the signed head, summary input,
+and results stay out of the signed head, summary input,
 mailbox and worker snapshot. As with mail, a model can repeat what it saw.
 Old calls are accepted but no longer advertised.
 
@@ -271,27 +266,16 @@ but are not an alternative way to start work.
 
 `execute({task:"Trace how Pi labels corrections"})` is enough. Give one
 public-safe line (up to 200 characters). It is the worker's focus and
-the work label. Assignment-aware T3 prefixes the opening with the chosen
-role except for `general`. Only a title longer than 64 characters is
+the work label. Only a title longer than 64 characters is
 shortened. Add `constraints` only for new limits or acceptance criteria.
 These never supply title or opening text. Like earlier private instructions,
 they can appear in the parent tool arguments, logs and private evidence.
 
-For a specialized assignment use the exact configured method, for example
-`execute({task:"Check the contact cue",role:"review",workType:"effects"})`.
-A review uses the existing read-only review scope. The first constraints
-line still accepts `review`, `read-only` or `investigate`. Review and
-investigation cannot be combined. Other roles describe the assignment only.
-Use the existing scope limits to restrict tools. Ordinary executions default
-to `implementation` and read-only or investigation tasks to `research`.
-The other choices are `design`, `test` and `general`. Select the method on
-each new assignment. A correction keeps the current assignment.
-
-The parent checks T3 capabilities and signs the selectors. The projected
-task and child lineage must both match. The public opener is checked
-separately from the private assignment. Old bridges keep the original
-untyped dispatch and opening. They cannot select a new specialist method.
-See [assignment documents](RUNTIME.md#assignment-documents) for delivery.
+For an independent check, use the existing read-only review scope,
+for example `execute({task:"Check the contact cue",constraints:"review"})`.
+The first constraints line accepts `review`, `read-only` or `investigate`.
+Point the worker at the relevant [guide](RUNTIME.md#shared-methods) in
+the assignment.
 
 Pi carries delegated directions in the supported user role. At inference
 and in native summary input the worker labels them `[Architect] Assignment:`

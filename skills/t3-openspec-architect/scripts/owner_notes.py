@@ -9,20 +9,10 @@ import os
 from pathlib import Path
 import re
 import sys
-import threading
 
 SUBJECT = re.compile(r"[A-Za-z0-9_-]{1,64}")
 CLOSING_CHARS = 2000
 ANSWER_CHARS = 2000
-HOOK_CHARS = 3000
-WRITER_NOTE_CHARS = 300
-WRITER_FIELD_CHARS = 6000
-HOOK_SECONDS = 4
-
-COMPACT_LINE = ("This summary shortens the owner's words. Before briefing or judging from them, "
-                "read them whole with owner_notes.py words.")
-OPEN_LINE = ("Open owner notes (whole text: owner_notes.py brief --subject S). "
-             "For earlier decisions search words --grep WORD. Only the owner closes a note.")
 BRIEF_LINE = "These are the owner's open notes, in the owner's own words from the T3 record."
 
 _modules = {}
@@ -327,76 +317,6 @@ def cmd_close(args, home):
     print(f"Closed {args.subject} note {args.id} as {note['state']} on the owner's message at {message['at']}.")
 
 
-def open_notes(home, thread):
-    """Open notes from this thread in every subject, oldest first."""
-    found, any_notes = [], False
-    for data in subjects(home):
-        for n in data["notes"]:
-            if n["thread"] == thread:
-                any_notes = True
-                if n["state"] == "open":
-                    found.append((data["subject"], n))
-    found.sort(key=lambda item: (item[1]["at"], item[0], item[1]["id"]))
-    return found, any_notes
-
-
-def hook_text(home, thread):
-    if not thread or not owner_messages(home, thread):
-        return ""
-    lines = [COMPACT_LINE]
-    found, _ = open_notes(home, thread)
-    if found:
-        lines.append(OPEN_LINE)
-        for index, (subject, n) in enumerate(found):
-            entry = f"{subject} #{n['id']} {when(n['at'])} [{n['part']}]: {line(n['point'] or n['text'], 100)}"
-            rest = len(found) - index
-            tail = f"... and {rest} more open notes (owner_notes.py list)."
-            if len("\n".join(lines + [entry])) + (len(tail) + 1 if rest > 1 else 0) > HOOK_CHARS:
-                lines.append(tail)
-                break
-            lines.append(entry)
-    return "\n".join(lines)
-
-
-def cmd_hook(args, home):
-    event = json.loads(sys.stdin.buffer.read().decode("utf-8-sig"))
-    if event.get("source") != "compact":
-        return
-    support = sibling("workflow_support")
-    if support.host_supplies_context(home, args.thread, event.get("session_id")):
-        return
-    config = support.registry(home)
-    with support.database(home) as db:
-        thread = support.resolve_thread(db, args.thread, event.get("session_id"))
-        # Only a registered seat or a thread that already keeps notes hears about this.
-        known = thread in config.get("seats", {}) or open_notes(home, thread)[1]
-    if not known:
-        return
-    text = hook_text(home, thread)
-    if text:
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": event.get("hook_event_name", "SessionStart"),
-                                                "additionalContext": text}}))
-
-
-def writer_notes(home, thread):
-    """Return a bounded summary of recent open notes for legacy readers."""
-    found, any_notes = open_notes(home, thread)
-    if not any_notes:
-        return None
-    found.reverse()
-    items, used = [], 2
-    for subject, n in found:
-        text = n["text"]
-        item = {"subject": subject, "id": n["id"], "at": n["at"], "part": n["part"], "state": "open",
-                "text": text[:WRITER_NOTE_CHARS], "said_of": about_line(n)[len("Said of: "):]}
-        size = len(json.dumps(item, ensure_ascii=False)) + 2
-        if used + size > WRITER_FIELD_CHARS:
-            break
-        items.append(item)
-        used += size
-    return {"notes": items, "left_out": len(found) - len(items)}
-
-
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     common = argparse.ArgumentParser(add_help=False)
@@ -452,20 +372,8 @@ def main():
     p.add_argument("--at", required=True, help="timestamp prefix of the owner's closing message")
     p.add_argument("--replaced", action="store_true")
 
-    sub.add_parser("hook", parents=[common], help="Claude Code SessionStart hook after compaction")
     args = parser.parse_args()
     home = t3_home()
-
-    if args.operation == "hook":
-        # A hook must never break or stall a session: any failure or delay prints nothing.
-        def run():
-            with contextlib.suppress(Exception):
-                cmd_hook(args, home)
-        worker = threading.Thread(target=run, daemon=True)
-        worker.start()
-        worker.join(HOOK_SECONDS)
-        sys.stdout.flush()
-        os._exit(0)
 
     if args.operation in ("words", "add") and not args.thread:
         parser.error("run inside a T3 thread or pass --thread (T3CODE_THREAD_ID is missing)")

@@ -1,1 +1,0 @@
-Use “The finished exchange” in the Workflows guide docs/animation/reference-review.md. Follow both fighters through contact and recovery. Identify who can move first and any place where the drawing suggests a different ruling.

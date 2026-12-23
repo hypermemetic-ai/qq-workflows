@@ -1,1 +1,0 @@
-Start from the approved effect cue and the game's current capture. Check onset, peak and decay against the event at playing speed. Compare with the effect off, keeping timing and camera fixed. Check both fighters, the HUD and the next input cue for lost readability.

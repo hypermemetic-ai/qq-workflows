@@ -1,4 +1,4 @@
-"""Legacy reply compatibility and the shared owner history and clock readers."""
+"""Legacy reply compatibility and owner history."""
 import importlib.util
 import json
 import os
@@ -93,61 +93,8 @@ class ReplyTest(unittest.TestCase):
                 receipts.write_text(json.dumps({"async-answer:" + key: entry}))
                 self.assertEqual(astra.conversation(home, "parent"), snapshot)
             before = {"messages": snapshot["messages"][:-1]}
-            self.assertEqual(astra.arrived_since(home, "parent", before)[0]["via"], actual["via"])
             receipts.write_text(json.dumps({actual["id"]: proof}))
             self.assertEqual(astra.conversation(home, "parent")["messages"], before["messages"])
-            self.assertIsNone(astra.arrived_since(home, "parent", before))
-
-    def test_times_the_clock_has_not_reached_are_named(self):
-        from datetime import datetime, timezone
-        now = datetime(2026, 12, 10, 9, 31, 27, tzinfo=timezone.utc)
-        found = astra.unreached_times(
-            "Follow-up to the 09:2xZ update. I stopped the trial at 09:4xZ, and the build landed 09:45Z. "
-            "Sent 09:30:14Z. On 7 Dec 16:54Z they said so; 8 Dec 09:4xZ and 2026-12-09T09:40Z are other days; "
-            "10 Dec 09:50Z and 2026-12-10T09:33:00Z are today. Version 2 was 09:40Z. Due 12:00Z; quoted 16:54Z.", now)
-        self.assertEqual(found, [("09:2xZ", "a digit left open"), ("09:4xZ", "a digit left open"),
-                                 ("09:45Z", "later than now"), ("09:50Z", "later than now"),
-                                 ("09:33:00Z", "later than now"), ("09:40Z", "later than now")])
-        self.assertEqual(astra.clock_line(found[:1], now),
-                         "It is 09:31Z, 10 Dec. In your draft: 09:2xZ (a digit left open).")
-        self.assertEqual(astra.clock_line([], now), "It is 09:31Z, 10 Dec.")
-        # The present minute rounded up is not ahead; a minute later is, and so is a second given exactly.
-        self.assertEqual(astra.unreached_times("verified 09:20-09:32Z", now), [])
-        self.assertEqual(astra.unreached_times("at 09:33Z and 09:31:40Z", now),
-                         [("09:33Z", "later than now"), ("09:31:40Z", "later than now")])
-        # A plan is not a stamp; a range that ends ahead is.
-        self.assertEqual(astra.unreached_times("results by 09:50Z, next check at 09:45Z, planned for 09:40Z", now), [])
-        self.assertEqual(astra.held_times("Checked by me 09:27–09:36Z; due 09:50Z; at 09:2xZ", now), ["09:36Z"])
-        # Only a report of finished work is held; quotations, plans and other prose pass.
-        self.assertEqual(astra.held_times("Both workers started at 09:38Z.", now), ["09:38Z"])
-        self.assertEqual(astra.held_times("P1b result (verified by me 09:4x Z: rerun reproduces).", now), ["09:4x Z"])
-        self.assertEqual(astra.held_times("Checked 09:40 UTC; due 09:50 UTC.", now), ["09:40 UTC"])
-        self.assertEqual(astra.held_times("Owner at ~09:45Z: \"so?\"\n3. Six done. [duels summary at ~09:45Z]", now),
-                         ["09:45Z"])
-        self.assertEqual(astra.held_times("The next check at 09:45Z. Review lands about 09:45Z. Due at 09:50Z.", now), [])
-        self.assertEqual(astra.held_times('The bad stamp read "verified 09:27–09:36Z". I\'ll look at 09:50Z. '
-                                          "Review lands about 09:45Z. They’ll have tested “by 09:40Z”.", now), [])
-        # A clock given as the present is held when even its earliest reading is ahead.
-        self.assertEqual(astra.held_times("Update (Models). Clock 09:4xZ 10 Dec. Nothing changes.", now), ["09:4xZ"])
-        self.assertEqual(astra.held_times("Clock 09:3xZ. Started 09:4xZ. Results due 09:4xZ.", now), ["09:4xZ"])
-        self.assertEqual(astra.held_times("It is 09:3xZ; next check by 09:5xZ.", now), [])
-        self.assertEqual(astra.held_times("It is due at 09:45Z; the clock line read 09:2xZ.", now), [])
-        # A worker instruction is held for any time ahead that is not a plan or a quotation.
-        order = "Models, 2026-12-10 09:40Z. New assignment. Report by 09:50Z; the checker will rerun at 09:45Z."
-        self.assertEqual(astra.held_times(order, now), [])
-        self.assertEqual(astra.held_times(order, now, finished_only=False), ["09:40Z"])
-        self.assertEqual(astra.held_times('Steer (09:2xZ): keep "06:33Z" as quoted.', now, finished_only=False), [])
-        # Another day's time, someone else's stamp and how long a job will run pass too.
-        self.assertEqual(astra.held_times("He approved it 11-24 09:55Z. Your report said 09:38Z. B has the card "
-                                          "(to ~09:50Z).", now, finished_only=False), [])
-        self.assertEqual(astra.held_times("Ratio 3-40 09:55Z.", now, finished_only=False), ["09:55Z"])
-        self.assertEqual(astra.held_times("On 12-04 at 09:39Z you said so; his 11-24 rule (09:45Z) holds; the first "
-                                          "table at or after 09:50Z.", now, finished_only=False), [])
-        # Just before midnight a time just after it is ahead; yesterday evening's is not.
-        late = datetime(2026, 12, 10, 23, 50, tzinfo=timezone.utc)
-        self.assertEqual(astra.unreached_times("at 00:05Z and 23:40Z", late), [("00:05Z", "later than now")])
-        early = datetime(2026, 12, 11, 0, 10, tzinfo=timezone.utc)
-        self.assertEqual(astra.unreached_times("at 23:55Z, ratio 3:40, 25:10Z, 09:75Z", early), [])
 
     def test_stale_instructions_return_the_draft_without_starting_a_provider(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -198,7 +145,7 @@ class ReplyTest(unittest.TestCase):
         root = skill.parents[1]
         for name in ("astra-reply.md", "plan-translation.md"):
             self.assertFalse((skill / "references" / name).exists())
-        for path in [root / "docs/t3-architect-instructions.md", root / "docs/t3-openspec.md",
+        for path in [root / "docs/t3-architect-instructions.md", root / "docs/skills.md",
                      skill / "SKILL.md", *skill.glob("references/*.md"),
                      skill / "references/character-modeling-architect/SKILL.md"]:
             with self.subTest(path=path):
