@@ -21,7 +21,7 @@ try {
     assert.equal(result.status, 0, result.stderr);
   }
   for (const home of [env.CODEX_HOME, env.CLAUDE_CONFIG_DIR]) {
-    for (const name of ['character-modeling-architect', '3sen-animation', '3sen-effects', 't3-openspec-architect']) {
+    for (const name of ['character-modeling-architect', '3sen-animation', '3sen-effects']) {
       const directory = join(home, 'skills', name);
       const skill = readFileSync(join(directory, 'SKILL.md'), 'utf8');
       assert.ok(skill.startsWith('---\nname: ' + name + '\ndescription: '));

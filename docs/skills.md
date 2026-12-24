@@ -11,7 +11,6 @@ a guide, resolve the guide's real path first.
 | Plan, edit or review a character | [Character modeling](../skills/character-modeling-architect/SKILL.md) |
 | Draw or review fighter motion | [Animation](../skills/3sen-animation/SKILL.md) |
 | Check a visual effect | [Effects](../skills/3sen-effects/SKILL.md) |
-| Evaluate a workflow or use the grilling interview | [Optional architect reference](../skills/t3-openspec-architect/SKILL.md) |
 
 Ordinary research, design, delivery and review need no category. See
 [design and execution](execution.md) for examples. Share the task and the
@@ -58,12 +57,7 @@ alone and stops on a name conflict. It never edits settings or hook files.
   previous versions intact for rollback. Use the
   [standalone finish command](../README.md) only for explicitly released
   topics. T3 manages its own worktrees.
-- Leave historical data in place, including the private registry and
-  journals. [Pi](../tools/pi/RUNTIME.md#shared-methods) still uses registered
-  sources and policy pins. Check existing registrations before rollout.
-  The scripts under `skills/t3-openspec-architect/scripts` still support
-  `owner_notes.py list`, `workflow_support.py cases` and
-  [programme history](work-programme.md) on the authorized account.
+- Leave historical data in place, including the private registry and journals.
 - To roll back, remove only the skill links created by this installation.
   Restore the previous checkout, service and saved settings together.
 
