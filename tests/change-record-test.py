@@ -183,7 +183,7 @@ class ChangeRecord(unittest.TestCase):
                 if n == 3:
                     app["contextHandoffId"] = "switch"
                 db.execute("INSERT INTO orchestration_v2_projection_runs VALUES ('chat', ?, ?, ?, ?, ?)",
-                           ("from" if source else "to", "piWorkflows" if source else "codex", n, str(n), json.dumps(app)))
+                           ("from" if source else "to", "claudeAgent" if source else "codex", n, str(n), json.dumps(app)))
             handoff = dict(status="ready", coveredRunOrdinals={"from": 1, "to": 2}, summaryText="omit summary",
                            delivery=dict(status="injected", nativeThreadId=self.parent, runId="3"))
             db.execute("INSERT INTO orchestration_v2_projection_context_handoffs VALUES ('chat', '3', 'to', 'switch', ?)",
@@ -320,8 +320,8 @@ class LegacyHandoff(unittest.TestCase):
         self.assertEqual(source["window"], [1093, 1107])
         self.assertEqual(source["handoff"]["target"], source["run"])
         events = [e for e in source["dialogue"] if e["ordinal"] in (1105, 1106, 1107)]
-        self.assertEqual([(e["provider"], e["role"]) for e in events],
-                         [("piWorkflows", "user"), ("piWorkflows", "assistant")] * 2 + [("codex", "user")])
+        self.assertEqual([e["role"] for e in events], ["user", "assistant"] * 2 + ["user"])
+        self.assertEqual(events[-1]["provider"], "codex")
         self.assertTrue(all(e.get("text") for e in events))
         self.assertTrue("omittedModels" in events[1]["text"] and events[-1]["text"] == ".")
         jobs = [w for w in change["work"] if w.get("inherited")]

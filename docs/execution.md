@@ -15,7 +15,7 @@ SLOT_LANE=light ~/.local/bin/qq-job -- python3 -IB tools/change_record.py show H
 SLOT_LANE=light ~/.local/bin/qq-job -- python3 -IB tools/change_record.py show HEAD --section work
 ```
 
-The archive lives under `$XDG_DATA_HOME/qq-workflows/records` (default `~/.local/share/qq-workflows/records`). Pi’s recorded-commit control also uses this format.
+The archive lives under `$XDG_DATA_HOME/qq-workflows/records` (default `~/.local/share/qq-workflows/records`).
 
 ## Brief a delegate
 
